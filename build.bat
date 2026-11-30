@@ -65,10 +65,22 @@ if exist "%ProgramFiles(x86)%\Inno Setup 6\ISCC.exe" (
     pause
     exit /b 1
   )
+  "%ProgramFiles(x86)%\Inno Setup 6\ISCC.exe" "/DAppVersion=%APP_VER%" "/DLiteEdition" "%~dp0installer\setup.iss"
+  if errorlevel 1 (
+    echo [ERROR] Lite Inno Setup compilation failed.
+    pause
+    exit /b 1
+  )
 ) else if exist "%ProgramFiles%\Inno Setup 6\ISCC.exe" (
   "%ProgramFiles%\Inno Setup 6\ISCC.exe" "/DAppVersion=%APP_VER%" "%~dp0installer\setup.iss"
   if errorlevel 1 (
     echo [ERROR] Inno Setup compilation failed.
+    pause
+    exit /b 1
+  )
+  "%ProgramFiles%\Inno Setup 6\ISCC.exe" "/DAppVersion=%APP_VER%" "/DLiteEdition" "%~dp0installer\setup.iss"
+  if errorlevel 1 (
+    echo [ERROR] Lite Inno Setup compilation failed.
     pause
     exit /b 1
   )
@@ -79,6 +91,15 @@ if exist "%ProgramFiles(x86)%\Inno Setup 6\ISCC.exe" (
     pause
     exit /b 1
   )
+  call npx electron-builder --config build-config-lite.json --win nsis --x64 --config.nsis.artifactName="AhBiShare_OneClick-Lite-Setup_v%APP_VER%.exe"
+  if errorlevel 1 (
+    echo [ERROR] Lite NSIS installer build failed.
+    pause
+    exit /b 1
+  )
+  if exist "%~dp0release-lite\AhBiShare_OneClick-Lite-Setup_v%APP_VER%.exe" (
+    copy /y "%~dp0release-lite\AhBiShare_OneClick-Lite-Setup_v%APP_VER%.exe" "%~dp0release\AhBiShare_OneClick-Lite-Setup_v%APP_VER%.exe" >nul
+  )
 )
 
 rem Normalize any unversioned .exe outputs in release\ to include _v%APP_VER%
@@ -87,6 +108,7 @@ for %%F in (
   "AhBiShare_OneClick-Lite.exe:AhBiShare_OneClick-Lite_v%APP_VER%.exe"
   "AhBiShare_OneClick_Win7.exe:AhBiShare_OneClick_Win7_v%APP_VER%.exe"
   "AhBiShare_OneClick-Setup.exe:AhBiShare_OneClick-Setup_v%APP_VER%.exe"
+  "AhBiShare_OneClick-Lite-Setup.exe:AhBiShare_OneClick-Lite-Setup_v%APP_VER%.exe"
 ) do (
   for /f "tokens=1,2 delims=:" %%A in (%%F) do (
     if exist "%~dp0release\%%~A" (

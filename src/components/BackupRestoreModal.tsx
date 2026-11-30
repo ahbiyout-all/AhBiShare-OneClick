@@ -98,7 +98,7 @@ export const BackupRestoreModal: React.FC<BackupRestoreModalProps> = ({
   onDeleteBackup,
   onOpenBackupFolder,
 }) => {
-  const { tx: txLocal } = useI18n();
+  const { locale, tx: txLocal } = useI18n();
   const [manualReason, setManualReason] = useState('');
   const [filterMode, setFilterMode] = useState<TriggerFilter>('all');
   const [searchQuery, setSearchQuery] = useState('');
@@ -147,7 +147,7 @@ export const BackupRestoreModal: React.FC<BackupRestoreModalProps> = ({
       )}`.toLowerCase();
       return haystack.includes(q);
     });
-  }, [snapshots, filterMode, searchQuery]);
+  }, [snapshots, filterMode, searchQuery, locale]);
 
   if (!isOpen) return null;
 

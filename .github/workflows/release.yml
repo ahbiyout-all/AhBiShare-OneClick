@@ -61,7 +61,7 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Package Windows Setup Installer (Versioned Only)
+      - name: Package Windows Setup Installers (Standard & Lite, Versioned Only)
         shell: pwsh
         run: |
           $ver = $env:APP_VERSION
@@ -71,11 +71,23 @@ jobs:
           )
           $iscc = $isccCandidates | Where-Object { Test-Path $_ } | Select-Object -First 1
           if ($iscc) {
-            Write-Host "Building Inno Setup installer v$ver..."
+            Write-Host "Building Standard Inno Setup installer v$ver..."
             & $iscc "/DAppVersion=$ver" "installer\setup.iss"
+            if ($LASTEXITCODE -ne 0) { throw "Standard Inno Setup build failed." }
+
+            Write-Host "Building Lite Inno Setup installer v$ver..."
+            & $iscc "/DAppVersion=$ver" "/DLiteEdition" "installer\setup.iss"
+            if ($LASTEXITCODE -ne 0) { throw "Lite Inno Setup build failed." }
           } else {
-            Write-Host "ISCC.exe not found, building NSIS installer v$ver..."
+            Write-Host "ISCC.exe not found, building Standard & Lite NSIS installers v$ver..."
             npx electron-builder --win nsis --x64
+            if ($LASTEXITCODE -ne 0) { throw "Standard NSIS build failed." }
+            npx electron-builder --config build-config-lite.json --win nsis --x64
+            if ($LASTEXITCODE -ne 0) { throw "Lite NSIS build failed." }
+            $liteSetupSrc = "release-lite\AhBiShare_OneClick-Lite-Setup_v${ver}.exe"
+            if (Test-Path $liteSetupSrc) {
+              Copy-Item $liteSetupSrc -Destination "release\AhBiShare_OneClick-Lite-Setup_v${ver}.exe" -Force
+            }
           }
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -88,14 +100,32 @@ jobs:
           if (Test-Path $stageDir) { Remove-Item $stageDir -Recurse -Force }
           New-Item -ItemType Directory -Path $stageDir | Out-Null
 
-          Get-ChildItem -Path "release" -Filter "*_v${ver}*.exe" -File | ForEach-Object {
-            Copy-Item $_.FullName -Destination (Join-Path $stageDir $_.Name) -Force
+          foreach ($srcDir in @("release", "release-lite", "release-win7")) {
+            if (Test-Path $srcDir) {
+              Get-ChildItem -Path $srcDir -Filter "*_v${ver}*.exe" -File | ForEach-Object {
+                $dest = Join-Path $stageDir $_.Name
+                if (-not (Test-Path $dest)) {
+                  Copy-Item $_.FullName -Destination $dest -Force
+                }
+              }
+            }
+          }
+
+          $expectedAssets = @(
+            "AhBiShare_OneClick_v${ver}.exe",
+            "AhBiShare_OneClick-Lite_v${ver}.exe",
+            "AhBiShare_OneClick-Lite-Setup_v${ver}.exe",
+            "AhBiShare_OneClick_Win7_v${ver}.exe",
+            "AhBiShare_OneClick-Setup_v${ver}.exe"
+          )
+          $collectedNames = @(Get-ChildItem -Path $stageDir -File | Select-Object -ExpandProperty Name)
+          foreach ($req in $expectedAssets) {
+            if ($collectedNames -notcontains $req) {
+              throw "Required versioned executable missing from release-github: $req"
+            }
           }
 
           $collected = Get-ChildItem -Path $stageDir -File
-          if ($collected.Count -eq 0) {
-            throw "No version-numbered executables (*_v${ver}*.exe) were produced."
-          }
           $collected | Format-Table Name, Length -AutoSize
 
       - name: Extract Release Notes

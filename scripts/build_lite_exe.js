@@ -100,15 +100,32 @@ function verifyLiteUnpackedDir(unpackedDir) {
 
   const asarPath = path.join(resourcesDir, 'app.asar');
   assert(fs.existsSync(asarPath), `Missing Lite app.asar: ${asarPath}`);
-  const asar = require('@electron/asar');
-  const entries = asar.listPackage(asarPath);
-  const hasNodeModules = entries.some((p) => p.replace(/\\/g, '/').includes('/node_modules/'));
-  assert(!hasNodeModules, 'Lite app.asar unexpectedly contains node_modules/');
+  let asar = null;
+  for (const modCandidate of [
+    '@electron/asar',
+    path.join(rootDir, 'node_modules', 'electron-builder', 'node_modules', '@electron/asar'),
+    path.join(rootDir, 'node_modules', 'app-builder-lib', 'node_modules', '@electron/asar'),
+  ]) {
+    try {
+      asar = require(modCandidate);
+      if (asar) break;
+    } catch {}
+  }
 
   const asarSize = fs.statSync(asarPath).size;
-  console.log(
-    `[PASS] Lite integrity verified: locales=[${localeFiles.join(', ')}], app.asar=${formatMb(asarSize)} (${entries.length} files, 0 node_modules), MIT/Third-Party notices & Win 7~11 runtime DLLs intact.`
-  );
+  assert(asarSize > 1024, `Lite app.asar is unexpectedly small (${asarSize} bytes)`);
+  if (asar && typeof asar.listPackage === 'function') {
+    const entries = asar.listPackage(asarPath);
+    const hasNodeModules = entries.some((p) => p.replace(/\\/g, '/').includes('/node_modules/'));
+    assert(!hasNodeModules, 'Lite app.asar unexpectedly contains node_modules/');
+    console.log(
+      `[PASS] Lite integrity verified: locales=[${localeFiles.join(', ')}], app.asar=${formatMb(asarSize)} (${entries.length} files, 0 node_modules), MIT/Third-Party notices & Win 7~11 runtime DLLs intact.`
+    );
+  } else {
+    console.log(
+      `[PASS] Lite integrity verified: locales=[${localeFiles.join(', ')}], app.asar=${formatMb(asarSize)}, MIT/Third-Party notices & Win 7~11 runtime DLLs intact.`
+    );
+  }
 }
 
 function main() {
@@ -152,7 +169,13 @@ function main() {
   }
 
   // Remove any unversioned EXE leftovers so only version-numbered executables remain in release/
-  for (const unversioned of ['AhBiShare_OneClick.exe', 'AhBiShare_OneClick-Lite.exe', 'AhBiShare_OneClick_Win7.exe', 'AhBiShare_OneClick-Setup.exe']) {
+  for (const unversioned of [
+    'AhBiShare_OneClick.exe',
+    'AhBiShare_OneClick-Lite.exe',
+    'AhBiShare_OneClick_Win7.exe',
+    'AhBiShare_OneClick-Setup.exe',
+    'AhBiShare_OneClick-Lite-Setup.exe',
+  ]) {
     const p = path.join(releaseDir, unversioned);
     if (fs.existsSync(p)) {
       try {

@@ -17,8 +17,9 @@
 | :--- | :--- | :--- |
 | **`AhBiShare_OneClick_v1.3.1.exe`** | Windows 10 / 11 (x64) | Standard standalone portable executable (zero-install USB use) |
 | **`AhBiShare_OneClick-Lite_v1.3.1.exe`** | Windows 10 / 11 (x64) | Size-optimized portable build without unused locales, WebGPU, or Vulkan |
+| **`AhBiShare_OneClick-Lite-Setup_v1.3.1.exe`** | Windows 10 / 11 (x64) | Size-optimized Lite Inno Setup installer (shortcuts & firewall rules) |
 | **`AhBiShare_OneClick_Win7_v1.3.1.exe`** | Windows 7 SP1 / 8 / 8.1 (x64) | Legacy OS Electron 21 compatible portable build |
-| **`AhBiShare_OneClick-Setup_v1.3.1.exe`** | Windows 7 ~ 11 (x64) | Inno Setup installer (shortcuts & Windows Firewall rules) |
+| **`AhBiShare_OneClick-Setup_v1.3.1.exe`** | Windows 7 ~ 11 (x64) | Standard Inno Setup installer (shortcuts & Windows Firewall rules) |
 
 ---
 
@@ -29,13 +30,13 @@
   - Supports both **No-Password Easy Mode** and **Account-Authenticated Security Mode** (with 5 one-click numeric-password office presets safe from built-in `Guest` collisions), Win 11 24H2–26H2 coexistence (`forceguest=0`, `accounts /minpwlen:0`, and `EmptyPasswordPolicyToggle` for `LimitBlankPasswordUse`), expiring share timers (`TTL`), `ABSHARE://` connection codes & QR codes, and **Open in Explorer (`탐색기에서 열기`) on ActiveShare items to launch UNC paths (`\\IP\Share`) directly**.
 - **Client PC (1-Click & Manual Drive Mount)**:
   - Scans `/24` local subnet SMB `445` / NetBIOS hosts (with non-blocking 4s timeout `net view` auth-mode hint inference) and performs **Smart Auth Detection (`detectSmartShareAuth` & `probeSmbTarget` & `ShareAuthProbeBar`)**: automatic IPv4 `useEffect` probe, 30s TTL cache, in-flight deduplication, idle `IPC$` filtering, one-click conflicting `1219` session cleanup, cross-panel suppression sync, auto-switch to Account Mode, and 1-click undo.
-  - Auto-fills portable credentials stored in `AhBiShare_OneClick.portable.json` (AES-256-GCM encrypted), provides **multi-source IP/hostname credential resolution, password visibility toggles**, pre-mount `0x80070035`/`1272`/`5`/`58`/`86`/`1219`/`1385` diagnostics, and a **unified Refresh button across all 6 workspace tabs**.
+  - Auto-fills portable credentials stored in `AhBiShare_OneClick.portable.json` (AES-256-GCM encrypted), adds **1-click Desktop IP shortcut (`.lnk`) creation (`\\IP` & `\\IP\Share`) and direct `Open IP` (`\\IP` in Explorer) per discovered LAN peer row**, provides **automatic network subnet-change detection & disconnected drive recovery** (1-click reconnect, subnet-mismatch alert, password fill), **multi-source IP/hostname credential resolution, password visibility toggles**, pre-mount `0x80070035`/`1272`/`5`/`58`/`86`/`1219`/`1385` diagnostics, and a **unified Refresh button across all 6 workspace tabs**.
 - **Per-Location Profiles & 1-Click Batch Apply (`locations/*.location.json`)**:
-  - Saves separate AES-256-GCM encrypted profiles per site (Office, Home, Field), preserves active account-authenticated client mounts/credentials in snapshots, supports `.json` export/import, **in-app profile content editing** (with Windows SAM username validation), and **Pre-flight validated 1-click batch apply**.
+  - Saves separate AES-256-GCM encrypted profiles per site (Office, Home, Field), preserves active account-authenticated client mounts/credentials in snapshots, supports `.json` export/import, **automatic subnet-change profile matching banner (`LocationProfileBar`)**, **in-app profile content editing** (with Windows SAM username validation), and **Pre-flight validated 1-click batch apply**.
 - **OS Compatibility Matrix (Win 10 ~ Win 11 26H2)**:
-  - Detects host-client policy mismatches in real time with **color-coded discrepancy badges**, provides a **10-point Security Rollback Audit Report** (with `LmCompatibilityLevel < 3` remediation), an **Expert Raw Registry Comparison View**, **KB5065426 duplicate Machine SID mitigation (KIR `1517186191=0`)**, **1-click batch auto-alignment**, and reboot evaluation.
+  - Detects host-client policy mismatches in real time with **color-coded discrepancy badges**, provides a **10-point Security Rollback Audit Report** (with `LmCompatibilityLevel < 3` remediation), an **Expert Raw Registry Comparison View**, **KB5065426 duplicate Machine SID mitigation (KIR `1517186191=0`)**, **1-click batch auto-alignment**, reboot evaluation, and **7 collapsible accordion sub-menus with Expand/Collapse All controls**.
 - **Legacy OS Sharing & Bidirectional Bridge (Win 7 · 8 · 8.1 ⇄ Win 10 · 11)**:
-  - Guided 2-step flow (**Step 1: Main Host PC** / **Step 2: Client PC**) with 1-click SMB 2.1/3.0 unencrypted compatibility bridging, 2-step acknowledged SMB 1.0 control (with Win 7 `mrxsmb10` symmetric rollback), snapshot + `forceguest=0` rollback, `Error 58` diagnostics, Win 7 `HNetCfg.FwPolicy2` detection, **Open in Explorer (UNC)**, and Step 2 recovery actions.
+  - Guided 2-step flow (**Step 1: Main Host PC** / **Step 2: Client PC**) with 1-click SMB 2.1/3.0 unencrypted compatibility bridging, 2-step acknowledged SMB 1.0 control (with Win 7 `mrxsmb10` symmetric rollback), snapshot + `forceguest=0` rollback, `Error 58` diagnostics, Win 7 `HNetCfg.FwPolicy2` detection, **Open in Explorer (UNC)**, **IP shortcut (`.lnk`) & `Open IP` buttons on discovered peers**, and Step 2 recovery actions.
   - Generates pure Windows 7 `cmd.exe`-compatible `.bat` (`upgradedHostGuestUnblock.bat`, `[char]34`-safe quoting, baseline-first-then-backup overlay, locale-independent firewall rules) + UTF-16LE BOM `.reg` 4-file offline USB kits (with `atomicWriteBuffer`) and **Win 10/11 ⇄ Win 7/8 bidirectional JSON data bridging**.
 - **Automated Encrypted Backup & Point-in-Time Restore (`<appDir>/backup`) · Daily Logging (`<appDir>/log`)**:
   - Automatically and manually snapshots `.portable.json`, `locations/*.location.json`, and `troubleshootTickets` into `<appDir>/backup/*.backup.json` preserving AES-256-GCM ciphertexts with a **20-snapshot rotation cap (`BACKUP_MAX_SNAPSHOTS = 20`)**.
@@ -43,7 +44,9 @@
 - **USB Bidirectional Error Handoff & 3-Step Troubleshooting Wizard ↔ Matrix Sync**:
   - Saves sanitized error tickets (`troubleshootTickets`, with `ABSHARE://` tokens and `/pass:` credentials masked) inside `AhBiShare_OneClick.portable.json`, surfacing a top handoff banner and **3-step interactive wizard** on the matching PC.
   - Uses **`SyncAwarePolicyBadge` (`Policy Matched`)** to reconcile local `OsNetworkPolicyStatus` in real time, automatically marking satisfied steps completed/skipped and staying in bidirectional sync with the OS Compatibility Matrix, HostPanel, and `pendingHostActions`.
-- **GitHub Auto-Update Detection & USB-Safe Portable Self-Replace**:
+- **Korean/English (`ko`/`en`) i18n · In-App License Notices Modal · GitHub Portable Self-Replace**:
+  - Auto-detects Windows OS locale (`localeHelper.js`) with instant Top Bar `KO / EN` switching and synchronized backend localized IPC messages.
+  - Bundles `LICENSE`, `NOTICE`, and `THIRD-PARTY-NOTICES.md` (`AhBiYout` exclusive MIT copyright) into portable/installer builds with an offline **`LicenseNoticesModal`** viewer.
   - Checks GitHub Releases (REST API + fault-tolerant Atom/`expanded_assets` fallback), verifies official GitHub URLs and Windows PE (`MZ`) headers with cancel-race protection, enforces **USB write-safety (`wx` probes with `exit 4` guard, AV-lock safe `loadPortableData`)**, and **replaces and relaunches the running portable EXE** while preserving all user data.
 
 ---
@@ -55,7 +58,7 @@ npm install
 npm run dev                  # Vite web dev server (http://localhost:3000)
 npm run lint                 # TypeScript type-check (tsc --noEmit)
 npm run build                # Production bundle (dist/, Chromium 106 compatible)
-npm run verify               # 15-suite integrity, security, backup, sync, updater & SemVer verifier
+npm run verify               # 23-suite integrity, security, backup, sync, i18n, license, NAS browse & deep-audit verifier
 npm run electron:build       # Standard portable & NSIS EXE (AhBiShare_OneClick_v1.3.1.exe)
 npm run electron:build:lite  # Size-reduced Lite portable EXE (AhBiShare_OneClick-Lite_v1.3.1.exe)
 npm run electron:build:win7  # Windows 7 SP1~8.1 portable EXE (AhBiShare_OneClick_Win7_v1.3.1.exe)
@@ -63,7 +66,7 @@ npm run electron:build:all   # Build Standard + Lite EXEs and compare file sizes
 npm run version:bump -- patch --summary "Summary" --note "Detail"  # SemVer sync + patch notes
 ```
 
-On Windows, running root `build.bat` verifies dependencies, executes `lint` and `verify`, builds Standard, Lite, and Win 7 portable EXEs plus the Inno Setup installer (`AhBiShare_OneClick-Setup_v1.3.1.exe`) with metadata-synced version suffixes, and opens the `release\` output folder.
+On Windows, running root `build.bat` verifies dependencies, executes `lint` and `verify`, builds Standard, Lite, and Win 7 portable EXEs plus Standard & Lite Inno Setup installers (`AhBiShare_OneClick-Setup_v1.3.1.exe`, `AhBiShare_OneClick-Lite-Setup_v1.3.1.exe`) with metadata-synced version suffixes, and opens the `release\` output folder.
 
 ### Lite Edition (`AhBiShare_OneClick-Lite_v1.3.1.exe`) Size Optimization (Win 7–11 Standalone)
 - Excludes redundant `node_modules` already bundled by Vite from `app.asar`.
@@ -76,21 +79,23 @@ On Windows, running root `build.bat` verifies dependencies, executes `lint` and 
 ## 📁 Core Repository Layout
 
 ```text
-├── .github/workflows/release.yml   # Windows x64 4-edition EXE CI build & versioned release publishing
+├── .github/workflows/release.yml   # Windows x64 5-edition EXE CI build & versioned release publishing
 ├── docs/                           # Documentation hub, patch notes, SemVer policy, release & Blogger docs
 ├── installer/setup.iss             # Inno Setup multi-file installer script
 ├── scripts/
 │   ├── bump_version.js             # 3-tier SemVer bump + PATCH_NOTES.md & docs auto-sync
-│   ├── verify_portable_release.js  # 15-suite integrity, security, backup, sync & updater verifier
+│   ├── verify_portable_release.js  # 23-suite integrity, security, backup, sync, i18n, NAS browse & audit verifier
 │   ├── build_lite_exe.js           # Standard / Lite portable build orchestrator
 │   ├── build_win7_exe.js           # Windows 7 SP1~8.1 Electron 21 isolated build
 │   ├── prune_electron_pack.js      # Lite edition locale & GPU binary pruning hook
 │   └── upgradedHostGuestUnblock.bat# Win 11 24H2–26H2 coexistence & blank-password/guest unblocker
-├── src/                            # React 19 + TypeScript UI, PowerShell engine & playbook services
-├── main.js                         # Electron main process, PowerShell 2.0/5.1 runner, IPC & self-updater
+├── src/                            # React 19 + TypeScript UI, i18n, PowerShell engine & playbook services
+├── main.js                         # Electron main process, PowerShell 2.0/5.1 runner, IPC, shortcuts & updater
 ├── preload.js                      # Secure contextBridge IPC APIs
+├── localeHelper.js                 # OS locale auto-detection & ko/en localization helper
 ├── portableStore.js                # AES-256-GCM portable, location, backup (20-cap rotation) & log store
 ├── portableUpdater.js              # Edition detector, PE(MZ) verifier & GitHub self-replace engine
+├── LICENSE / NOTICE / THIRD-PARTY-NOTICES.md  # AhBiYout MIT license & third-party open-source notices
 └── build.bat                       # Windows 1-click local multi-edition build script
 ```
 

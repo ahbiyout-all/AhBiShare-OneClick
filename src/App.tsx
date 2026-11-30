@@ -3,6 +3,7 @@ import { Server, Laptop, Sun, Moon, ShieldAlert, Usb, AlertTriangle, Clock, Rota
 import {
   RoleMode,
   AppSection,
+  AuthMode,
   HostConfig,
   ActiveShare,
   DiscoveredPeer,
@@ -211,6 +212,9 @@ export const App: React.FC = () => {
   const [recoveringDriveLetter, setRecoveringDriveLetter] = useState<string | null>(null);
   const lastObservedSubnetRef = useRef('');
   const lastObservedIpRef = useRef('');
+  const lastPolledRawSubnetRef = useRef('');
+  const lastPolledRawIpRef = useRef('');
+  const hasMountedNetworkWatchRef = useRef(false);
   const dismissedSubnetPromptRef = useRef('');
   const networkWatchPollInFlightRef = useRef(false);
   const lastWatchEventMsRef = useRef(0);
@@ -323,7 +327,8 @@ export const App: React.FC = () => {
 
       const seq = (smbProbeSeqRef.current += 1);
       const latestDraft = clientDraftRef.current;
-      const targetShare = latestDraft.shareName.trim() || 'WorkDocs';
+      const targetShare = latestDraft.shareName.trim();
+      if (!targetShare) return;
       const activeLoc = activeLocationProfileRef.current;
       let autoSwitchPref = true;
       try {
@@ -351,8 +356,8 @@ export const App: React.FC = () => {
         if (seq !== smbProbeSeqRef.current) return;
 
         const currentAfterProbe = clientDraftRef.current;
-        const currentShareAfterProbe = currentAfterProbe.shareName.trim() || 'WorkDocs';
-        if (currentAfterProbe.targetHost.trim() !== cleanIp) return;
+        const currentShareAfterProbe = currentAfterProbe.shareName.trim();
+        if (currentAfterProbe.targetHost.trim() !== cleanIp || !currentShareAfterProbe) return;
 
         const finalDecision = shareBridge.evaluateSmartAuthDecision(
           detection.probe,
@@ -876,6 +881,10 @@ export const App: React.FC = () => {
   );
 
   useEffect(() => {
+    const isReEnableTransition = hasMountedNetworkWatchRef.current;
+    if (!hasMountedNetworkWatchRef.current) {
+      hasMountedNetworkWatchRef.current = true;
+    }
     if (!networkWatchEnabled) return;
     let disposed = false;
 
@@ -890,9 +899,21 @@ export const App: React.FC = () => {
         if (disposed) return;
         const freshIp = String(freshNet.primaryIp || '').trim();
         const freshSubnet = String(freshNet.subnetPrefix || '').trim();
+        const isFreshOnlineValid = Boolean(
+          freshSubnet && freshSubnet !== '127.0.0' && freshSubnet !== '0.0.0' && isValidIpv4Address(freshIp)
+        );
+        const acquiredInitialNetwork = isFreshOnlineValid && !lastObservedSubnetRef.current;
+        const rawChanged =
+          (Boolean(lastPolledRawSubnetRef.current) && freshSubnet !== lastPolledRawSubnetRef.current) ||
+          (Boolean(lastPolledRawIpRef.current) && freshIp !== lastPolledRawIpRef.current);
+        lastPolledRawSubnetRef.current = freshSubnet;
+        lastPolledRawIpRef.current = freshIp;
+
         const changed =
-          (freshSubnet && lastObservedSubnetRef.current && freshSubnet !== lastObservedSubnetRef.current) ||
-          (freshIp && lastObservedIpRef.current && freshIp !== lastObservedIpRef.current);
+          acquiredInitialNetwork ||
+          rawChanged ||
+          (Boolean(freshSubnet) && Boolean(lastObservedSubnetRef.current) && freshSubnet !== lastObservedSubnetRef.current) ||
+          (Boolean(freshIp) && Boolean(lastObservedIpRef.current) && freshIp !== lastObservedIpRef.current);
 
         setNetInfo(freshNet);
         if (changed) {
@@ -910,6 +931,10 @@ export const App: React.FC = () => {
         networkWatchPollInFlightRef.current = false;
       }
     };
+
+    if (isReEnableTransition) {
+      void runNetworkWatchPoll(false);
+    }
 
     const intervalId = window.setInterval(() => {
       void runNetworkWatchPoll(false);
@@ -972,6 +997,8 @@ export const App: React.FC = () => {
       }
       const loadedProfiles = await refreshLocationProfiles();
       if (bootNetInfo) {
+        lastPolledRawSubnetRef.current = String(bootNetInfo.subnetPrefix || '').trim();
+        lastPolledRawIpRef.current = String(bootNetInfo.primaryIp || '').trim();
         evaluateNetworkChangeAndSuggestions(bootNetInfo, loadedProfiles, activeLocationProfileRef.current, true);
       }
       await refreshAppLogInfo();
@@ -3319,6 +3346,39 @@ export const App: React.FC = () => {
     if (res.message) showToast(res.message);
   };
 
+  const handleCreateIpShortcut = useCallback(
+    async (targetIp: string, shareName?: string, hostName?: string) => {
+      const res = await shareBridge.createIpNetworkShortcut({
+        targetIp,
+        shareName,
+        hostName,
+      });
+      appendLog(tx('IP 바로가기', 'IP Shortcut'), res.message, res.success ? 'success' : 'error');
+      if (res.message) showToast(res.message);
+      return res;
+    },
+    [appendLog, showToast, tx]
+  );
+
+  const handleUpdatePeerShares = useCallback(
+    (targetIp: string, discoveredShares: string[], authModeHint?: AuthMode) => {
+      const cleanIp = targetIp.trim().toLowerCase();
+      if (!cleanIp) return;
+      setPeers((prev) =>
+        prev.map((p) =>
+          p.ipAddress.trim().toLowerCase() === cleanIp
+            ? {
+                ...p,
+                availableShares: discoveredShares.length > 0 ? discoveredShares : p.availableShares,
+                ...(authModeHint ? { authModeHint } : {}),
+              }
+            : p
+        )
+      );
+    },
+    []
+  );
+
   const handleRollback = async (scope: 'host' | 'client') => {
     const isHost = scope === 'host';
     const step1: PipelineStep = {
@@ -4719,6 +4779,8 @@ export const App: React.FC = () => {
             onConnect={handleConnectClient}
             onUnmount={handleUnmount}
             onOpenDrive={handleOpenPath}
+            onCreateIpShortcut={handleCreateIpShortcut}
+            onPeerSharesDiscovered={handleUpdatePeerShares}
             onTargetHostChange={setActiveTargetHost}
             onAbshareTokenValidityChange={(valid) => {
               hasValidAbshareTokenRef.current = valid;
@@ -4802,6 +4864,8 @@ export const App: React.FC = () => {
             onConnectLegacyClient={handleConnectLegacyClient}
             onUnmount={handleUnmount}
             onOpenPath={handleOpenPath}
+            onCreateIpShortcut={handleCreateIpShortcut}
+            onPeerSharesDiscovered={handleUpdatePeerShares}
             onExportBundle={handleExportLegacyBundle}
             onTriggerReboot={handleTriggerReboot}
             onBridgeImported={handleBridgeImported}

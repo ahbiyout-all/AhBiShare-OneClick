@@ -887,3 +887,21 @@ export interface NetworkChangeEvent {
   detectedAt: string;
   matchedProfiles: LocationProfileSummary[];
 }
+
+export interface RemoteShareListResult {
+  success: boolean;
+  targetHost: string;
+  shares: string[];
+  win32Code: number | null;
+  errorCode:
+    | 'ok'
+    | 'unreachable'
+    | 'auth_required'
+    | 'existing_session_conflict'
+    | 'guest_blocked'
+    | 'invalid_host'
+    | 'error';
+  message: string;
+  method?: string;
+}
+

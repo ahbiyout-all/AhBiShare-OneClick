@@ -59,5 +59,14 @@
     "artifactName": "AhBiShare_OneClick-Lite_v${version}.${ext}",
     "unpackDirName": "AhBiShare_OneClick_Lite_RAM",
     "requestExecutionLevel": "admin"
+  },
+  "nsis": {
+    "oneClick": false,
+    "perMachine": true,
+    "allowToChangeInstallationDirectory": true,
+    "createDesktopShortcut": "always",
+    "createStartMenuShortcut": true,
+    "shortcutName": "AhBiShare OneClick Lite",
+    "artifactName": "AhBiShare_OneClick-Lite-Setup_v${version}.${ext}"
   }
 }

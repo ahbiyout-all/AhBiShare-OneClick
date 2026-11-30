@@ -62,7 +62,7 @@ function formatPatchNoteSection({ version, level, dateStr, summary, notes }) {
     `## 📅 v${version} (${dateStr}) — [${badge}] ${safeSummary}`,
     `- **변경 구분**: \`${badge}\` (${levelLabel})`,
     `- **개발자 · 저작권**: AhBiYout · (주)청운정보시스템 (cisnet.co.kr)`,
-    `- **배포 파일**: \`AhBiShare_OneClick_v${version}.exe\`, \`AhBiShare_OneClick-Lite_v${version}.exe\`, \`AhBiShare_OneClick_Win7_v${version}.exe\`, \`AhBiShare_OneClick-Setup_v${version}.exe\``,
+    `- **배포 파일**: \`AhBiShare_OneClick_v${version}.exe\`, \`AhBiShare_OneClick-Lite_v${version}.exe\`, \`AhBiShare_OneClick-Lite-Setup_v${version}.exe\`, \`AhBiShare_OneClick_Win7_v${version}.exe\`, \`AhBiShare_OneClick-Setup_v${version}.exe\``,
     '',
     '### 주요 변경 및 특이점 기록',
     ...items,

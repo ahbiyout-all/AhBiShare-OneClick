@@ -78,6 +78,7 @@ assert(Array.isArray(liteCfg.files) && liteCfg.files.includes('portableUpdater.j
 assert(Array.isArray(liteCfg.files) && liteCfg.files.includes('!**/node_modules/**/*'), 'build-config-lite.json must exclude redundant node_modules from app.asar');
 assert.strictEqual(liteCfg.win?.requestedExecutionLevel, 'requireAdministrator');
 assert.strictEqual(liteCfg.portable?.artifactName, 'AhBiShare_OneClick-Lite_v${version}.${ext}');
+assert.strictEqual(liteCfg.nsis?.artifactName, 'AhBiShare_OneClick-Lite-Setup_v${version}.${ext}');
 
 const win7Cfg = readJson(path.join(rootDir, 'build-config-win7.json'));
 assert.strictEqual(win7Cfg.electronVersion, '21.4.4');
@@ -817,6 +818,10 @@ for (const marker of [
   'AppId={{C78A43E8-2E11-4B33-91EC-5D9F48C8B101}',
   'C78A43E8-2E11-4B33-91EC-5D9F48C8B101',
   'AhBiShare_OneClick-Setup_v{#AppVersion}',
+  'AhBiShare_OneClick-Lite-Setup_v{#AppVersion}',
+  '#ifdef LiteEdition',
+  'AhBiShare_OneClick_Lite.exe',
+  'release-lite\\win-unpacked\\*',
   '#define AppPublisher "AhBiYout"',
   'AppCopyright={#AppCopyright}',
   'WizardSilent()',
@@ -884,6 +889,9 @@ assert(/[가-힣]/.test(tagText) && /[A-Za-z]/.test(tagText), 'docs/blogger_post
 
 const workflowSrc = fs.readFileSync(path.join(rootDir, '.github', 'workflows', 'release.yml'), 'utf8');
 assert(workflowSrc.includes('release-github/*_v*.exe'), '.github/workflows/release.yml must upload only version-numbered executables');
+assert(workflowSrc.includes('npm run electron:build:all'), '.github/workflows/release.yml must build Standard and Lite portable EXEs via electron:build:all');
+assert(workflowSrc.includes('"/DLiteEdition"'), '.github/workflows/release.yml must build Lite Inno Setup installer with /DLiteEdition');
+assert(workflowSrc.includes('AhBiShare_OneClick-Lite_v${ver}.exe') && workflowSrc.includes('AhBiShare_OneClick-Lite-Setup_v${ver}.exe'), '.github/workflows/release.yml must enforce both Lite Portable and Lite Setup assets before publishing');
 assert(workflowSrc.includes('gh release delete-asset'), '.github/workflows/release.yml must prune stale/unversioned assets from existing releases');
 assert(!workflowSrc.includes('dist/*.zip') && !workflowSrc.includes('android') && !workflowSrc.includes('.apk'), '.github/workflows/release.yml must exclude zip/mobile artifacts');
 
@@ -1492,6 +1500,7 @@ try {
 
   const sampleAssets = [
     { name: 'AhBiShare_OneClick-Setup_v1.1.0.exe', browserDownloadUrl: 'https://github.com/ahbiyout-all/AhBiShare-OneClick/releases/download/v1.1.0/AhBiShare_OneClick-Setup_v1.1.0.exe', size: 100 },
+    { name: 'AhBiShare_OneClick-Lite-Setup_v1.1.0.exe', browserDownloadUrl: 'https://github.com/ahbiyout-all/AhBiShare-OneClick/releases/download/v1.1.0/AhBiShare_OneClick-Lite-Setup_v1.1.0.exe', size: 100 },
     { name: 'AhBiShare_OneClick_v1.1.0.exe', browserDownloadUrl: 'https://github.com/ahbiyout-all/AhBiShare-OneClick/releases/download/v1.1.0/AhBiShare_OneClick_v1.1.0.exe', size: 100 },
     { name: 'AhBiShare_OneClick-Lite_v1.1.0.exe', browserDownloadUrl: 'https://github.com/ahbiyout-all/AhBiShare-OneClick/releases/download/v1.1.0/AhBiShare_OneClick-Lite_v1.1.0.exe', size: 100 },
     { name: 'AhBiShare_OneClick_Win7_v1.1.0.exe', browserDownloadUrl: 'https://github.com/ahbiyout-all/AhBiShare-OneClick/releases/download/v1.1.0/AhBiShare_OneClick_Win7_v1.1.0.exe', size: 100 },
@@ -1899,11 +1908,12 @@ try {
   assert(
     psEngineSrc.includes('$hasOtherGuestShare') &&
       psEngineSrc.includes('accounts /minpwlen:0') &&
-      psEngineSrc.includes('[NullString]::Value') &&
+      psEngineSrc.includes("'System.Management.Automation.Language.NullString' -as [type]") &&
+      !psEngineSrc.includes('([NullString]::Value)') &&
       psEngineSrc.includes('-BlockNTLM') &&
       psEngineSrc.includes('1517186191') &&
       psEngineSrc.includes("mode === 'kir_duplicate_sid_compat'"),
-    'powershellEngine.ts missing mixed-share coexistence guard, minpwlen=0, NullString, BlockNTLM, or KIR 1517186191 support'
+    'powershellEngine.ts missing mixed-share coexistence guard, minpwlen=0, PS 2.0-safe NullString, BlockNTLM, or KIR 1517186191 support'
   );
   const playbookSrcCheck = fs.readFileSync(path.join(rootDir, 'src', 'services', 'troubleshootPlaybook.ts'), 'utf8');
   const matrixPanelSrc = fs.readFileSync(path.join(rootDir, 'src', 'components', 'NetworkMatrixPanel.tsx'), 'utf8');
@@ -2501,6 +2511,185 @@ try {
   }
 
   pass('OS Compatibility Matrix collapsible sub-menus & Expand/Collapse All controls verified');
+}
+
+// 20. Verify Self-Reflection Audit fixes (Network Watch offline/replug, Offline drive auth inference, recover-pass Smart Auth suppression, BackupRestoreModal locale dep)
+{
+  assert(
+    appSrc.includes('lastPolledRawSubnetRef') &&
+      appSrc.includes('lastPolledRawIpRef') &&
+      appSrc.includes('hasMountedNetworkWatchRef') &&
+      appSrc.includes('acquiredInitialNetwork') &&
+      appSrc.includes('isReEnableTransition'),
+    'App.tsx must track raw polled IP/subnet for offline-boot/replug detection and run immediate poll on watch re-enable'
+  );
+
+  assert(
+    bridgeSrc.includes('knownSharesForMountMatch') &&
+      bridgeSrc.includes('inferredAuthMode') &&
+      bridgeSrc.includes("resolvedCreds?.authMode === 'account'") &&
+      (bridgeSrc.match(/resolvedCreds\?\.authMode === 'account'/g) || []).length >= 2,
+    'shareBridge.ts must infer account authMode in syncLiveState for uncached mounts and check resolvedCreds.authMode in buildOfflineDriveRecoveryPlans & recoverDisconnectedDrive'
+  );
+
+  assert(
+    clientPanelSrc.includes("pendingLocationTarget.key.startsWith('recover-pass-')") &&
+      clientPanelSrc.includes('shareBridge.setSmartAuthSuppressed(t.targetHost, t.shareName, true)'),
+    'ClientPanel.tsx must suppress Smart Auth auto-switch when user fills credentials via recover-pass-'
+  );
+
+  const backupModalAuditSrc = fs.readFileSync(path.join(rootDir, 'src', 'components', 'BackupRestoreModal.tsx'), 'utf8');
+  assert(
+    backupModalAuditSrc.includes('const { locale, tx: txLocal } = useI18n();') &&
+      backupModalAuditSrc.includes('[snapshots, filterMode, searchQuery, locale]'),
+    'BackupRestoreModal.tsx must include locale in filteredSnapshots useMemo dependencies'
+  );
+
+  pass('Deep Audit regression fixes (offline-boot network watch, drive auth inference, recover-pass suppression, BackupRestoreModal i18n memo) verified');
+}
+
+// 21. Verify Discovered LAN PC IP-based Desktop shortcut (.lnk) creation & root UNC (\\IP) Explorer open
+{
+  assert(
+    modMain.includes("ipcMain.handle('create-network-shortcut'") &&
+      modMain.includes('shell.writeShortcutLink') &&
+      modMain.includes('New-Object -ComObject WScript.Shell') &&
+      modMain.includes('(/^\\\\\\\\[^\\\\/:*?"<>|\\s]+(?:\\\\[^\\\\/:*?"<>|]+)?\\\\+$/.test') === false &&
+      modMain.includes('/^\\\\\\\\[^\\\\/:*?"<>|\\s]+(?:\\\\[^\\\\/:*?"<>|]+(?:\\\\.*)?)?$/'),
+    'main.js must support root UNC paths (\\\\IP) in open-path and implement create-network-shortcut IPC with Electron + PS 2.0 WScript.Shell fallback'
+  );
+
+  assert(
+    modPreload.includes("createNetworkShortcut: (payload) => ipcRenderer.invoke('create-network-shortcut', payload)"),
+    'preload.js must expose createNetworkShortcut'
+  );
+
+  assert(
+    bridgeSrc.includes('async createIpNetworkShortcut(') &&
+      bridgeSrc.includes('window.ahbiShareElectron?.createNetworkShortcut'),
+    'shareBridge.ts must expose createIpNetworkShortcut'
+  );
+
+  assert(
+    appSrc.includes('handleCreateIpShortcut') &&
+      appSrc.includes('onCreateIpShortcut={handleCreateIpShortcut}'),
+    'App.tsx must define handleCreateIpShortcut and pass onCreateIpShortcut to ClientPanel and LegacySharingPanel'
+  );
+
+  assert(
+    clientPanelSrc.includes('btn-peer-ip-shortcut-') &&
+      clientPanelSrc.includes('btn-peer-ip-open-') &&
+      clientPanelSrc.includes('btn-peer-share-shortcut-') &&
+      legacyPanelSrc.includes('btn-legacy-peer-ip-shortcut-') &&
+      legacyPanelSrc.includes('btn-legacy-peer-ip-open-') &&
+      legacyPanelSrc.includes('btn-legacy-peer-share-shortcut-'),
+    'ClientPanel.tsx and LegacySharingPanel.tsx must render IP shortcut, IP Explorer open, and share shortcut buttons in discovered LAN peers table'
+  );
+
+  pass('Discovered LAN PC IP-based Desktop shortcut (.lnk) creation & root UNC Explorer open verified');
+}
+
+// 22. Verify NAS / unknown-share peer selection avoids fake 'AhBiShared'/'WorkDocs', supports authenticated remote share browsing, and separates Error 67 diagnostics
+{
+  const netEvoSrc = fs.readFileSync(path.join(rootDir, 'src', 'services', 'networkEvolution.ts'), 'utf8');
+  const playbookErr67Src = fs.readFileSync(path.join(rootDir, 'src', 'services', 'troubleshootPlaybook.ts'), 'utf8');
+
+  assert(
+    !clientPanelSrc.includes("handleSelectPeerShare(peer, 'AhBiShared')") &&
+      !legacyPanelSrc.includes("handleSelectPeerShare(peer, 'AhBiShared')"),
+    'ClientPanel.tsx and LegacySharingPanel.tsx must NOT auto-fill non-existent default AhBiShared when peer.availableShares is empty'
+  );
+
+  for (const marker of [
+    'handleSelectPeerHostOnly',
+    'btn-peer-select-host-',
+    'btn-client-browse-shares',
+    'client-peer-manual-share-notice',
+    'client-remote-share-browse-result',
+    'shareInputRef',
+  ]) {
+    assert(clientPanelSrc.includes(marker), `ClientPanel.tsx missing NAS share browse / manual host-select marker: ${marker}`);
+  }
+
+  for (const marker of [
+    'handleSelectPeerHostOnly',
+    'btn-legacy-peer-select-host-',
+    'btn-legacy-client-browse-shares',
+    'legacy-client-peer-manual-share-notice',
+    'legacy-client-remote-share-browse-result',
+    'shareInputRef',
+  ]) {
+    assert(legacyPanelSrc.includes(marker), `LegacySharingPanel.tsx missing NAS share browse / manual host-select marker: ${marker}`);
+  }
+
+  assert(
+    psEngineSrc.includes('export function buildListRemoteSharesScript(') &&
+      psEngineSrc.includes('NetShareEnum') &&
+      psEngineSrc.includes('WNetCancelConnection2') &&
+      psEngineSrc.includes('IPC$') &&
+      psEngineSrc.includes('ConvertTo-AhBiJson'),
+    'powershellEngine.ts must define buildListRemoteSharesScript using Win32 NetShareEnum + temporary IPC$ session cleanup and ConvertTo-AhBiJson'
+  );
+
+  assert(
+    bridgeSrc.includes('async listRemoteShares(') &&
+      bridgeSrc.includes('buildListRemoteSharesScript('),
+    'shareBridge.ts must expose listRemoteShares using buildListRemoteSharesScript'
+  );
+
+  assert(
+    appSrc.includes('if (!targetShare) return;') &&
+      appSrc.includes('handleUpdatePeerShares') &&
+      appSrc.includes('onPeerSharesDiscovered={handleUpdatePeerShares}'),
+    'App.tsx must skip probeSmbTarget when shareName is empty (no WorkDocs fallback) and wire handleUpdatePeerShares'
+  );
+
+  assert(
+    netEvoSrc.includes("code: 'Error 67'") &&
+      playbookErr67Src.includes("errorCode === 'Error 67'"),
+    'networkEvolution.ts and troubleshootPlaybook.ts must separate Error 67 (non-existent share name) from Error 53'
+  );
+
+  pass('NAS unknown-share safety (no fake AhBiShared/WorkDocs), authenticated remote share listing, and Error 67 diagnostics verified');
+}
+
+// 23. Verify Deep Audit regression fixes (PS 2.0 NullString guard, listRemoteShares parseLastJsonObject & Win32 priority, browse ref sync, setup.iss cross-edition kill/cleanup)
+{
+  assert(
+    !psEngineSrc.includes('([NullString]::Value)') &&
+      (psEngineSrc.match(/'System\.Management\.Automation\.Language\.NullString' -as \[type\]/g) || []).length >= 3 &&
+      psEngineSrc.includes('$attemptCodes += $authRc') &&
+      psEngineSrc.includes('($attemptCodes -contains 1272) -or ($attemptCodes -contains 384)'),
+    'powershellEngine.ts must guard NullString for Win7 PS 2.0 in all 3 callers and track Win32 attemptCodes priority in buildListRemoteSharesScript'
+  );
+
+  assert(
+    bridgeSrc.includes('parseLastJsonObject<{') &&
+      !bridgeSrc.includes('const parsed = JSON.parse(res.output);') &&
+      bridgeSrc.includes('else if (win32Code === 58)'),
+    'shareBridge.ts listRemoteShares must use parseLastJsonObject and handle Win32 Error 58 dialect mismatch'
+  );
+
+  assert(
+    clientPanelSrc.includes('const nextCfg = { ...configRef.current, shareName: singleShare };') &&
+      clientPanelSrc.includes('const nextCfg = { ...configRef.current, shareName: sh };') &&
+      clientPanelSrc.includes('peerSelectionNotice.host.trim().toLowerCase() === config.targetHost.trim().toLowerCase()') &&
+      legacyPanelSrc.includes('const nextCfg = { ...clientConfigRef.current, shareName: singleShare };') &&
+      legacyPanelSrc.includes('const nextCfg = { ...clientConfigRef.current, shareName: sh };') &&
+      legacyPanelSrc.includes('peerSelectionNotice.host.trim().toLowerCase() === clientConfig.targetHost.trim().toLowerCase()'),
+    'ClientPanel.tsx and LegacySharingPanel.tsx must update config ref synchronously before immediate share probe and normalize notice host comparison'
+  );
+
+  assert(
+    issSrc.includes("Exec('taskkill.exe', '/f /im AhBiShare_OneClick.exe'") &&
+      issSrc.includes("Exec('taskkill.exe', '/f /im AhBiShare_OneClick_Lite.exe'") &&
+      issSrc.includes('if CurStep = ssInstall then') &&
+      issSrc.includes('StaleExePath') &&
+      issSrc.includes('DeleteFile(StaleExePath)'),
+    'installer/setup.iss must terminate both Standard and Lite binaries on install/uninstall and remove opposite-edition stale EXEs during cross-edition upgrades'
+  );
+
+  pass('Deep Audit regression fixes (PS 2.0 NullString guard, listRemoteShares parseLastJsonObject, browse ref sync, setup.iss cross-edition cleanup) verified');
 }
 
 console.log('=======================================================');

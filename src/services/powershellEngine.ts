@@ -1000,7 +1000,8 @@ public class AhBiMprNet {
 
           if (-not $mounted) {
             Clear-HostAndDriveConflicts
-            $rwDefNull = Invoke-WNetMap $p_drive $p_unc ([NullString]::Value) ([NullString]::Value) $p_persistBool
+            $ahbiNullStr = if ('System.Management.Automation.Language.NullString' -as [type]) { [System.Management.Automation.Language.NullString]::Value } else { $null }
+            $rwDefNull = Invoke-WNetMap $p_drive $p_unc $ahbiNullStr $ahbiNullStr $p_persistBool
             if ($rwDefNull.Code -eq 0) {
               $mounted = $true; $lastCode = 0; $lastOut = $rwDefNull.Output
             } elseif ($rwDefNull.Code -ne -1) {
@@ -3312,10 +3313,11 @@ public class AhBiMprProbe {
       }
     }
 
+    $ahbiNullStr = if ('System.Management.Automation.Language.NullString' -as [type]) { [System.Management.Automation.Language.NullString]::Value } else { $null }
     $probeSequence = @(
       @{ label = 'WNet-Guest'; user = 'Guest'; pass = '' },
       @{ label = 'WNet-HostGuest'; user = ($p_host + '\\Guest'); pass = '' },
-      @{ label = 'WNet-DefaultNull'; user = ([NullString]::Value); pass = ([NullString]::Value) },
+      @{ label = 'WNet-DefaultNull'; user = $ahbiNullStr; pass = $ahbiNullStr },
       @{ label = 'WNet-Null'; user = ''; pass = '' }
     )
 
@@ -3415,6 +3417,340 @@ public class AhBiMprProbe {
     } | ConvertTo-AhBiJson -Depth 3
   `.trim();
 }
+
+export function buildListRemoteSharesScript(options: {
+  targetHost: string;
+  authMode: 'guest' | 'account';
+  username?: string;
+  password?: string;
+}): string {
+  const safeHost = escapePsSingle(options.targetHost.trim());
+  const safeUser = escapePsSingle((options.username || '').trim());
+  const safePass = escapePsSingle(options.password || '');
+  const isAccount = options.authMode === 'account';
+
+  return `
+    ${PS_JSON_HELPER}
+    $p_host = '${safeHost}'
+    $p_ipc = ('\\\\' + $p_host + '\\IPC$')
+    $p_isAccount = ${isAccount ? '$true' : '$false'}
+    $p_user = '${safeUser}'
+    $p_pass = '${safePass}'
+
+    # 1. Fast TCP 445 reachability check (2000ms)
+    $tcpOk = $false
+    $tcpErr = ''
+    $tcp = New-Object System.Net.Sockets.TcpClient
+    $ar = $null
+    try {
+      $ar = $tcp.BeginConnect($p_host, 445, $null, $null)
+      if ($ar.AsyncWaitHandle.WaitOne(2000, $false)) {
+        $tcp.EndConnect($ar)
+        $tcpOk = $true
+      } else {
+        $tcpErr = 'TCP 445 timeout'
+      }
+    } catch {
+      $tcpErr = $_.Exception.Message
+    } finally {
+      if ($ar -and $ar.AsyncWaitHandle) { try { $ar.AsyncWaitHandle.Close() } catch {} }
+      try { $tcp.Close() } catch {}
+    }
+
+    if (-not $tcpOk) {
+      @{
+        success = $false
+        shares = @()
+        win32Code = 53
+        errorCode = 'unreachable'
+        method = 'Tcp445'
+        detail = $tcpErr
+      } | ConvertTo-AhBiJson -Depth 3
+      return
+    }
+
+    # 2. Load Win32 WNetAddConnection2 (mpr.dll) & NetShareEnum (netapi32.dll)
+    $win32Ready = $false
+    try {
+      if (-not ('AhBiShareEnumHelper' -as [type])) {
+        Add-Type -TypeDefinition @"
+using System;
+using System.Collections.Generic;
+using System.Runtime.InteropServices;
+
+public class AhBiShareEnumHelper {
+  [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+  public struct NETRESOURCE {
+    public int dwScope;
+    public int dwType;
+    public int dwDisplayType;
+    public int dwUsage;
+    public string lpLocalName;
+    public string lpRemoteName;
+    public string lpComment;
+    public string lpProvider;
+  }
+
+  [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+  public struct SHARE_INFO_1 {
+    public string shi1_netname;
+    public uint shi1_type;
+    public string shi1_remark;
+  }
+
+  [DllImport("mpr.dll", CharSet = CharSet.Unicode)]
+  public static extern int WNetAddConnection2(ref NETRESOURCE netResource, string password, string username, int flags);
+
+  [DllImport("mpr.dll", CharSet = CharSet.Unicode)]
+  public static extern int WNetCancelConnection2(string name, int flags, bool force);
+
+  [DllImport("netapi32.dll", CharSet = CharSet.Unicode)]
+  public static extern int NetShareEnum(
+    string servername,
+    int level,
+    out IntPtr bufptr,
+    int prefmaxlen,
+    out int entriesread,
+    out int totalentries,
+    ref int resume_handle
+  );
+
+  [DllImport("netapi32.dll")]
+  public static extern int NetApiBufferFree(IntPtr Buffer);
+
+  public static string[] EnumDiskShares(string serverName, out int win32Err) {
+    IntPtr bufPtr = IntPtr.Zero;
+    int entriesRead = 0;
+    int totalEntries = 0;
+    int resumeHandle = 0;
+    var results = new List<string>();
+    win32Err = 0;
+    try {
+      win32Err = NetShareEnum(serverName, 1, out bufPtr, -1, out entriesRead, out totalEntries, ref resumeHandle);
+      if (win32Err != 0 || bufPtr == IntPtr.Zero) {
+        return results.ToArray();
+      }
+      int stride = Marshal.SizeOf(typeof(SHARE_INFO_1));
+      IntPtr current = bufPtr;
+      for (int i = 0; i < entriesRead; i++) {
+        SHARE_INFO_1 info = (SHARE_INFO_1)Marshal.PtrToStructure(current, typeof(SHARE_INFO_1));
+        current = new IntPtr(current.ToInt64() + stride);
+        if (!string.IsNullOrEmpty(info.shi1_netname)) {
+          string name = info.shi1_netname.Trim();
+          uint baseType = info.shi1_type & 0x0FFFFFFFu;
+          bool isSpecial = (info.shi1_type & 0x80000000u) != 0u;
+          if (baseType == 0u && !isSpecial && !name.EndsWith("$")) {
+            results.Add(name);
+          }
+        }
+      }
+      return results.ToArray();
+    } finally {
+      if (bufPtr != IntPtr.Zero) {
+        NetApiBufferFree(bufPtr);
+      }
+    }
+  }
+}
+"@ -ErrorAction Stop | Out-Null
+      }
+      if ('AhBiShareEnumHelper' -as [type]) { $win32Ready = $true }
+    } catch {}
+
+    function Invoke-NetViewShares($targetHostName) {
+      $list = @()
+      $nvRc = -1
+      try {
+        $psi = New-Object System.Diagnostics.ProcessStartInfo
+        $psi.FileName = 'net.exe'
+        $psi.Arguments = ('view ' + [char]34 + '\\\\' + $targetHostName + [char]34)
+        $psi.UseShellExecute = $false
+        $psi.RedirectStandardInput = $true
+        $psi.RedirectStandardOutput = $true
+        $psi.RedirectStandardError = $true
+        $psi.CreateNoWindow = $true
+        if ($script:__AhBiOemEnc) {
+          try { $psi.StandardOutputEncoding = $script:__AhBiOemEnc } catch {}
+          try { $psi.StandardErrorEncoding = $script:__AhBiOemEnc } catch {}
+        }
+        $proc = [System.Diagnostics.Process]::Start($psi)
+        if ($proc) {
+          try { $proc.StandardInput.Close() } catch {}
+          if (-not $proc.WaitForExit(4500)) {
+            try { $proc.Kill() } catch {}
+          } else {
+            $nvRc = [int]$proc.ExitCode
+          }
+          $outStr = try { $proc.StandardOutput.ReadToEnd() } catch { '' }
+          $lines = ($outStr -split '\\r?\\n')
+          foreach ($ln in $lines) {
+            $ls = "$ln"
+            if ($ls -match '^(.+?)\\s{2,}(Disk|디스크|Disque|Datenträger|Disco)\\b') {
+              $nm = $matches[1].Trim()
+              if ($nm -and ($nm -notmatch '\\$$')) { $list += $nm }
+            }
+          }
+        }
+      } catch {}
+      return @{ code = $nvRc; shares = @($list) }
+    }
+
+    function Try-EnumerateAllMethods($targetHostName) {
+      $found = @()
+      $enumMethod = ''
+      $enumCode = -1
+      if ($win32Ready) {
+        try {
+          $errOut = 0
+          $rawArr = [AhBiShareEnumHelper]::EnumDiskShares(('\\\\' + $targetHostName), [ref]$errOut)
+          $enumCode = [int]$errOut
+          if ($errOut -eq 0 -and $null -ne $rawArr) {
+            foreach ($item in $rawArr) {
+              if ($item) { $found += "$item" }
+            }
+            $enumMethod = 'NetShareEnum'
+          }
+        } catch {}
+      }
+      if (-not $enumMethod) {
+        $nvRes = Invoke-NetViewShares $targetHostName
+        if ([int]$nvRes.code -eq 0 -or $nvRes.shares.Count -gt 0) {
+          $found = @($nvRes.shares)
+          $enumMethod = 'net_view'
+          $enumCode = [int]$nvRes.code
+        } elseif ($enumCode -lt 0) {
+          $enumCode = [int]$nvRes.code
+        }
+      }
+      return @{ ok = [bool]($enumMethod -ne ''); method = $enumMethod; code = $enumCode; shares = @($found) }
+    }
+
+    $openedTempIpc = $false
+    $authRc = -1
+    $attemptCodes = @()
+    $authDetail = ''
+
+    try {
+      if ($win32Ready) {
+        $ahbiNullStr = if ('System.Management.Automation.Language.NullString' -as [type]) { [System.Management.Automation.Language.NullString]::Value } else { $null }
+        $attempts = @()
+        if ($p_isAccount) {
+          $attempts += @{ user = $p_user; pass = $p_pass }
+          if ($p_user -and ($p_user -notmatch '[\\\\@]')) {
+            $attempts += @{ user = ($p_host + '\\' + $p_user); pass = $p_pass }
+          }
+        } else {
+          $attempts += @{ user = $ahbiNullStr; pass = $ahbiNullStr }
+          $attempts += @{ user = 'Guest'; pass = '' }
+          $attempts += @{ user = ($p_host + '\\Guest'); pass = '' }
+          $attempts += @{ user = ''; pass = '' }
+        }
+
+        foreach ($att in $attempts) {
+          $nr = New-Object AhBiShareEnumHelper+NETRESOURCE
+          $nr.dwType = 0
+          $nr.lpLocalName = $null
+          $nr.lpRemoteName = $p_ipc
+          $rc = [AhBiShareEnumHelper]::WNetAddConnection2([ref]$nr, $att.pass, $att.user, 0)
+          $authRc = [int]$rc
+          $attemptCodes += $authRc
+          if ($rc -eq 0) {
+            $openedTempIpc = $true
+            break
+          }
+          $wMsg = ''
+          try { $wMsg = (New-Object System.ComponentModel.Win32Exception([int]$rc)).Message } catch {}
+          if ($wMsg -and -not $authDetail) { $authDetail = $wMsg }
+          if ($rc -eq 1219 -or $rc -eq 53 -or $rc -eq 58 -or $rc -eq 1385) {
+            break
+          }
+        }
+      }
+
+      $hasCode1219 = ($attemptCodes -contains 1219)
+      if ($openedTempIpc -or $hasCode1219 -or (-not $win32Ready)) {
+        $enumRes = Try-EnumerateAllMethods $p_host
+        if ($enumRes.ok) {
+          $uniqueShares = @()
+          $seen = @{}
+          foreach ($s in $enumRes.shares) {
+            $cleanS = "$s".Trim()
+            if ($cleanS -and -not $seen.ContainsKey($cleanS.ToLower())) {
+              $seen[$cleanS.ToLower()] = $true
+              $uniqueShares += $cleanS
+            }
+          }
+          @{
+            success = $true
+            shares = @($uniqueShares)
+            win32Code = 0
+            errorCode = 'ok'
+            method = if ($hasCode1219) { ($enumRes.method + '+ExistingSession') } else { $enumRes.method }
+            detail = 'Enumerated remote shares successfully'
+          } | ConvertTo-AhBiJson -Depth 3
+          return
+        }
+        if ($hasCode1219) {
+          @{
+            success = $false
+            shares = @()
+            win32Code = 1219
+            errorCode = 'existing_session_conflict'
+            method = 'WNetAddConnection2'
+            detail = if ($authDetail) { $authDetail } else { 'Multiple connections to a server or shared resource by the same user are not allowed (1219).' }
+          } | ConvertTo-AhBiJson -Depth 3
+          return
+        }
+      }
+
+      $mappedErrCode = 'error'
+      $chosenCode = if ($authRc -ge 0) { $authRc } else { $null }
+      if (-not $p_isAccount -and (($attemptCodes -contains 1272) -or ($attemptCodes -contains 384))) {
+        $mappedErrCode = 'guest_blocked'
+        $chosenCode = if ($attemptCodes -contains 1272) { 1272 } else { 384 }
+      } elseif ($attemptCodes -contains 1385) {
+        $mappedErrCode = 'auth_required'
+        $chosenCode = 1385
+      } elseif (($attemptCodes -contains 86) -or ($attemptCodes -contains 1326) -or ($attemptCodes -contains 2202)) {
+        $mappedErrCode = 'auth_required'
+        foreach ($ac in @(86, 1326, 2202)) {
+          if ($attemptCodes -contains $ac) { $chosenCode = $ac; break }
+        }
+      } elseif (($attemptCodes -contains 1272) -or ($attemptCodes -contains 384)) {
+        $mappedErrCode = 'guest_blocked'
+        $chosenCode = if ($attemptCodes -contains 1272) { 1272 } else { 384 }
+      } elseif (($attemptCodes -contains 5) -or ($attemptCodes -contains 1223)) {
+        $mappedErrCode = 'auth_required'
+        $chosenCode = if ($attemptCodes -contains 1223) { 1223 } else { 5 }
+      } elseif ($attemptCodes -contains 53) {
+        $mappedErrCode = 'unreachable'
+        $chosenCode = 53
+      } elseif ($attemptCodes -contains 58) {
+        $mappedErrCode = 'error'
+        $chosenCode = 58
+      }
+
+      @{
+        success = $false
+        shares = @()
+        win32Code = $chosenCode
+        errorCode = $mappedErrCode
+        method = 'WNetAddConnection2'
+        detail = $authDetail
+      } | ConvertTo-AhBiJson -Depth 3
+    } finally {
+      if ($openedTempIpc -and $win32Ready) {
+        try {
+          $cRc = [AhBiShareEnumHelper]::WNetCancelConnection2($p_ipc, 0, $true)
+          if ($cRc -ne 0) {
+            & net.exe use $p_ipc /delete /y 2>$null | Out-Null
+          }
+        } catch {}
+      }
+    }
+  `.trim();
+}
+
 
 
 

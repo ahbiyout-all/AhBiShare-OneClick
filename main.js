@@ -345,8 +345,8 @@ ipcMain.handle('open-path', async (_event, { targetPath }) => {
     }
   }
   const normalizedRaw = process.platform === 'win32' ? raw.replace(/\//g, '\\') : raw;
-  const normalized = normalizedRaw.replace(/^(\\\\[^\\/:*?"<>|\s]+\\[^\\/:*?"<>|]+)\\+$/, '$1');
-  const isUncPath = /^\\\\[^\\/:*?"<>|\s]+\\[^\\/:*?"<>|]+(?:\\.*)?$/.test(normalized);
+  const normalized = normalizedRaw.replace(/^(\\\\[^\\/:*?"<>|\s]+(?:\\[^\\/:*?"<>|]+)?)\\+$/, '$1');
+  const isUncPath = /^\\\\[^\\/:*?"<>|\s]+(?:\\[^\\/:*?"<>|]+(?:\\.*)?)?$/.test(normalized);
   if (process.platform === 'win32' && isUncPath) {
     const winRoot = process.env.SystemRoot || 'C:\\Windows';
     const candidateExe = path.join(winRoot, 'explorer.exe');
@@ -381,6 +381,150 @@ ipcMain.handle('open-path', async (_event, { targetPath }) => {
   }
   const errMsg = await shell.openPath(normalized);
   return { success: !errMsg, error: errMsg || '' };
+});
+
+ipcMain.handle('create-network-shortcut', async (_event, payload) => {
+  const rawHost = String(payload?.targetHost || '').trim().replace(/^\\\\+/, '');
+  const rawShare = String(payload?.shareName || '').trim().replace(/^\\+|\\+$/g, '');
+  const rawHostLabel = String(payload?.hostName || '').trim();
+
+  if (!rawHost || rawHost.startsWith('-') || /[\x00-\x1f\\/:*?"<>|\s;&$`'(){}[\]!]/.test(rawHost)) {
+    return {
+      success: false,
+      uncTarget: '',
+      message: L('올바른 IP 주소 또는 호스트 이름이 아닙니다.', 'Invalid IP address or host name.'),
+    };
+  }
+
+  if (rawShare && (rawShare === '.' || rawShare === '..' || /[\x00-\x1f\\/:*?"<>|]/.test(rawShare))) {
+    return {
+      success: false,
+      uncTarget: '',
+      message: L('올바른 공유 폴더 이름이 아닙니다.', 'Invalid shared folder name.'),
+    };
+  }
+
+  const uncTarget = rawShare ? `\\\\${rawHost}\\${rawShare}` : `\\\\${rawHost}`;
+
+  if (process.platform !== 'win32') {
+    return {
+      success: false,
+      unsupported: true,
+      uncTarget,
+      message: L(
+        `Windows 환경에서만 바탕화면 바로가기(${uncTarget})를 생성할 수 있습니다.`,
+        `Desktop shortcuts (${uncTarget}) can only be created on Windows.`
+      ),
+    };
+  }
+
+  let desktopDir = '';
+  try {
+    desktopDir = app.getPath('desktop');
+  } catch {
+    desktopDir = path.join(os.homedir(), 'Desktop');
+  }
+
+  const cleanHostLabel = rawHostLabel.replace(/[\\/:*?"<>|\x00-\x1f]/g, ' ').replace(/\s+/g, ' ').trim();
+  const hostTitle =
+    cleanHostLabel && cleanHostLabel.toLowerCase() !== rawHost.toLowerCase()
+      ? `${cleanHostLabel} (${rawHost})`
+      : rawHost;
+  const baseFileName =
+    (rawShare ? `${hostTitle} - ${rawShare}` : hostTitle)
+      .replace(/[\\/:*?"<>|\x00-\x1f]/g, '_')
+      .trim()
+      .slice(0, 120) || rawHost;
+  const fileName = `${baseFileName}.lnk`;
+  const resolvedDesktop = path.resolve(desktopDir);
+  const shortcutPath = path.resolve(resolvedDesktop, fileName);
+
+  if (!shortcutPath.startsWith(resolvedDesktop + path.sep)) {
+    return {
+      success: false,
+      uncTarget,
+      message: L('바탕화면 경로 검증에 실패했습니다.', 'Failed to verify Desktop destination path.'),
+    };
+  }
+
+  try {
+    if (!fs.existsSync(resolvedDesktop)) {
+      fs.mkdirSync(resolvedDesktop, { recursive: true });
+    }
+  } catch {}
+
+  const winRoot = process.env.SystemRoot || 'C:\\Windows';
+  const candidateExplorer = path.join(winRoot, 'explorer.exe');
+  const explorerExe = fs.existsSync(candidateExplorer) ? candidateExplorer : 'explorer.exe';
+  const shell32Icon = path.join(winRoot, 'System32', 'shell32.dll');
+  const iconIndex = rawShare ? 9 : 18;
+  const description = L(
+    `AhBiShare 네트워크 바로가기 (${uncTarget})`,
+    `AhBiShare Network Shortcut (${uncTarget})`
+  );
+
+  let created = false;
+  let writeError = '';
+
+  try {
+    if (typeof shell.writeShortcutLink === 'function') {
+      created = Boolean(
+        shell.writeShortcutLink(shortcutPath, 'create', {
+          target: explorerExe,
+          args: `"${uncTarget}"`,
+          description,
+          icon: shell32Icon,
+          iconIndex,
+        })
+      );
+    }
+  } catch (err) {
+    writeError = (err && err.message) || '';
+  }
+
+  if (!created || !fs.existsSync(shortcutPath)) {
+    const psEscape = (val) => `'${String(val).replace(/'/g, "''")}'`;
+    const psScript = [
+      `$wsh = New-Object -ComObject WScript.Shell`,
+      `$lnk = $wsh.CreateShortcut(${psEscape(shortcutPath)})`,
+      `$lnk.TargetPath = ${psEscape(explorerExe)}`,
+      `$lnk.Arguments = ${psEscape(`"${uncTarget}"`)}`,
+      `$lnk.Description = ${psEscape(description)}`,
+      `$lnk.IconLocation = ${psEscape(`${shell32Icon},${iconIndex}`)}`,
+      `$lnk.Save()`,
+    ].join('\n');
+    const psRes = await executePowerShellScript(psScript, 15000);
+    if (!psRes.success && !writeError) {
+      writeError = psRes.error || psRes.output || '';
+    }
+    created = fs.existsSync(shortcutPath);
+  }
+
+  if (!created || !fs.existsSync(shortcutPath)) {
+    return {
+      success: false,
+      shortcutPath,
+      fileName,
+      uncTarget,
+      desktopDir: resolvedDesktop,
+      message: L(
+        `바탕화면 바로가기 생성에 실패했습니다: ${writeError || uncTarget}`,
+        `Failed to create Desktop shortcut: ${writeError || uncTarget}`
+      ),
+    };
+  }
+
+  return {
+    success: true,
+    shortcutPath,
+    fileName,
+    uncTarget,
+    desktopDir: resolvedDesktop,
+    message: L(
+      `바탕화면에 IP 바로가기(${fileName} → ${uncTarget})를 생성했습니다.`,
+      `Created Desktop IP shortcut (${fileName} -> ${uncTarget}).`
+    ),
+  };
 });
 
 const VIRTUAL_ADAPTER_REGEX = /(vethernet|wsl|vmware|virtualbox|vbox|docker|hyper-v|loopback|tailscale|zerotier|tap-|tunnel|hamachi|bluetooth)/i;

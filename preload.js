@@ -5,6 +5,7 @@ contextBridge.exposeInMainWorld('ahbiShareElectron', {
   runPowerShell: (script) => ipcRenderer.invoke('run-powershell', { script }),
   selectFolder: () => ipcRenderer.invoke('select-folder'),
   openPath: (targetPath) => ipcRenderer.invoke('open-path', { targetPath }),
+  createNetworkShortcut: (payload) => ipcRenderer.invoke('create-network-shortcut', payload),
   getLocalNetworkInfo: () => ipcRenderer.invoke('get-local-network-info'),
   scanLanPeers: (subnetPrefix) => ipcRenderer.invoke('scan-lan-peers', { subnetPrefix }),
   pingHost: (target) => ipcRenderer.invoke('ping-host', { target }),

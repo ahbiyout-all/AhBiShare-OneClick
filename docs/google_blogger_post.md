@@ -14,9 +14,10 @@
 
 ---
 
-## ✨ 이번 업데이트 주요 내용 (v1.3.1 · 2026-11-26)
-- **SemVer 동적 검증 · 패치노트 자동 기록 · 공식 문서 및 블로거 HTML 정비 (`v1.3.1 · PATCH`)**:
-  - `docs/PATCH_NOTES.md` `최신 변경 내역` 섹션 신설 및 `scripts/bump_version.js` 자동 누적·문서 일괄 동기화 확장, `docs/blogger_post.html` 신설 및 `.gitignore` 백업/로그 제외 규칙 정비, `scripts/verify_portable_release.js` 동적 SemVer 일치 검증 및 15대 무결성 스위트 정비를 완료했습니다.
+## ✨ 이번 업데이트 주요 내용 (v1.3.1 · 2026-11-30)
+- **한/영 다국어 · MIT 고지 모달 · 네트워크 감시 & 드라이브 복구 · 접이식 매트릭스 · IP 바로가기 & 심층 점검 정비 (`v1.3.1 · PATCH`)**:
+  - 상단 바 **한국어/영어(ko/en) 실시간 전환**, **AhBiYout** MIT 라이선스·`THIRD-PARTY-NOTICES.txt` 자동 생성·앱 내 **라이선스 및 오픈소스 고지 모달(`LicenseNoticesModal`)**을 통합했습니다.
+  - 현장 점검 USB 환경용 **네트워크 변경 자동 감지 & 끊긴 드라이브 원클릭 복구**, **OS 호환성 매트릭스 접이식 아코디언 UI**, 탐색된 로컬 네트워크 공유 PC의 **`IP 바로가기`(`.lnk`) · `IP 열기`(`\\IP`) · `\\IP\<share> 바로가기`**, NAS 계정 인증 **원격 공유폴더 `목록 조회`(`Error 67` 진단 분리)** 및 **경량 설치형(`AhBiShare_OneClick-Lite-Setup_v1.3.1.exe`)**을 추가하고, PS 2.0 `NullString` 가드·원격 목록 JSON/Win32 우선순위·설치기 표준↔Lite 교차 업그레이드 정리·React Ref 동기화 등 심층 점검 버그 수정·**23대 무결성 검증 스위트**·문서/블로거 HTML 자동화를 완료했습니다.
 - **자료 자동 백업 & 시점 복원 시스템 (`<appDir>/backup`) · OS 매트릭스 ↔ 마법사 양방향 동기화 (`v1.3.0 · MINOR`)**:
   - **앱 실행 폴더 하위 `backup` 폴더 자동 생성 & AES-256-GCM 암호화 백업**: 포터블 설정(`.portable.json`)·사용장소 프로필(`.location.json`)·USB 오류 티켓(`troubleshootTickets`) 전체를 실행 폴더 하위 `backup` 폴더에 기존 AES-256-GCM 암호화 상태로 자동·수동 백업합니다.
   - **삭제·변경·초기화·복원 직전 자동 안전 백업 & 최근 20개 회전 보관**: 데이터 삭제·변경·초기화·복원 직전 자동 안전 백업(동일 해시 중복 스킵)을 생성하고 최대 20개 스냅샷(`BACKUP_MAX_SNAPSHOTS = 20`)을 회전 보관해 용량 과다 누적을 방지합니다.
@@ -55,13 +56,14 @@
 
 ---
 
-## 📦 배포 파일 안내 (4종)
+## 📦 배포 파일 안내 (5종)
 | 배포 파일명 | 권장 운영체제 | 설명 |
 | :--- | :--- | :--- |
 | **`AhBiShare_OneClick_v1.3.1.exe`** | Windows 10 / 11 (x64) | 표준 단일 포터블 실행 파일 (무설치 USB 휴대 실행) |
 | **`AhBiShare_OneClick-Lite_v1.3.1.exe`** | Windows 10 / 11 (x64) | 불필요한 로케일·그래픽 모듈을 경량화한 포터블 버전 |
+| **`AhBiShare_OneClick-Lite-Setup_v1.3.1.exe`** | Windows 10 / 11 (x64) | 경량화(Lite) 기반 Inno Setup 설치형 |
 | **`AhBiShare_OneClick_Win7_v1.3.1.exe`** | Windows 7 SP1 / 8 / 8.1 (x64) | 구형 OS 전용 Electron 21 기반 호환 포터블 빌드 |
-| **`AhBiShare_OneClick-Setup_v1.3.1.exe`** | Windows 7 ~ 11 (x64) | Inno Setup 설치형 (바로가기 및 방화벽 자동 등록) |
+| **`AhBiShare_OneClick-Setup_v1.3.1.exe`** | Windows 7 ~ 11 (x64) | 표준 Inno Setup 설치형 (바로가기 및 방화벽 자동 등록) |
 
 ---
 
@@ -77,7 +79,7 @@
 
 ## 🏷️ 버전 및 시스템 요구 사항
 - **현재 버전**: v1.3.1 (Semantic Versioning: `MAJOR.MINOR.PATCH`)
-- **배포 파일**: `AhBiShare_OneClick_v1.3.1.exe`, `AhBiShare_OneClick-Lite_v1.3.1.exe`, `AhBiShare_OneClick_Win7_v1.3.1.exe`, `AhBiShare_OneClick-Setup_v1.3.1.exe`
+- **배포 파일**: `AhBiShare_OneClick_v1.3.1.exe`, `AhBiShare_OneClick-Lite_v1.3.1.exe`, `AhBiShare_OneClick-Lite-Setup_v1.3.1.exe`, `AhBiShare_OneClick_Win7_v1.3.1.exe`, `AhBiShare_OneClick-Setup_v1.3.1.exe`
 - **지원 운영체제**: Windows 7 SP1, Windows 8 / 8.1, Windows 10, Windows 11 (21H2 ~ 26H2, x64)
 - **실행 권한**: 관리자 권한 필수 (SMB 서비스, 방화벽 TCP 445·139 및 레지스트리 정책 적용)
 
@@ -93,9 +95,10 @@
 ---
 
 ## 📜 전체 업데이트 누적 이력
-- **v1.3.1 (2026-11-26 · PATCH)**
-  - `docs/PATCH_NOTES.md` `최신 변경 내역` 섹션 신설 및 `scripts/bump_version.js` 자동 누적·공식 문서 동기화 확장
-  - `docs/blogger_post.html` 신설, `.gitignore` 백업/로그 제외 규칙 반영 및 `scripts/verify_portable_release.js` 동적 SemVer·15대 무결성 검증 정비
+- **v1.3.1 (2026-11-30 · PATCH)**
+  - 한국어/영어(`ko`/`en`) 실시간 전환, **AhBiYout** MIT 라이선스·`THIRD-PARTY-NOTICES.txt` 자동 생성 및 앱 내 라이선스 고지 모달(`LicenseNoticesModal`) 통합
+  - 네트워크 변경 자동 감지 & 끊긴 드라이브 원클릭 복구, OS 호환성 매트릭스 접이식 아코디언 메뉴 및 **탐색된 LAN 공유 PC IP 바로가기(`.lnk`) 생성 · `\\IP` 탐색기 열기** 추가
+  - NAS 미확인 공유폴더 기본값 자동 채움 제거·자격증명 원격 `목록 조회`·`Error 67` 분리, **Lite 설치형(`AhBiShare_OneClick-Lite-Setup_v1.3.1.exe`)** 추가, PS 2.0 `NullString`·JSON/Ref·인스톨러 심층 점검 버그 수정, 문서/블로거 HTML 정비 및 23대 무결성 스위트 확장
 - **v1.3.0 (2026-11-25 · MINOR)**
   - 앱 실행 폴더 하위 `backup` 폴더에 포터블 설정·사용장소 프로필·USB 오류 티켓 전체 AES-256-GCM 암호화 자동/수동 백업 및 최근 20개 스냅샷 회전 보관 추가
   - 삭제·변경·초기화·복원 직전 자동 안전 백업, 전용 백업·복원 모달(`BackupRestoreModal` 목록·검색·수동 백업·원클릭 시점 복원·폴더 열기) 및 상단 바·실행 이력 단축 버튼 추가
@@ -149,9 +152,9 @@ AhBiShare, 폴더공유, 윈도우공유, SMB공유, 네트워크드라이브, �
   </p>
 
   <div style="background: #eef2ff; border-left: 4px solid #4f46e5; border-radius: 6px; padding: 16px 18px; margin: 20px 0;">
-    <h3 style="color: #312e81; margin: 0 0 10px 0; font-size: 17px;">✨ 이번 업데이트 주요 내용 (v1.3.1 · 2026-11-26)</h3>
+    <h3 style="color: #312e81; margin: 0 0 10px 0; font-size: 17px;">✨ 이번 업데이트 주요 내용 (v1.3.1 · 2026-11-30)</h3>
     <ul style="margin: 0; padding-left: 20px;">
-      <li style="margin-bottom: 8px;"><strong>SemVer 동적 검증 · 패치노트 자동 기록 · 공식 문서 및 블로거 HTML 정비 (v1.3.1 · PATCH)</strong>: <code>docs/PATCH_NOTES.md</code> <code>최신 변경 내역</code> 섹션 신설 및 <code>scripts/bump_version.js</code> 자동 누적·문서 일괄 동기화 확장, <code>docs/blogger_post.html</code> 신설 및 <code>.gitignore</code> 백업/로그 제외 규칙 정비, <code>scripts/verify_portable_release.js</code> 동적 SemVer 일치 검증 및 15대 무결성 스위트 정비를 완료했습니다.</li>
+      <li style="margin-bottom: 8px;"><strong>한/영 다국어 · MIT 고지 모달 · 네트워크 감시 &amp; 드라이브 복구 · 접이식 매트릭스 · IP 바로가기 · NAS 목록 조회 · Lite 설치형 &amp; 심층 점검 (v1.3.1 · PATCH)</strong>: 상단 바 한국어/영어(<code>ko</code>/<code>en</code>) 실시간 전환, <strong>AhBiYout</strong> MIT 라이선스·<code>THIRD-PARTY-NOTICES.txt</code> 자동 생성 및 <code>LicenseNoticesModal</code>을 통합했습니다. 또한 <strong>네트워크 변경 자동 감지 &amp; 끊긴 드라이브 원클릭 복구</strong>, <strong>접이식 OS 호환성 매트릭스</strong>, 탐색된 LAN 공유 PC의 <strong><code>IP 바로가기</code>(<code>.lnk</code>) · <code>IP 열기</code>(<code>\\IP</code>)</strong> 생성, NAS 계정 인증 <strong>원격 공유폴더 <code>목록 조회</code> 및 <code>Error 67</code> 진단 분리</strong>, <strong>경량 설치형(<code>AhBiShare_OneClick-Lite-Setup_v1.3.1.exe</code>)</strong> 배포를 추가했으며, PS 2.0 <code>NullString</code> 가드·원격 목록 JSON/Win32 우선순위·설치기 교차 업그레이드 정리·React Ref 동기화 심층 점검 수정·문서/블로거 HTML 자동화·<strong>23대 무결성 스위트</strong> 정비를 완료했습니다.</li>
       <li style="margin-bottom: 8px;"><strong>자료 자동 백업 &amp; 시점 복원 시스템(<code>&lt;appDir&gt;/backup</code>) · OS 매트릭스 ↔ 마법사 양방향 동기화 (v1.3.0 · MINOR)</strong>: 실행 폴더 하위 <code>backup</code> 폴더에 포터블 설정(<code>.portable.json</code>)·사용장소 프로필(<code>.location.json</code>)·USB 오류 티켓 전체를 AES-256-GCM 암호화 상태로 자동/수동 백업하고, 삭제·변경·초기화·복원 직전 자동 안전 백업 및 최근 20개 스냅샷 회전 보관(<code>BACKUP_MAX_SNAPSHOTS = 20</code>)을 적용했습니다. 전용 <strong>백업·복원 모달(<code>BackupRestoreModal</code>)</strong>에서 목록 조회·필터·수동 백업 생성·원클릭 시점 복원·폴더 열기를 지원하며, 상단 바 및 실행 이력 화면에서 즉시 실행할 수 있습니다. 또한 <code>SyncAwarePolicyBadge</code>를 통해 이미 시스템 패치로 충족된 마법사 단계를 자동 완료·건너뛰기 처리합니다.</li>
       <li style="margin-bottom: 8px;"><strong>10대 보안 원복 감사 · 프로필 수정 · 사전 검증 · 스마트 인증 감지 · 탐색기 UNC 열기 · USB 쓰기 안전성 · USB 양방향 오류 전달 마법사 &amp; 7~17차 심층 점검 (v1.2.1)</strong>: 보안 원복 후 10개 핵심 항목 감사 보고서·항목별 색상 배지·<strong>전문가 레지스트리 좌우 비교 뷰</strong>, 저장된 <code>.location.json</code> <strong>프로필 직접 수정 에디터</strong>, <strong>일괄 적용 사전 검증 모달</strong>, 클라이언트 <strong>비밀번호 눈 아이콘 토글</strong>·<strong>5종 숫자 암호 프리셋</strong>·<strong>전 6개 탭 새로고침 버튼</strong>·<strong><code>ActiveShare</code> <code>탐색기에서 열기</code></strong>(<code>\\IP\공유명</code> UNC 바로 열기), 유효 IPv4 자동 <code>probeSmbTarget</code> <code>useEffect</code>·30초 TTL 캐시·자격증명 조합 제안·<code>1219</code> 세션 정리를 결합한 <strong>스마트 인증 감지(<code>detectSmartShareAuth</code> · <code>ShareAuthProbeBar</code>)</strong>, <strong>USB 쓰기 안전성 강화</strong>(쓰기 금지 비주입 검증·비파괴 <code>wx</code> 프로브·<code>atomicWriteBuffer</code>·<code>exit 4</code> 가드) 및 <strong>USB 양방향 오류 전달 &amp; 3단계 해결 마법사</strong>(기존 <code>AhBiShare_OneClick.portable.json</code> 내 <code>troubleshootTickets</code> 평문 마스킹 통합 저장 · 반대편 PC 자동 매칭 상단 배너 및 3단계 마법사 자동 오픈 · 수동 정리까지 이력 보존)를 도입했으며, 제17차 점검(<code>evaluateSmartAuthDecision</code> 엄격 준수·패널 억제 동기화·<code>pendingClientAuthMode</code> 배너 유지·<code>loadPortableData</code> AV 잠금 <code>.corrupt</code> 오인 격리 방지) 및 <code>IPC$</code> 오탐·<code>onBlur/onSubmit</code> 경합·구형 OS 토폴로지/방화벽/<code>.bat</code> <code>[char]34</code>/<code>Error 58</code>·모달 <code>onCloseRef</code>·업데이터 취소 경합·NTLM 복원 등 7~17차 심층 점검 오류를 수정했습니다.</li>
       <li style="margin-bottom: 8px;"><strong>실시간 작업 진행 모션창(WorkProgressModal) &amp; 6차 자아성찰 심층 점검 안정화 (v1.2.0 · MINOR)</strong>: 공유 개설·해제, 드라이브 연결·해제, OS 정책 변경·자동 정렬, 구형 OS 통합, 사용장소 일괄 적용, 보안 원복 등 주요 작업 11종에 <strong>듀얼 링 모션 · 실시간 단계 목록 · 경과 시간 표시창</strong>(실행 중 배경·포커스 잠금, 성공 1.5초 자동 닫힘, 오류 수동 확인)을 도입하고, <code>prefers-reduced-motion</code> 깜빡임 방지·만료 보안 원복/OS 패치 실패 판정·<code>validShares</code> 일괄 적용 인덱스 일치를 반영했습니다.</li>
@@ -165,7 +168,7 @@ AhBiShare, 폴더공유, 윈도우공유, SMB공유, 네트워크드라이브, �
     </ul>
   </div>
 
-  <h3 style="color: #312e81; margin-top: 26px; font-size: 17px;">📦 배포 파일 안내 (4종)</h3>
+  <h3 style="color: #312e81; margin-top: 26px; font-size: 17px;">📦 배포 파일 안내 (5종)</h3>
   <table style="width: 100%; border-collapse: collapse; margin: 12px 0 22px 0; font-size: 14px;">
     <thead>
       <tr style="background: #f1f5f9; color: #0f172a; text-align: left;">
@@ -186,14 +189,19 @@ AhBiShare, 폴더공유, 윈도우공유, SMB공유, 네트워크드라이브, �
         <td style="padding: 9px 12px; border: 1px solid #cbd5e1;">불필요한 로케일·WebGPU·Vulkan 제거 경량 포터블</td>
       </tr>
       <tr>
+        <td style="padding: 9px 12px; border: 1px solid #cbd5e1;"><code>AhBiShare_OneClick-Lite-Setup_v1.3.1.exe</code></td>
+        <td style="padding: 9px 12px; border: 1px solid #cbd5e1;">Windows 10 / 11 (x64)</td>
+        <td style="padding: 9px 12px; border: 1px solid #cbd5e1;">경량화(Lite) 기반 Inno Setup 설치형</td>
+      </tr>
+      <tr style="background: #f8fafc;">
         <td style="padding: 9px 12px; border: 1px solid #cbd5e1;"><code>AhBiShare_OneClick_Win7_v1.3.1.exe</code></td>
         <td style="padding: 9px 12px; border: 1px solid #cbd5e1;">Windows 7 SP1 / 8 / 8.1 (x64)</td>
         <td style="padding: 9px 12px; border: 1px solid #cbd5e1;">구형 OS 전용 Electron 21 기반 호환 포터블 빌드</td>
       </tr>
-      <tr style="background: #f8fafc;">
+      <tr>
         <td style="padding: 9px 12px; border: 1px solid #cbd5e1;"><code>AhBiShare_OneClick-Setup_v1.3.1.exe</code></td>
         <td style="padding: 9px 12px; border: 1px solid #cbd5e1;">Windows 7 ~ 11 (x64)</td>
-        <td style="padding: 9px 12px; border: 1px solid #cbd5e1;">Inno Setup 설치형 (바로가기·방화벽 자동 등록)</td>
+        <td style="padding: 9px 12px; border: 1px solid #cbd5e1;">표준 Inno Setup 설치형 (바로가기·방화벽 자동 등록)</td>
       </tr>
     </tbody>
   </table>
@@ -211,7 +219,7 @@ AhBiShare, 폴더공유, 윈도우공유, SMB공유, 네트워크드라이브, �
   <h3 style="color: #312e81; margin-top: 24px; font-size: 17px;">🏷️ 버전 및 시스템 요구 사항</h3>
   <ul style="padding-left: 20px;">
     <li><strong>최신 버전</strong>: v1.3.1 (Semantic Versioning: MAJOR.MINOR.PATCH)</li>
-    <li><strong>배포 파일</strong>: <code>AhBiShare_OneClick_v1.3.1.exe</code> · <code>AhBiShare_OneClick-Lite_v1.3.1.exe</code> · <code>AhBiShare_OneClick_Win7_v1.3.1.exe</code> · <code>AhBiShare_OneClick-Setup_v1.3.1.exe</code></li>
+    <li><strong>배포 파일</strong>: <code>AhBiShare_OneClick_v1.3.1.exe</code> · <code>AhBiShare_OneClick-Lite_v1.3.1.exe</code> · <code>AhBiShare_OneClick-Lite-Setup_v1.3.1.exe</code> · <code>AhBiShare_OneClick_Win7_v1.3.1.exe</code> · <code>AhBiShare_OneClick-Setup_v1.3.1.exe</code></li>
     <li><strong>운영체제</strong>: Windows 7 SP1, Windows 8 / 8.1, Windows 10, Windows 11 (21H2 ~ 26H2, x64)</li>
     <li><strong>실행 권한</strong>: 관리자 권한 필수 (SMB 서비스, 방화벽 TCP 445·139 및 레지스트리 정책 적용)</li>
   </ul>
@@ -226,10 +234,11 @@ AhBiShare, 폴더공유, 윈도우공유, SMB공유, 네트워크드라이브, �
   </ul>
 
   <h3 style="color: #312e81; margin-top: 24px; font-size: 17px;">📜 전체 업데이트 누적 이력</h3>
-  <p style="margin-bottom: 6px;"><strong>v1.3.1 (2026-11-26 · PATCH)</strong></p>
+  <p style="margin-bottom: 6px;"><strong>v1.3.1 (2026-11-30 · PATCH)</strong></p>
   <ul style="padding-left: 20px; margin-top: 0;">
-    <li><code>docs/PATCH_NOTES.md</code> <code>최신 변경 내역</code> 섹션 신설 및 <code>scripts/bump_version.js</code> 자동 누적·공식 문서 동기화 확장</li>
-    <li><code>docs/blogger_post.html</code> 신설, <code>.gitignore</code> 백업/로그 제외 규칙 반영 및 <code>scripts/verify_portable_release.js</code> 동적 SemVer·15대 무결성 검증 정비</li>
+    <li>한국어/영어(<code>ko</code>/<code>en</code>) 실시간 전환, <strong>AhBiYout</strong> MIT 라이선스·<code>THIRD-PARTY-NOTICES.txt</code> 자동 생성 및 앱 내 <code>LicenseNoticesModal</code> 통합</li>
+    <li>네트워크 변경 자동 감지 &amp; 끊긴 드라이브 복구, 접이식 OS 호환성 매트릭스 메뉴 및 탐색된 LAN 공유 PC <code>IP 바로가기</code>(<code>.lnk</code>) · <code>\\IP</code> 탐색기 열기 추가</li>
+    <li>NAS 미확인 공유폴더 기본값 자동 채움 제거·자격증명 원격 <code>목록 조회</code>·<code>Error 67</code> 진단 분리, Lite 설치형(<code>AhBiShare_OneClick-Lite-Setup_v1.3.1.exe</code>) 추가, PS 2.0 <code>NullString</code>·JSON/Ref·인스톨러 교차 업그레이드 심층 점검 수정, 문서/블로거 HTML 정비 및 23대 무결성 스위트 확장</li>
   </ul>
   <p style="margin-bottom: 6px;"><strong>v1.3.0 (2026-11-25 · MINOR)</strong></p>
   <ul style="padding-left: 20px; margin-top: 0;">

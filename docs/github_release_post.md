@@ -12,8 +12,9 @@
 | :--- | :--- | :--- |
 | **`AhBiShare_OneClick_v1.3.1.exe`** | Windows 10 / 11 (x64) | 표준 단일 포터블 실행 파일 (무설치 USB 휴대 실행) |
 | **`AhBiShare_OneClick-Lite_v1.3.1.exe`** | Windows 10 / 11 (x64) | 불필요한 로케일·WebGPU·Vulkan 제거 경량 포터블 버전 |
+| **`AhBiShare_OneClick-Lite-Setup_v1.3.1.exe`** | Windows 10 / 11 (x64) | 경량화(Lite) 기반 Inno Setup 설치형 (바로가기·방화벽 자동 등록) |
 | **`AhBiShare_OneClick_Win7_v1.3.1.exe`** | Windows 7 SP1 / 8 / 8.1 (x64) | 레거시 OS 전용 Electron 21 기반 호환 포터블 빌드 |
-| **`AhBiShare_OneClick-Setup_v1.3.1.exe`** | Windows 7 ~ 11 (x64) | Inno Setup 설치형 (바로가기·바탕 화면·방화벽 자동 등록) |
+| **`AhBiShare_OneClick-Setup_v1.3.1.exe`** | Windows 7 ~ 11 (x64) | 표준 Inno Setup 설치형 (바로가기·바탕 화면·방화벽 자동 등록) |
 
 👉 **최신 릴리즈 다운로드**: [GitHub Releases (`v1.3.1`)](https://github.com/ahbiyout-all/AhBiShare-OneClick/releases/latest)
 
@@ -22,9 +23,10 @@
 ## ✨ v1.3.x 주요 변경 내역 (최신 `v1.3.1` · Semantic Versioning: `MINOR` + `PATCH`)
 
 ### 🟢 신규 기능 및 고도화 (`v1.2.0` ~ `v1.3.1`)
-- **패치노트·블로거 HTML·동적 SemVer 검증 및 GitHub Core Tree 자동화 정비 (`v1.3.1` · `PATCH`)**:
-  - `docs/PATCH_NOTES.md`에 `## 📌 최신 변경 내역` 섹션을 신설하고 `scripts/bump_version.js`가 해당 섹션 하단에 패치 이력을 자동 누적 기록하며 `docs/README.md`·`docs/blogger_post.html`·`docs/github_release_post.md`까지 일괄 동기화하도록 확장했습니다.
-  - `docs/blogger_post.html`을 신설하고 `.gitignore`·`docs/github_release_guide.md`에 런타임 백업/로그 제외 규칙을 반영했으며, `scripts/verify_portable_release.js` Check 1을 동적 SemVer 교차 검증(`package.json`, `public/config.json`, `src/version.ts`, `main.js`, `installer/setup.iss`, `build.bat`)으로 개선했습니다.
+- **한/영 다국어 · MIT 고지 모달 · 네트워크 감시 & 드라이브 복구 · 접이식 매트릭스 · IP 바로가기 및 심층 점검 정비 (`v1.3.1` · `PATCH`)**:
+  - 상단 바(`TopBar`) **한국어/영어(ko/en) 실시간 전환**, **AhBiYout** MIT 라이선스 및 `THIRD-PARTY-NOTICES.txt` 빌드 번들 자동 생성·앱 내 **라이선스 및 오픈소스 고지 모달(`LicenseNoticesModal`)**을 추가했습니다.
+  - 현장 방문 점검용 USB 환경에 맞춰 **네트워크 변경 자동 감지(`watchNetworkChanges`) & 끊긴 네트워크 드라이브 원클릭 복구(`recoverDisconnectedDrive`)**를 통합하고, **OS 호환성 매트릭스 내부 메뉴를 접이식 아코디언**으로 재구성했습니다.
+  - `"탐색된 로컬 네트워크 공유 PC"` 목록에서 **`IP 바로가기`**(`\\<IP>` 바탕 화면 `.lnk`), **`IP 열기`**(`\\<IP>` 탐색기), **`\\IP\<share> 바로가기`**를 바로 생성할 수 있으며, NAS·보호 PC 선택 시 존재하지 않는 기본 폴더명(`AhBiShared`/`WorkDocs`) 자동 채움을 제거하고 **`목록 조회`(`listRemoteShares` · Win32 `NetShareEnum`)** 및 **`Error 67` 진단 분리**, **Lite 설치형(`AhBiShare_OneClick-Lite-Setup_v1.3.1.exe`)**, 심층 점검(PS 2.0 `NullString` 가드 · JSON/Ref 정합성 · 인스톨러 교차 업그레이드 정리) 버그 수정과 **23대 무결성 검증 스위트**·문서 자동화를 반영했습니다.
 - **자료 자동 백업 및 시점 복원 시스템 (`<appDir>/backup` · `BackupRestoreModal`) (`v1.3.0`)**:
   - 앱 실행 폴더 하위 `backup` 폴더에 포터블 설정(`.portable.json`), 사용장소 프로필(`.location.json`), USB 오류 티켓(`troubleshootTickets`) 전체를 기존 AES-256-GCM 암호화 상태로 자동 및 수동 백업합니다.
   - 삭제·변경·초기화·복원 직전 자동 안전 백업(동일 해시 중복 스킵)을 생성하며, 최근 20개 스냅샷(`BACKUP_MAX_SNAPSHOTS = 20`) 회전 보관을 유지합니다.
@@ -106,7 +108,7 @@
   - Tailwind CSS v4 `oklch()` 색상을 `chrome106`/`chrome100` 타깃으로 컴파일 변환해 Win 7(Electron 21) 검은 화면 문제를 해결하고, PowerShell 2.0 `$PSDefaultParameterValues`·`[Console]` 핸들 예외·`$null` NetBT 루프를 가드했습니다.
 - **GitHub 저장소 Core Tree 정비 & 무결성 검증 체계**:
   - `.gitignore` 전면 개편을 통해 로컬 전용 스크립트(`push_github*.bat`, `build_release.bat`), 플랫폼 메타/첨부 이미지(`.aistudio/`, `metadata.json`, `/public/assets/aistudio/`), 업데이터 임시 파일(`_ahbishare_update/`, `*.part`, `*apply_portable_update.ps1`), 런타임 프로필·생성 키트(`*.portable.json`, `*.location.json`, `locations/`, `AhBiShare_*.bat`/`.reg`)를 업로드 대상에서 엄격히 분리했습니다.
-  - CI 및 로컬 빌드 전 `npm run lint` (`tsc --noEmit`) 및 `npm run verify` (초기 11대 → 현행 15대 포터블·암호화·백업·양방향 동기화·업데이터·SemVer 무결성 스위트) 통과를 의무화했습니다.
+  - CI 및 로컬 빌드 전 `npm run lint` (`tsc --noEmit`) 및 `npm run verify` (초기 11대 → 현행 23대 포터블·암호화·백업·양방향 동기화·i18n·라이선스·네트워크 복구·IP 바로가기·NAS 조회·심층 점검·업데이터·SemVer 무결성 스위트) 통과를 의무화했습니다.
 
 ---
 
@@ -122,18 +124,18 @@
 ```bash
 npm install
 npm run lint                 # TypeScript 정적 타입 검증
-npm run verify               # 15개 독립 무결성·보안·백업·양방향 동기화·업데이터·SemVer 검증 스위트
+npm run verify               # 23개 독립 무결성·보안·백업·양방향 동기화·i18n·라이선스·네트워크 복구·IP 바로가기·NAS 조회·심층 점검·업데이터·SemVer 검증 스위트
 npm run build                # Windows 7 Chromium 106 호환 프로덕션 번들 (dist/)
 npm run version:bump -- patch --summary "패치 요약" --note "세부 기록"
 ```
-- Windows 환경에서는 루트 `build.bat`으로 표준·Lite·Win7·Setup 4종 버전별 EXE를 일괄 빌드합니다.
+- Windows 환경에서는 루트 `build.bat`으로 표준·Lite·Lite Setup·Win7·Setup 5종 버전별 EXE를 일괄 빌드합니다.
 - GitHub 저장소에는 핵심 소스코드·공식 문서(`docs/README.md`, `docs/PATCH_NOTES.md`, `docs/VERSIONING.md`, `docs/github_release_post.md`, `docs/github_release_guide.md`, `docs/google_blogger_post.md`, `docs/blogger_post.html`)·빌드 설정만 선별 추적하며, 로컬 푸시 스크립트(`push_github*.bat`) 및 런타임 사용자 데이터(`/backup/`, `/locations/`, `/log/`, `*.portable.json`, `*.location.json`, `*.backup.json`)는 `.gitignore`로 엄격히 제외됩니다.
 - 상세 추적 규칙 및 CI 배포 절차는 [`docs/github_release_guide.md`](github_release_guide.md), 전체 버전 관리 원칙은 [`docs/VERSIONING.md`](VERSIONING.md)를 참고하세요.
 
 ---
 
 ## 📜 릴리즈 이력 요약
-- **`v1.3.1` (2026-11-26 · `PATCH`)**: `docs/PATCH_NOTES.md` `최신 변경 내역` 섹션·`scripts/bump_version.js` 자동 누적 및 문서 동기화 확장, `docs/blogger_post.html` 신설·`.gitignore` 백업/로그 제외 규칙 반영, `scripts/verify_portable_release.js` 동적 SemVer 일치 검증 및 15대 무결성 스위트 정비
+- **`v1.3.1` (2026-11-30 · `PATCH`)**: 한국어/영어(`ko`/`en`) 실시간 전환·MIT 라이선스/서드파티 고지 모달(`LicenseNoticesModal`) 및 `THIRD-PARTY-NOTICES.txt` 자동 생성, 네트워크 변경 자동 감지 & 끊긴 드라이브 복구, 접이식 OS 호환성 매트릭스 아코디언, 탐색된 LAN 공유 PC IP 바로가기(`.lnk`) 생성 & `\\IP` 탐색기 열기, NAS 자격증명 원격 공유폴더 목록 조회 & `Error 67` 분리, Lite 설치형(`AhBiShare_OneClick-Lite-Setup_v1.3.1.exe`) 추가, PS 2.0/JSON·Ref/인스톨러 심층 점검 버그 수정, 문서/블로거 HTML 자동화 및 23대 무결성 스위트 정비
 - **`v1.3.0` (2026-11-25 · `MINOR`)**: 앱 실행 폴더 하위 `backup` 폴더 자동 생성 및 포터블 설정·사용장소 프로필·USB 오류 티켓 AES-256-GCM 암호화 자동/수동 백업, 삭제·변경·초기화·복원 직전 안전 백업 및 최근 20개 회전 보관, 전용 `BackupRestoreModal`·상단 바/실행 이력 단축 버튼 및 OS 호환성 매트릭스 ↔ USB 해결 마법사 양방향 실시간 동기화(`SyncAwarePolicyBadge`) 추가
 - **`v1.2.1` (2026-11-22 · `PATCH`)**: 10대 보안 원복 심층 감사 보고서·호스트 불일치 색상 배지·전문가 레지스트리 원시 값 비교 뷰(`ExpertComparisonView`)·저장된 `.location.json` 프로필 내용 직접 수정 에디터·사용장소 일괄 적용 사전 검증(`LocationPreflightModal`)·클라이언트 비밀번호 가시성 토글·5종 숫자 암호 프리셋(`PresetPasswordGrid`)·전 탭 통합 새로고침 버튼·**수동 NAS/공유폴더 스마트 SMB 인증 감지(`detectSmartShareAuth` · `probeSmbTarget` · IPv4 자동 탐지 `useEffect`)**·**`ActiveShare` `'탐색기에서 열기'`(UNC)**·**USB 쓰기 안전성 강화**·**USB 양방향 오류 전달(`.portable.json` 통합 `troubleshootTickets`) & 3단계 해결 마법사(`TroubleshootHandoffBanner` · `TroubleshootWizardModal`)** 추가 및 7~17차 자아성찰·구형 OS 전수 검증 심층 점검 반영
 - **`v1.2.0` (2026-11-19 · `MINOR`)**: 실시간 작업 진행 모션창(`WorkProgressModal`: 듀얼 링 모션·실시간 단계 목록·경과 시간·1.5초 자동 닫힘/오류 유지·포커스/스크롤 잠금) 주요 작업 11종 도입 및 6차 자아성찰 심층 점검(`handleExpirySecurityRollback`·`handleApplyOsPatch` 오류 검증, `applyLocationProfileBatch` `validShares` 인덱스 정렬, `prefers-reduced-motion` 개선)

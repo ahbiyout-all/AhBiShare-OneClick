@@ -1069,7 +1069,19 @@ export function classifyFailureDiagnostics(errorText?: string): ClientFailureDia
       actionLabel: tx('구형 OS 호환 브릿지 정렬', 'Align Legacy OS Bridge'),
     };
   }
-  if (/(?<![.\d])53(?![.\d])|(?<![.\d])67(?![.\d])|네트워크 경로|연결 시간 초과|시간\s*초과|timeout|timed\s*out|445/i.test(sanitized)) {
+  if (/(?<![.\d])67(?![.\d])|네트워크 이름을 찾을 수 없|network name cannot be found/i.test(sanitized)) {
+    return {
+      code: 'Error 67',
+      title: tx('지정한 공유 폴더 이름을 찾을 수 없음 (NAS/PC 미존재)', 'Shared Folder Name Not Found on NAS / Host'),
+      detail: tx(
+        '입력한 공유 폴더 이름이 NAS 또는 상대 PC에 존재하지 않거나 접근 권한이 없습니다. 폴더 이름 오타를 확인하거나 보안 계정 입력 후 [공유 목록 조회]로 실제 폴더 이름을 선택하세요.',
+        'The entered share name does not exist on the NAS/host or lacks permission. Check spelling or click [Browse Shares] with credentials to pick a real folder.'
+      ),
+      needsOsPatchHint: false,
+      actionLabel: tx('공유 폴더 이름 확인', 'Check Share Name'),
+    };
+  }
+  if (/(?<![.\d])53(?![.\d])|네트워크 경로|연결 시간 초과|시간\s*초과|timeout|timed\s*out|445/i.test(sanitized)) {
     return {
       code: 'Error 53 / TCP 445',
       title: tx('네트워크 경로 차단 또는 구형 SMBv1 장비 미지원', 'Network Path Unreachable or Legacy SMBv1 Required'),

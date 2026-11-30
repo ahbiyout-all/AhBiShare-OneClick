@@ -1,7 +1,8 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
-import { Radar, Link2, ExternalLink, Unplug, Check, AlertCircle, Usb, X, ArrowLeftRight, MapPin, KeyRound, Copy, Shield, Trash2, Eye, EyeOff, RefreshCw, Wrench, Loader2 } from 'lucide-react';
+import { Radar, Link2, ExternalLink, Unplug, Check, AlertCircle, Usb, X, ArrowLeftRight, MapPin, KeyRound, Copy, Shield, Trash2, Eye, EyeOff, RefreshCw, Wrench, Loader2, Search } from 'lucide-react';
 import {
   ActiveShare,
+  AuthMode,
   ClientTargetConfig,
   DiscoveredPeer,
   HostPolicySnapshot,
@@ -69,6 +70,12 @@ interface ClientPanelProps {
   onConnect: (config: ClientTargetConfig) => Promise<void>;
   onUnmount: (driveLetter: string) => Promise<void>;
   onOpenDrive: (drivePath: string) => Promise<void>;
+  onCreateIpShortcut?: (
+    targetIp: string,
+    shareName?: string,
+    hostName?: string
+  ) => Promise<{ success: boolean; shortcutPath?: string; fileName?: string; uncTarget: string; message: string }>;
+  onPeerSharesDiscovered?: (targetIp: string, shares: string[], authModeHint?: AuthMode) => void;
   onTargetHostChange?: (host: string) => void;
   onOpenDiagnostics?: (errorText?: string) => void;
   onOpenTroubleshootWizard?: () => void;
@@ -123,6 +130,8 @@ export const ClientPanel: React.FC<ClientPanelProps> = ({
   onConnect,
   onUnmount,
   onOpenDrive,
+  onCreateIpShortcut,
+  onPeerSharesDiscovered,
   onTargetHostChange,
   onOpenDiagnostics,
   onOpenTroubleshootWizard,
@@ -160,8 +169,21 @@ export const ClientPanel: React.FC<ClientPanelProps> = ({
   const [isProbingAuth, setIsProbingAuth] = useState(false);
   const [autoSwitchedTo, setAutoSwitchedTo] = useState<'guest' | 'account' | null>(null);
   const [autoSwitchedFrom, setAutoSwitchedFrom] = useState<'guest' | 'account' | null>(null);
+  const [shortcutBusyKey, setShortcutBusyKey] = useState<string | null>(null);
+  const [shortcutDoneKey, setShortcutDoneKey] = useState<string | null>(null);
+  const [peerSelectionNotice, setPeerSelectionNotice] = useState<{ host: string; authModeHint?: AuthMode | 'unknown' } | null>(null);
+  const [isListingShares, setIsListingShares] = useState(false);
+  const [remoteShareBrowseState, setRemoteShareBrowseState] = useState<{
+    host: string;
+    shares: string[];
+    message: string;
+    isError: boolean;
+  } | null>(null);
 
+  const shareInputRef = useRef<HTMLInputElement | null>(null);
+  const usernameInputRef = useRef<HTMLInputElement | null>(null);
   const hostCmdTimerRef = useRef<number | null>(null);
+  const shortcutDoneTimerRef = useRef<number | null>(null);
   const lastAuthModeSwitchKeyRef = useRef<string | null>(null);
   const probeSeqRef = useRef(0);
   const probeTimerRef = useRef<number | null>(null);
@@ -212,6 +234,9 @@ export const ClientPanel: React.FC<ClientPanelProps> = ({
       if (probeTimerRef.current !== null) {
         window.clearTimeout(probeTimerRef.current);
       }
+      if (shortcutDoneTimerRef.current !== null) {
+        window.clearTimeout(shortcutDoneTimerRef.current);
+      }
       probeSeqRef.current += 1;
       inFlightProbeRef.current = null;
     };
@@ -241,6 +266,11 @@ export const ClientPanel: React.FC<ClientPanelProps> = ({
     if (!pendingLocationTarget || pendingLocationTarget.key === lastLocationTargetKeyRef.current) return;
     lastLocationTargetKeyRef.current = pendingLocationTarget.key;
     const t = pendingLocationTarget.target;
+    if (pendingLocationTarget.key.startsWith('recover-pass-')) {
+      const suppressKey = makeShareTargetKey(t.targetHost, t.shareName);
+      suppressedAutoSwitchKeysRef.current.add(suppressKey);
+      shareBridge.setSmartAuthSuppressed(t.targetHost, t.shareName, true);
+    }
     setValidationError(null);
     setRawCodeInput('');
     setCodeParseState('empty');
@@ -545,6 +575,9 @@ export const ClientPanel: React.FC<ClientPanelProps> = ({
 
   useEffect(() => {
     onTargetHostChange?.(config.targetHost);
+    const cleanHost = config.targetHost.trim().toLowerCase();
+    setPeerSelectionNotice((prev) => (prev && prev.host.trim().toLowerCase() !== cleanHost ? null : prev));
+    setRemoteShareBrowseState((prev) => (prev && prev.host.trim().toLowerCase() !== cleanHost ? null : prev));
   }, [config.targetHost, onTargetHostChange]);
 
   const applyPortableEntry = useCallback(
@@ -647,6 +680,7 @@ export const ClientPanel: React.FC<ClientPanelProps> = ({
 
   const handleSelectPeerShare = (peer: DiscoveredPeer, shareName: string) => {
     setValidationError(null);
+    setPeerSelectionNotice(null);
     setAutoSwitchedTo(null);
     setAutoSwitchedFrom(null);
     const exactCode = peer.shareCodes?.[shareName];
@@ -681,6 +715,189 @@ export const ClientPanel: React.FC<ClientPanelProps> = ({
     configRef.current = nextCfg;
     setConfig(nextCfg);
     void runShareAuthProbe(targetHost, shareName);
+  };
+
+  const handleSelectPeerHostOnly = (peer: DiscoveredPeer) => {
+    const targetHost = peer.ipAddress;
+    const hostKeys = new Set(
+      [peer.ipAddress, peer.hostName].map((v) => String(v || '').trim().toLowerCase()).filter(Boolean)
+    );
+    const knownSavedShare =
+      savedLocationTargets.find((t) => hostKeys.has(t.targetHost.trim().toLowerCase()) && t.shareName.trim())?.shareName ||
+      locationSavedShares.find(
+        (s) =>
+          (hostKeys.has((s.sourceIp || '').trim().toLowerCase()) ||
+            hostKeys.has((s.sourceHostName || '').trim().toLowerCase())) &&
+          s.shareName.trim()
+      )?.shareName ||
+      portableShares.find(
+        (s) =>
+          (hostKeys.has((s.sourceIp || '').trim().toLowerCase()) ||
+            hostKeys.has((s.sourceHostName || '').trim().toLowerCase())) &&
+          s.shareName.trim()
+      )?.shareName ||
+      activeShares.find(
+        (s) =>
+          (hostKeys.has((s.sourceIp || '').trim().toLowerCase()) ||
+            hostKeys.has((s.sourceHostName || '').trim().toLowerCase())) &&
+          s.shareName.trim()
+      )?.shareName;
+
+    if (knownSavedShare) {
+      handleSelectPeerShare(peer, knownSavedShare.trim());
+      return;
+    }
+
+    setValidationError(null);
+    setRawCodeInput('');
+    setCodeParseState('empty');
+    setAutoSwitchedTo(null);
+    setAutoSwitchedFrom(null);
+    setProbeResult(null);
+    setSmartResult(null);
+    setRemoteShareBrowseState(null);
+    completedProbeRef.current = null;
+    inFlightProbeRef.current = null;
+    probeSeqRef.current += 1;
+    setIsProbingAuth(false);
+
+    const resolved = resolveClientAccountCredentials({
+      targetHost,
+      hostCandidates: getHostCandidates(targetHost, [peer.hostName]),
+      shareName: '',
+      requireAccountOnly: peer.authModeHint === 'account',
+      savedLocationTargets,
+      locationSavedShares,
+      locationHostPreset,
+      portableShares,
+      activeShares,
+    });
+    const samePreviousHost = configRef.current.targetHost.trim().toLowerCase() === targetHost.trim().toLowerCase();
+    const authMode: AuthMode =
+      peer.authModeHint === 'account' || resolved?.authMode === 'account'
+        ? 'account'
+        : samePreviousHost
+        ? configRef.current.authMode
+        : 'guest';
+    const nextCfg: ClientTargetConfig = {
+      ...configRef.current,
+      targetHost,
+      ...(peer.hostName ? { targetHostName: peer.hostName.trim() } : {}),
+      shareName: '',
+      authMode,
+      username:
+        authMode === 'account'
+          ? (samePreviousHost && configRef.current.username.trim()
+              ? configRef.current.username
+              : resolved?.username || '')
+          : '',
+      password:
+        authMode === 'account'
+          ? (samePreviousHost && configRef.current.password ? configRef.current.password : resolved?.password || '')
+          : '',
+    };
+    configRef.current = nextCfg;
+    setConfig(nextCfg);
+    setPeerSelectionNotice({ host: targetHost, authModeHint: peer.authModeHint });
+    window.setTimeout(() => {
+      shareInputRef.current?.focus();
+    }, 0);
+  };
+
+  const handleBrowseRemoteShares = async () => {
+    if (isListingShares || isConnecting || isRefreshing) return;
+    const cur = configRef.current;
+    const cleanHost = cur.targetHost.trim();
+    const hostErr = validateTargetHost(cleanHost);
+    if (hostErr) {
+      setValidationError(hostErr);
+      return;
+    }
+    if (cur.authMode === 'account' && (!cur.username.trim() || !cur.password)) {
+      setRemoteShareBrowseState({
+        host: cleanHost,
+        shares: [],
+        isError: true,
+        message: tx(
+          '보안 계정 ID와 암호를 모두 입력한 뒤 [목록 조회]를 눌러 NAS/PC의 실제 공유폴더를 불러오세요.',
+          'Enter both Secure Account ID and password, then click [Browse] to list actual shares on the NAS/PC.'
+        ),
+      });
+      window.setTimeout(() => {
+        usernameInputRef.current?.focus();
+      }, 0);
+      return;
+    }
+
+    setValidationError(null);
+    setIsListingShares(true);
+    try {
+      const res = await shareBridge.listRemoteShares({
+        targetHost: cleanHost,
+        authMode: cur.authMode,
+        username: cur.username,
+        password: cur.password,
+      });
+      if (res.success) {
+        setPeerSelectionNotice(null);
+        setRemoteShareBrowseState({
+          host: cleanHost,
+          shares: res.shares,
+          message: res.message,
+          isError: false,
+        });
+        if (res.shares.length > 0) {
+          onPeerSharesDiscovered?.(cleanHost, res.shares, cur.authMode);
+          if (res.shares.length === 1 && !configRef.current.shareName.trim()) {
+            const singleShare = res.shares[0];
+            const nextCfg = { ...configRef.current, shareName: singleShare };
+            configRef.current = nextCfg;
+            setConfig(nextCfg);
+            void runShareAuthProbe(cleanHost, singleShare);
+          }
+        }
+      } else {
+        if ((res.errorCode === 'auth_required' || res.errorCode === 'guest_blocked') && cur.authMode === 'guest') {
+          switchToAccountMode(cleanHost, cur.shareName);
+          window.setTimeout(() => {
+            usernameInputRef.current?.focus();
+          }, 0);
+        }
+        setRemoteShareBrowseState({
+          host: cleanHost,
+          shares: [],
+          message: res.message,
+          isError: true,
+        });
+      }
+    } finally {
+      setIsListingShares(false);
+    }
+  };
+
+  const handleTriggerIpShortcut = async (
+    key: string,
+    targetIp: string,
+    shareName?: string,
+    hostName?: string
+  ) => {
+    if (!onCreateIpShortcut || shortcutBusyKey) return;
+    setShortcutBusyKey(key);
+    try {
+      const res = await onCreateIpShortcut(targetIp, shareName, hostName);
+      if (res.success) {
+        setShortcutDoneKey(key);
+        if (shortcutDoneTimerRef.current !== null) {
+          window.clearTimeout(shortcutDoneTimerRef.current);
+        }
+        shortcutDoneTimerRef.current = window.setTimeout(() => {
+          setShortcutDoneKey(null);
+          shortcutDoneTimerRef.current = null;
+        }, 2500);
+      }
+    } finally {
+      setShortcutBusyKey(null);
+    }
   };
 
   const handleCopyHostGuestCmd = useCallback(async () => {
@@ -1170,11 +1387,11 @@ export const ClientPanel: React.FC<ClientPanelProps> = ({
                       <tr className="bg-slate-50 dark:bg-slate-950/60 border-b border-slate-200 dark:border-slate-800 text-slate-500 dark:text-slate-400 font-semibold">
                         <th className="py-2.5 px-3">{tx('PC / IP 주소', 'PC / IP Address')}</th>
                         <th className="py-2.5 px-3">{tx('공유 폴더 선택', 'Select Shared Folder')}</th>
-                        <th className="py-2.5 px-3 text-right">{tx('응답 시간', 'Latency')}</th>
+                        <th className="py-2.5 px-3 text-right">{tx('응답 / IP 연결', 'Latency / IP Shortcut')}</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
-                      {peers.map((peer) => (
+                      {peers.map((peer, idx) => (
                         <tr key={peer.ipAddress} className="hover:bg-slate-50 dark:hover:bg-slate-800/40">
                           <td className="py-2.5 px-3 align-top">
                             <div className="font-semibold text-slate-900 dark:text-slate-100">{peer.hostName}</div>
@@ -1213,18 +1430,125 @@ export const ClientPanel: React.FC<ClientPanelProps> = ({
                                   );
                                 })
                               ) : (
-                                <button
-                                  type="button"
-                                  onClick={() => handleSelectPeerShare(peer, 'AhBiShared')}
-                                  className="px-2.5 py-1 text-xs font-medium rounded-md bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700 hover:border-indigo-500 cursor-pointer"
-                                >
-                                  {tx('직접 지정 선택', 'Select Custom')}
-                                </button>
+                                <div className="space-y-1">
+                                  <button
+                                    id={`btn-peer-select-host-${idx}`}
+                                    type="button"
+                                    onClick={() => handleSelectPeerHostOnly(peer)}
+                                    className={`px-2.5 py-1 text-xs font-medium rounded-md border transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                                      config.targetHost.trim() === peer.ipAddress
+                                        ? 'bg-indigo-600 text-white border-indigo-600'
+                                        : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:border-indigo-500'
+                                    }`}
+                                  >
+                                    {tx('IP 선택 (폴더 직접 입력)', 'Select IP (Enter Folder)')}
+                                  </button>
+                                  <p className="text-[11px] text-amber-700 dark:text-amber-300">
+                                    {tx(
+                                      '익명 목록 조회 차단 · 폴더명 직접 입력 또는 아래 계정으로 조회',
+                                      'Anonymous list blocked · enter folder name or browse with auth'
+                                    )}
+                                  </p>
+                                </div>
                               )}
                             </div>
                           </td>
-                          <td className="py-2.5 px-3 text-right tabular-data text-slate-500 dark:text-slate-400 whitespace-nowrap">
-                            {peer.latencyMs}ms
+                          <td className="py-2.5 px-3 text-right align-top">
+                            <div className="flex flex-col items-end gap-1.5">
+                              <span className="tabular-data text-slate-500 dark:text-slate-400 whitespace-nowrap">
+                                {peer.latencyMs}ms
+                              </span>
+                              <div className="flex flex-wrap items-center justify-end gap-1.5">
+                                {onCreateIpShortcut && (
+                                  <button
+                                    id={`btn-peer-ip-shortcut-${idx}`}
+                                    type="button"
+                                    disabled={shortcutBusyKey !== null}
+                                    onClick={() =>
+                                      void handleTriggerIpShortcut(
+                                        `ip::${peer.ipAddress}`,
+                                        peer.ipAddress,
+                                        undefined,
+                                        peer.hostName
+                                      )
+                                    }
+                                    title={tx(
+                                      `바탕화면에 \\\\${peer.ipAddress} IP 바로가기(.lnk) 생성`,
+                                      `Create Desktop shortcut (.lnk) for \\\\${peer.ipAddress}`
+                                    )}
+                                    className={`px-2 py-1 text-xs font-medium rounded-md border inline-flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer transition-colors disabled:opacity-50 ${
+                                      shortcutDoneKey === `ip::${peer.ipAddress}`
+                                        ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-500/40'
+                                        : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700 hover:border-indigo-500'
+                                    }`}
+                                  >
+                                    {shortcutBusyKey === `ip::${peer.ipAddress}` ? (
+                                      <Loader2 className="w-3 h-3 animate-spin" />
+                                    ) : shortcutDoneKey === `ip::${peer.ipAddress}` ? (
+                                      <Check className="w-3 h-3" />
+                                    ) : (
+                                      <Link2 className="w-3 h-3" />
+                                    )}
+                                    {shortcutDoneKey === `ip::${peer.ipAddress}`
+                                      ? tx('생성됨', 'Created')
+                                      : tx('IP 바로가기', 'IP Shortcut')}
+                                  </button>
+                                )}
+                                <button
+                                  id={`btn-peer-ip-open-${idx}`}
+                                  type="button"
+                                  onClick={() => void onOpenDrive(`\\\\${peer.ipAddress}`)}
+                                  title={tx(
+                                    `탐색기로 \\\\${peer.ipAddress} 열기`,
+                                    `Open \\\\${peer.ipAddress} in Explorer`
+                                  )}
+                                  className="px-2 py-1 text-xs font-medium rounded-md border bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700 hover:border-indigo-500 inline-flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer transition-colors"
+                                >
+                                  <ExternalLink className="w-3 h-3" />
+                                  {tx('IP 열기', 'Open IP')}
+                                </button>
+                              </div>
+                              {onCreateIpShortcut &&
+                                config.targetHost.trim() === peer.ipAddress &&
+                                config.shareName.trim() && (
+                                  <button
+                                    id={`btn-peer-share-shortcut-${idx}`}
+                                    type="button"
+                                    disabled={shortcutBusyKey !== null}
+                                    onClick={() =>
+                                      void handleTriggerIpShortcut(
+                                        `share::${peer.ipAddress}::${config.shareName.trim()}`,
+                                        peer.ipAddress,
+                                        config.shareName.trim(),
+                                        peer.hostName
+                                      )
+                                    }
+                                    title={tx(
+                                      `바탕화면에 \\\\${peer.ipAddress}\\${config.shareName.trim()} 공유 바로가기(.lnk) 생성`,
+                                      `Create Desktop shortcut (.lnk) for \\\\${peer.ipAddress}\\${config.shareName.trim()}`
+                                    )}
+                                    className={`px-2 py-1 text-xs font-medium rounded-md border inline-flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer transition-colors disabled:opacity-50 ${
+                                      shortcutDoneKey === `share::${peer.ipAddress}::${config.shareName.trim()}`
+                                        ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-500/40'
+                                        : 'bg-indigo-500/10 text-indigo-700 dark:text-indigo-300 border-indigo-500/35 hover:bg-indigo-500/20'
+                                    }`}
+                                  >
+                                    {shortcutBusyKey === `share::${peer.ipAddress}::${config.shareName.trim()}` ? (
+                                      <Loader2 className="w-3 h-3 animate-spin" />
+                                    ) : shortcutDoneKey === `share::${peer.ipAddress}::${config.shareName.trim()}` ? (
+                                      <Check className="w-3 h-3" />
+                                    ) : (
+                                      <Link2 className="w-3 h-3" />
+                                    )}
+                                    {shortcutDoneKey === `share::${peer.ipAddress}::${config.shareName.trim()}`
+                                      ? tx('공유 바로가기 생성됨', 'Share Shortcut Created')
+                                      : tx(
+                                          `\\\\IP\\${config.shareName.trim()} 바로가기`,
+                                          `\\\\IP\\${config.shareName.trim()} Shortcut`
+                                        )}
+                                  </button>
+                                )}
+                            </div>
                           </td>
                         </tr>
                       ))}
@@ -1277,15 +1601,38 @@ export const ClientPanel: React.FC<ClientPanelProps> = ({
               </div>
 
               <div>
-                <label htmlFor="client-share-name" className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
-                  {tx('공유 폴더 이름', 'Shared Folder Name')}
-                </label>
+                <div className="flex items-center justify-between gap-2 mb-1.5">
+                  <label htmlFor="client-share-name" className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
+                    {tx('공유 폴더 이름', 'Shared Folder Name')}
+                  </label>
+                  <button
+                    id="btn-client-browse-shares"
+                    type="button"
+                    disabled={isListingShares || isConnecting || isRefreshing || !config.targetHost.trim()}
+                    onClick={() => void handleBrowseRemoteShares()}
+                    title={tx(
+                      '입력한 IP/NAS의 실제 공유폴더 목록을 불러옵니다 (인증 필요 시 보안 계정 입력 후 조회)',
+                      'Browse real shared folders on this IP/NAS (enter credentials first if required)'
+                    )}
+                    className="inline-flex items-center gap-1 px-2 py-0.5 text-[11px] font-semibold text-indigo-700 dark:text-indigo-300 bg-indigo-500/10 hover:bg-indigo-500/20 border border-indigo-500/30 rounded cursor-pointer disabled:opacity-50"
+                  >
+                    {isListingShares ? (
+                      <Loader2 className="w-3 h-3 animate-spin" />
+                    ) : (
+                      <Search className="w-3 h-3" />
+                    )}
+                    {isListingShares ? tx('조회 중...', 'Browsing...') : tx('목록 조회', 'Browse')}
+                  </button>
+                </div>
                 <input
+                  ref={shareInputRef}
                   id="client-share-name"
                   type="text"
                   value={config.shareName}
+                  placeholder={tx('실제 공유폴더명 입력 (예: Public)', 'Actual share name (e.g. Public)')}
                   onChange={(e) => {
                     setValidationError(null);
+                    if (peerSelectionNotice) setPeerSelectionNotice(null);
                     if (rawCodeInput) {
                       setRawCodeInput('');
                       setCodeParseState('empty');
@@ -1320,6 +1667,72 @@ export const ClientPanel: React.FC<ClientPanelProps> = ({
                 </select>
               </div>
             </div>
+
+            {peerSelectionNotice &&
+              peerSelectionNotice.host.trim().toLowerCase() === config.targetHost.trim().toLowerCase() && (
+              <div
+                id="client-peer-manual-share-notice"
+                role="status"
+                className="px-4 py-2.5 rounded-lg border border-amber-500/40 bg-amber-500/10 text-xs text-amber-900 dark:text-amber-200 flex flex-wrap items-center justify-between gap-2"
+              >
+                <span>
+                  {tx(
+                    `${peerSelectionNotice.host} 장치가 익명 공유 목록 조회를 허용하지 않아 가짜 기본 폴더명을 넣지 않았습니다. NAS/PC의 실제 공유폴더 이름을 입력하거나, 보안 계정을 입력한 뒤 [목록 조회]를 눌러 실제 폴더를 선택하세요.`,
+                    `${peerSelectionNotice.host} blocks anonymous share listing, so no fake default folder was inserted. Enter the real share name or enter credentials and click [Browse].`
+                  )}
+                </span>
+              </div>
+            )}
+
+            {remoteShareBrowseState &&
+              remoteShareBrowseState.host.trim().toLowerCase() === config.targetHost.trim().toLowerCase() && (
+              <div
+                id="client-remote-share-browse-result"
+                role="status"
+                className={`px-4 py-3 rounded-lg border text-xs space-y-2 ${
+                  remoteShareBrowseState.isError
+                    ? 'border-amber-500/40 bg-amber-500/10 text-amber-900 dark:text-amber-200'
+                    : 'border-emerald-500/35 bg-emerald-500/10 text-emerald-900 dark:text-emerald-200'
+                }`}
+              >
+                <div className="font-semibold">{remoteShareBrowseState.message}</div>
+                {remoteShareBrowseState.shares.length > 0 && (
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="text-[11px] font-medium opacity-80">
+                      {tx('실제 공유폴더 선택:', 'Pick real share:')}
+                    </span>
+                    {remoteShareBrowseState.shares.map((sh) => {
+                      const active = config.shareName.trim().toLowerCase() === sh.toLowerCase();
+                      return (
+                        <button
+                          key={sh}
+                          type="button"
+                          onClick={() => {
+                            setValidationError(null);
+                            setPeerSelectionNotice(null);
+                            if (rawCodeInput) {
+                              setRawCodeInput('');
+                              setCodeParseState('empty');
+                            }
+                            const nextCfg = { ...configRef.current, shareName: sh };
+                            configRef.current = nextCfg;
+                            setConfig(nextCfg);
+                            void runShareAuthProbe(nextCfg.targetHost.trim(), sh);
+                          }}
+                          className={`px-2.5 py-1 text-xs font-medium rounded-md border cursor-pointer transition-colors ${
+                            active
+                              ? 'bg-indigo-600 text-white border-indigo-600'
+                              : 'bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-100 border-slate-300 dark:border-slate-700 hover:border-indigo-500'
+                          }`}
+                        >
+                          {sh}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            )}
 
             <div className="pt-3 border-t border-slate-200 dark:border-slate-800">
               <ShareAuthProbeBar
@@ -1422,6 +1835,7 @@ export const ClientPanel: React.FC<ClientPanelProps> = ({
                       {tx('전용 계정 ID', 'Account Username')}
                     </label>
                     <input
+                      ref={usernameInputRef}
                       id="client-acc-user"
                       type="text"
                       value={config.username}

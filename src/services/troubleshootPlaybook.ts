@@ -794,6 +794,34 @@ export function buildTroubleshootTicketDraft(input: BuildTroubleshootTicketInput
           ),
         }),
       ];
+    } else if (errorCode === 'Error 67') {
+      recommendedSide = 'client';
+      hostSteps = [
+        makeStep('host', 1, {
+          executor: 'retry_host_share',
+          title: tx(
+            `호스트 '${shareName}' 공유폴더 존재 여부 및 공유 활성화 확인`,
+            `Verify Host Share '${shareName}' Exists & Is Active`
+          ),
+          description: tx(
+            '호스트 PC 또는 NAS에 해당 이름의 공유 폴더가 실제로 생성·활성화되어 있는지 확인합니다.',
+            'Verifies the shared folder name exists and is enabled on the host PC or NAS.'
+          ),
+        }),
+      ];
+      clientSteps = [
+        makeStep('client', 1, {
+          executor: 'retry_mount',
+          title: tx(
+            `${normalizedTargetForDisplay}\\${shareName} 실제 공유 이름 확인 후 재연결`,
+            `Verify Share Name & Retry ${normalizedTargetForDisplay}\\${shareName}`
+          ),
+          description: tx(
+            '클라이언트 입력 화면에서 [공유 목록 조회] 또는 정확한 NAS/호스트 공유폴더명을 확인한 뒤 재연결합니다.',
+            'Confirm the real share folder name via [Browse] or manual check, then retry mounting.'
+          ),
+        }),
+      ];
     } else if (errorCode === 'Error 1219') {
       recommendedSide = 'client';
       hostSteps = [];

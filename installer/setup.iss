@@ -8,13 +8,19 @@
 #define AppPublisher "AhBiYout"
 #define AppCopyright "Copyright (c) 2026 AhBiYout. All rights reserved."
 #define AppURL "https://github.com/ahbiyout-all/AhBiShare-OneClick"
-#define AppExeName "AhBiShare_OneClick.exe"
+#ifdef LiteEdition
+  #define AppExeName "AhBiShare_OneClick_Lite.exe"
+  #define AppDisplayTitle "AhBiShare OneClick Lite"
+#else
+  #define AppExeName "AhBiShare_OneClick.exe"
+  #define AppDisplayTitle "AhBiShare OneClick"
+#endif
 
 [Setup]
 AppId={{C78A43E8-2E11-4B33-91EC-5D9F48C8B101}
-AppName={#AppName}
+AppName={#AppDisplayTitle}
 AppVersion={#AppVersion}
-AppVerName={#AppName} v{#AppVersion}
+AppVerName={#AppDisplayTitle} v{#AppVersion}
 AppPublisher={#AppPublisher}
 AppCopyright={#AppCopyright}
 AppPublisherURL={#AppURL}
@@ -25,7 +31,11 @@ DefaultGroupName={#AppName}
 AllowNoIcons=yes
 LicenseFile=..\LICENSE
 OutputDir=..\release
+#ifdef LiteEdition
+OutputBaseFilename=AhBiShare_OneClick-Lite-Setup_v{#AppVersion}
+#else
 OutputBaseFilename=AhBiShare_OneClick-Setup_v{#AppVersion}
+#endif
 Compression=lzma2/max
 SolidCompression=yes
 PrivilegesRequired=admin
@@ -33,7 +43,7 @@ ArchitecturesAllowed=x64
 ArchitecturesInstallIn64BitMode=x64
 SetupIconFile=..\icon.ico
 UninstallDisplayIcon={app}\{#AppExeName}
-UninstallDisplayName={#AppName} v{#AppVersion}
+UninstallDisplayName={#AppDisplayTitle} v{#AppVersion}
 DisableProgramGroupPage=yes
 
 [Languages]
@@ -45,7 +55,11 @@ Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{
 
 [Files]
 ; Unpacked multi-file install only (strictly excludes docs, portable JSONs, and temporary files)
+#ifdef LiteEdition
+Source: "..\release-lite\win-unpacked\*"; DestDir: "{app}"; Excludes: "*.portable.json,*.log,*.tmp,docs\*"; Flags: ignoreversion recursesubdirs createallsubdirs
+#else
 Source: "..\release\win-unpacked\*"; DestDir: "{app}"; Excludes: "*.portable.json,*.log,*.tmp,docs\*"; Flags: ignoreversion recursesubdirs createallsubdirs
+#endif
 Source: "..\LICENSE"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\NOTICE"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\THIRD-PARTY-NOTICES.md"; DestDir: "{app}"; Flags: ignoreversion
@@ -80,8 +94,9 @@ var
 begin
   Result := True;
 
-  // 1. Force terminate running instances before install/upgrade
+  // 1. Force terminate running instances across all editions before install/upgrade
   Exec('taskkill.exe', '/f /im {#AppExeName}', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+  Exec('taskkill.exe', '/f /im AhBiShare_OneClick.exe', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
   Exec('taskkill.exe', '/f /im AhBiShare_OneClick_Lite.exe', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
   Exec('taskkill.exe', '/f /im AhBiShare_OneClick_Win7.exe', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
   Exec('taskkill.exe', '/f /im AhBiShare_OneClick_v{#AppVersion}.exe', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
@@ -115,8 +130,19 @@ procedure CurStepChanged(CurStep: TSetupStep);
 var
   ResultCode: Integer;
   AppExePath: String;
+  StaleExePath: String;
 begin
-  if CurStep = ssPostInstall then
+  if CurStep = ssInstall then
+  begin
+#ifdef LiteEdition
+    StaleExePath := ExpandConstant('{app}\AhBiShare_OneClick.exe');
+#else
+    StaleExePath := ExpandConstant('{app}\AhBiShare_OneClick_Lite.exe');
+#endif
+    if FileExists(StaleExePath) then
+      DeleteFile(StaleExePath);
+  end
+  else if CurStep = ssPostInstall then
   begin
     AppExePath := ExpandConstant('{app}\{#AppExeName}');
     // Quietly register firewall rules using both base name and version-suffixed app name
@@ -135,6 +161,8 @@ begin
   if CurUninstallStep = usUninstall then
   begin
     Exec('taskkill.exe', '/f /im {#AppExeName}', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+    Exec('taskkill.exe', '/f /im AhBiShare_OneClick.exe', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+    Exec('taskkill.exe', '/f /im AhBiShare_OneClick_Lite.exe', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
     Exec('netsh.exe', 'advfirewall firewall delete rule name="AhBiShare_OneClick"', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
     Exec('netsh.exe', 'advfirewall firewall delete rule name="AhBiShare_OneClick_v{#AppVersion}"', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
   end;

@@ -56,6 +56,7 @@ import {
   AppLocaleInfo,
   DriveRecoveryReadiness,
   OfflineDriveRecoveryPlan,
+  RemoteShareListResult,
 } from '@/types/share';
 import { formatLocaleTime, tx } from '@/i18n/localeState';
 import {
@@ -81,6 +82,7 @@ import {
   buildRawSecurityRegistryScript,
   buildLocationPreflightScript,
   buildShareAuthProbeScript,
+  buildListRemoteSharesScript,
 } from '@/services/powershellEngine';
 import {
   BuildTroubleshootTicketInput,
@@ -110,6 +112,20 @@ declare global {
       runPowerShell: (script: string) => Promise<{ success: boolean; output: string; error: string }>;
       selectFolder: () => Promise<{ canceled: boolean; path: string }>;
       openPath: (targetPath: string) => Promise<{ success: boolean; error: string }>;
+      createNetworkShortcut?: (payload: {
+        targetHost: string;
+        shareName?: string;
+        hostName?: string;
+      }) => Promise<{
+        success: boolean;
+        unsupported?: boolean;
+        shortcutPath?: string;
+        fileName?: string;
+        uncTarget?: string;
+        desktopDir?: string;
+        message?: string;
+        error?: string;
+      }>;
       getLocalNetworkInfo: () => Promise<{
         hostname: string;
         primaryIp: string;
@@ -2256,6 +2272,69 @@ Write-Output 'SMB_SESSION_CLEANED'
     };
   },
 
+  async createIpNetworkShortcut(payload: {
+    targetIp: string;
+    shareName?: string;
+    hostName?: string;
+  }): Promise<{
+    success: boolean;
+    shortcutPath?: string;
+    fileName?: string;
+    uncTarget: string;
+    message: string;
+  }> {
+    const cleanIp = String(payload.targetIp || '').trim().replace(/^\\\\+/, '');
+    const cleanShare = String(payload.shareName || '').trim().replace(/^\\+|\\+$/g, '');
+    const cleanHostName = String(payload.hostName || '').trim();
+
+    const hostErr = validateTargetHost(cleanIp);
+    if (hostErr) {
+      return { success: false, uncTarget: cleanIp, message: hostErr };
+    }
+    if (cleanShare) {
+      const shareErr = validateShareName(cleanShare);
+      if (shareErr) {
+        return { success: false, uncTarget: `\\\\${cleanIp}\\${cleanShare}`, message: shareErr };
+      }
+    }
+
+    const uncTarget = cleanShare ? `\\\\${cleanIp}\\${cleanShare}` : `\\\\${cleanIp}`;
+    if (window.ahbiShareElectron?.createNetworkShortcut) {
+      const res = await window.ahbiShareElectron.createNetworkShortcut({
+        targetHost: cleanIp,
+        ...(cleanShare ? { shareName: cleanShare } : {}),
+        ...(cleanHostName ? { hostName: cleanHostName } : {}),
+      });
+      return {
+        success: Boolean(res?.success),
+        ...(res?.shortcutPath ? { shortcutPath: res.shortcutPath } : {}),
+        ...(res?.fileName ? { fileName: res.fileName } : {}),
+        uncTarget: res?.uncTarget || uncTarget,
+        message:
+          res?.message ||
+          res?.error ||
+          (res?.success
+            ? tx(`바탕화면에 IP 바로가기(${uncTarget})를 생성했습니다.`, `Created Desktop IP shortcut (${uncTarget}).`)
+            : tx(`IP 바로가기 생성에 실패했습니다: ${uncTarget}`, `Failed to create IP shortcut: ${uncTarget}`)),
+      };
+    }
+
+    const previewFile = `${
+      cleanHostName && cleanHostName.toLowerCase() !== cleanIp.toLowerCase()
+        ? `${cleanHostName} (${cleanIp})`
+        : cleanIp
+    }${cleanShare ? ` - ${cleanShare}` : ''}.lnk`;
+    return {
+      success: true,
+      fileName: previewFile,
+      uncTarget,
+      message: tx(
+        `웹 미리보기 모드: Windows 바탕화면에 '${previewFile}' (${uncTarget}) 바로가기가 생성됩니다.`,
+        `Web preview mode: '${previewFile}' (${uncTarget}) shortcut would be created on Windows Desktop.`
+      ),
+    };
+  },
+
   getSavedShares(): ActiveShare[] {
     const shares = readStore<ActiveShare[]>(STORAGE_SHARES_KEY, []);
     return shares.map((s) => {
@@ -2354,6 +2433,13 @@ Write-Output 'SMB_SESSION_CLEANED'
       const liveMappingsList = Array.isArray(parsed.mappings) ? parsed.mappings : [];
       const savedByDrive = new Map(savedMounts.map((m) => [m.driveLetter.toUpperCase(), m]));
       const normalizeUnc = (u: string) => u.trim().replace(/[\\/]+$/, '').toLowerCase();
+      const knownSharesForMountMatch: Array<{
+        shareName: string;
+        sourceHostName?: string;
+        sourceIp?: string;
+        authMode: AuthMode;
+        username?: string;
+      }> = [...latestPortableDoc.shares, ...mergedShares];
       const mergedMounts: MountedDrive[] = liveMappingsList.map((live) => {
         const dl = live.driveLetter.toUpperCase();
         const prev = savedByDrive.get(dl);
@@ -2362,12 +2448,26 @@ Write-Output 'SMB_SESSION_CLEANED'
           return prev.status === liveStatus ? prev : { ...prev, status: liveStatus };
         }
         const uncParts = live.uncPath.replace(/^\\\\/, '').split('\\');
+        const targetHostPart = (uncParts[0] || '').trim();
+        const shareNamePart = (uncParts[1] || '').trim();
+        const targetHostLower = targetHostPart.toLowerCase();
+        const shareNameLower = shareNamePart.toLowerCase();
+        const matchedShareMeta = knownSharesForMountMatch.find(
+          (entry) =>
+            entry.shareName.trim().toLowerCase() === shareNameLower &&
+            ((entry.sourceIp || '').trim().toLowerCase() === targetHostLower ||
+              (entry.sourceHostName || '').trim().toLowerCase() === targetHostLower)
+        );
+        const inferredAuthMode: AuthMode = matchedShareMeta?.authMode === 'account' ? 'account' : 'guest';
         return {
           driveLetter: dl,
           uncPath: live.uncPath,
-          targetHost: uncParts[0] || '',
-          shareName: uncParts[1] || '',
-          authMode: 'guest',
+          targetHost: targetHostPart,
+          shareName: shareNamePart,
+          authMode: inferredAuthMode,
+          ...(inferredAuthMode === 'account' && matchedShareMeta?.username
+            ? { username: matchedShareMeta.username }
+            : {}),
           mountedAt: tx('기존 연결', 'Existing Mount'),
           status: liveStatus,
         };
@@ -6524,7 +6624,12 @@ Write-Output 'SMB_SESSION_CLEANED'
       }
 
       const effectiveAuth: AuthMode =
-        m.authMode === 'account' || resolvedCreds?.password || cachedPass ? 'account' : 'guest';
+        m.authMode === 'account' ||
+        resolvedCreds?.authMode === 'account' ||
+        Boolean(resolvedCreds?.password) ||
+        Boolean(cachedPass)
+          ? 'account'
+          : 'guest';
       const effectiveUser =
         (m.username || resolvedCreds?.username || (effectiveAuth === 'account' ? 'AhBiShare' : '')).trim();
       const effectivePass = resolvedCreds?.password || cachedPass || '';
@@ -6622,7 +6727,9 @@ Write-Output 'SMB_SESSION_CLEANED'
     }
 
     const authMode: AuthMode =
-      drive.authMode === 'account' || recoveredPass ? 'account' : 'guest';
+      drive.authMode === 'account' || resolvedCreds?.authMode === 'account' || Boolean(recoveredPass)
+        ? 'account'
+        : 'guest';
     const username =
       authMode === 'account'
         ? (drive.username || resolvedCreds?.username || 'AhBiShare').trim()
@@ -6657,6 +6764,201 @@ Write-Output 'SMB_SESSION_CLEANED'
     return {
       ...res,
       ...(failedStep?.error ? { error: failedStep.error } : {}),
+    };
+  },
+
+  async listRemoteShares(params: {
+    targetHost: string;
+    authMode: AuthMode;
+    username?: string;
+    password?: string;
+  }): Promise<RemoteShareListResult> {
+    const cleanHost = String(params.targetHost || '').trim();
+    const hostErr = validateTargetHost(cleanHost);
+    if (hostErr) {
+      return {
+        success: false,
+        targetHost: cleanHost,
+        shares: [],
+        win32Code: null,
+        errorCode: 'invalid_host',
+        message: hostErr,
+      };
+    }
+
+    const authMode: AuthMode = params.authMode === 'account' ? 'account' : 'guest';
+    const username = String(params.username || '').trim();
+    const password = String(params.password || '');
+
+    if (authMode === 'account' && (!username || !password)) {
+      return {
+        success: false,
+        targetHost: cleanHost,
+        shares: [],
+        win32Code: null,
+        errorCode: 'auth_required',
+        message: tx(
+          '보안 계정 모드에서는 사용자 ID와 암호를 모두 입력한 뒤 공유 목록을 조회하세요.',
+          'Enter both username and password in Secure Account mode before browsing remote shares.'
+        ),
+      };
+    }
+
+    if (window.ahbiShareElectron?.runPowerShell) {
+      const script = buildListRemoteSharesScript({
+        targetHost: cleanHost,
+        authMode,
+        username,
+        password,
+      });
+      const res = await window.ahbiShareElectron.runPowerShell(script);
+      if (res.success && res.output) {
+        try {
+          const parsed = parseLastJsonObject<{
+            success?: boolean;
+            shares?: string[] | string;
+            win32Code?: number | null;
+            errorCode?: RemoteShareListResult['errorCode'];
+            method?: string;
+            detail?: string;
+          }>(res.output);
+          if (!parsed) throw new Error('Invalid JSON response from share enumeration');
+          const rawShares: string[] = Array.isArray(parsed.shares)
+            ? parsed.shares
+            : typeof parsed.shares === 'string' && parsed.shares
+            ? [parsed.shares]
+            : [];
+          const cleanShares = Array.from(
+            new Set(
+              rawShares
+                .map((s) => String(s || '').trim())
+                .filter((s) => Boolean(s) && !s.endsWith('$'))
+            )
+          );
+          const win32Code = typeof parsed.win32Code === 'number' ? parsed.win32Code : null;
+          const errCode = (parsed.errorCode || (parsed.success ? 'ok' : 'error')) as RemoteShareListResult['errorCode'];
+
+          if (parsed.success) {
+            return {
+              success: true,
+              targetHost: cleanHost,
+              shares: cleanShares,
+              win32Code: 0,
+              errorCode: 'ok',
+              method: parsed.method || 'NetShareEnum',
+              message:
+                cleanShares.length > 0
+                  ? tx(
+                      `${cleanHost}에서 공유폴더 ${cleanShares.length}개를 확인했습니다.`,
+                      `Found ${cleanShares.length} shared folder(s) on ${cleanHost}.`
+                    )
+                  : tx(
+                      `${cleanHost} 인증에는 성공했으나 표시 가능한 공유폴더가 없습니다. NAS 권한을 확인하거나 폴더명을 직접 입력하세요.`,
+                      `Authenticated to ${cleanHost}, but no visible shared folders were returned. Check NAS permissions or enter the folder name manually.`
+                    ),
+            };
+          }
+
+          let errMsg = tx(
+            `${cleanHost} 공유 목록 조회 실패${win32Code ? ` (Win32 오류 ${win32Code})` : ''}.`,
+            `Failed to list shares on ${cleanHost}${win32Code ? ` (Win32 Error ${win32Code})` : ''}.`
+          );
+          if (errCode === 'unreachable') {
+            errMsg = tx(
+              `${cleanHost}의 SMB 포트(445)에 연결할 수 없습니다. IP 주소와 전원을 확인하세요.`,
+              `Cannot reach SMB port (445) on ${cleanHost}. Check IP address and device power.`
+            );
+          } else if (errCode === 'guest_blocked') {
+            errMsg = tx(
+              `현재 PC의 게스트 차단 정책으로 익명 조회가 거부되었습니다(오류 ${win32Code || 1272}). 보안 계정 ID·암호를 입력하고 다시 조회하세요.`,
+              `Local PC guest policy blocked anonymous listing (Error ${win32Code || 1272}). Enter Secure Account credentials and browse again.`
+            );
+          } else if (errCode === 'existing_session_conflict') {
+            errMsg = tx(
+              `${cleanHost}에 이미 다른 계정 세션이 열려 있어(오류 1219) 목록을 조회할 수 없습니다. 기존 연결 해제 후 다시 조회하세요.`,
+              `An existing session with different credentials blocks share listing on ${cleanHost} (Error 1219). Disconnect existing sessions and retry.`
+            );
+          } else if (win32Code === 58) {
+            errMsg = tx(
+              `${cleanHost}의 SMB 프로토콜·서명·암호화 정책이 맞지 않습니다(오류 58). 구형 NAS라면 [구형 OS 공유] 또는 OS 호환성 매트릭스 정책 정렬 후 다시 시도하세요.`,
+              `SMB protocol, signing, or encryption mismatch with ${cleanHost} (Error 58). Align SMB compatibility or use Legacy OS Sharing for older NAS devices.`
+            );
+          } else if (errCode === 'auth_required') {
+            errMsg = authMode === 'guest'
+              ? tx(
+                  `${cleanHost}가 익명 목록 조회를 거부했습니다(오류 ${win32Code || 5}). 보안 계정의 사용자 ID와 암호를 입력한 뒤 [공유 목록 조회]를 다시 실행하세요.`,
+                  `${cleanHost} rejected anonymous share listing (Error ${win32Code || 5}). Enter Secure Account ID/password and click [Browse] again.`
+                )
+              : tx(
+                  `${cleanHost} 인증에 실패했습니다(오류 ${win32Code || 1326}). NAS/PC의 사용자 ID·암호와 공유 목록 조회 권한을 확인하세요.`,
+                  `Authentication failed on ${cleanHost} (Error ${win32Code || 1326}). Verify username, password, and NAS permissions.`
+                );
+          }
+          return {
+            success: false,
+            targetHost: cleanHost,
+            shares: [],
+            win32Code,
+            errorCode: errCode,
+            method: parsed.method || undefined,
+            message: errMsg,
+          };
+        } catch {}
+      }
+      return {
+        success: false,
+        targetHost: cleanHost,
+        shares: [],
+        win32Code: null,
+        errorCode: 'error',
+        message: res.error || tx('원격 공유폴더 목록 조회 중 오류가 발생했습니다.', 'Failed to enumerate remote shared folders.'),
+      };
+    }
+
+    // Web Preview simulation fallback
+    await new Promise((r) => setTimeout(r, 250));
+    const localMatch = this.getSavedShares().filter(
+      (s) =>
+        (s.sourceIp || '').trim().toLowerCase() === cleanHost.toLowerCase() ||
+        (s.sourceHostName || '').trim().toLowerCase() === cleanHost.toLowerCase()
+    );
+    const mockPeerMatch = getDefaultMockPeers().find(
+      (p) =>
+        p.ipAddress.trim().toLowerCase() === cleanHost.toLowerCase() ||
+        p.hostName.trim().toLowerCase() === cleanHost.toLowerCase()
+    );
+    if (authMode === 'guest' && mockPeerMatch?.authModeHint === 'account' && localMatch.length === 0) {
+      return {
+        success: false,
+        targetHost: cleanHost,
+        shares: [],
+        win32Code: 5,
+        errorCode: 'auth_required',
+        method: 'WebPreview',
+        message: tx(
+          `${cleanHost}가 익명 목록 조회를 거부했습니다(오류 5). 보안 계정의 사용자 ID와 암호를 입력한 뒤 [공유 목록 조회]를 다시 실행하세요.`,
+          `${cleanHost} rejected anonymous share listing (Error 5). Enter Secure Account ID/password and click [Browse] again.`
+        ),
+      };
+    }
+    const simShares = Array.from(
+      new Set([
+        ...localMatch.map((s) => s.shareName),
+        ...(mockPeerMatch?.availableShares || []),
+        ...(localMatch.length === 0 && !mockPeerMatch ? ['Public', 'NAS_Data'] : []),
+      ])
+    ).filter(Boolean);
+    return {
+      success: true,
+      targetHost: cleanHost,
+      shares: simShares,
+      win32Code: 0,
+      errorCode: 'ok',
+      method: 'WebPreview',
+      message: tx(
+        `${cleanHost}에서 공유폴더 ${simShares.length}개를 확인했습니다.`,
+        `Found ${simShares.length} shared folder(s) on ${cleanHost}.`
+      ),
     };
   },
 };
