@@ -23,10 +23,10 @@
 ## ✨ v1.3.x 주요 변경 내역 (최신 `v1.3.1` · Semantic Versioning: `MINOR` + `PATCH`)
 
 ### 🟢 신규 기능 및 고도화 (`v1.2.0` ~ `v1.3.1`)
-- **한/영 다국어 · MIT 고지 모달 · 네트워크 감시 & 드라이브 복구 · 접이식 매트릭스 · IP 바로가기 및 심층 점검 정비 (`v1.3.1` · `PATCH`)**:
+- **한/영 다국어 · MIT 고지 모달 · 네트워크 감시 & 드라이브 복구 · OS 매트릭스 4탭 개편 · IP 바로가기 및 심층 점검 정비 (`v1.3.1` · `PATCH`)**:
   - 상단 바(`TopBar`) **한국어/영어(ko/en) 실시간 전환**, **AhBiYout** MIT 라이선스 및 `THIRD-PARTY-NOTICES.txt` 빌드 번들 자동 생성·앱 내 **라이선스 및 오픈소스 고지 모달(`LicenseNoticesModal`)**을 추가했습니다.
-  - 현장 방문 점검용 USB 환경에 맞춰 **네트워크 변경 자동 감지(`watchNetworkChanges`) & 끊긴 네트워크 드라이브 원클릭 복구(`recoverDisconnectedDrive`)**를 통합하고, **OS 호환성 매트릭스 내부 메뉴를 접이식 아코디언**으로 재구성했습니다.
-  - `"탐색된 로컬 네트워크 공유 PC"` 목록에서 **`IP 바로가기`**(`\\<IP>` 바탕 화면 `.lnk`), **`IP 열기`**(`\\<IP>` 탐색기), **`\\IP\<share> 바로가기`**를 바로 생성할 수 있으며, NAS·보호 PC 선택 시 존재하지 않는 기본 폴더명(`AhBiShared`/`WorkDocs`) 자동 채움을 제거하고 **`목록 조회`(`listRemoteShares` · Win32 `NetShareEnum`)** 및 **`Error 67` 진단 분리**, **Lite 설치형(`AhBiShare_OneClick-Lite-Setup_v1.3.1.exe`)**, 심층 점검(PS 2.0 `NullString` 가드 · JSON/Ref 정합성 · 인스톨러 교차 업그레이드 정리) 버그 수정과 **23대 무결성 검증 스위트**·문서 자동화를 반영했습니다.
+  - 현장 방문 점검용 USB 환경에 맞춰 **네트워크 변경 자동 감지(`watchNetworkChanges`) & 끊긴 네트워크 드라이브 원클릭 복구(`recoverDisconnectedDrive`)**를 통합하고, **OS 호환성 매트릭스를 상단 1줄 상태 요약과 4개 목적별 하위 탭(`빠른 진단·패치`, `양단 비교·USB 예약`, `보안 감사·특수 진단`, `OS 변천 이력·전체표`) 구조의 차분한 화면**으로 개편했습니다.
+  - `"탐색된 로컬 네트워크 공유 PC"` 목록에서 **`IP 바로가기`**(`\\<IP>` 바탕 화면 `.lnk`), **`IP 열기`**(`\\<IP>` 탐색기), **`\\IP\<share> 바로가기`**를 바로 생성할 수 있으며, NAS·보호 PC 선택 시 존재하지 않는 기본 폴더명(`AhBiShared`/`WorkDocs`) 자동 채움을 제거하고 **`목록 조회`(`listRemoteShares` · Win32 `NetShareEnum`)** 및 **`Error 67` 진단 분리**, **Lite 설치형(`AhBiShare_OneClick-Lite-Setup_v1.3.1.exe`)**, 심층 점검(PS 2.0 `NullString` 가드 · JSON/Ref 정합성 · 인스톨러 교차 업그레이드 정리 · 매트릭스 전역 재부팅 배너 및 USB 예약 호스트 입력 보존) 버그 수정과 **23대 무결성 검증 스위트**·문서 자동화를 반영했습니다.
 - **자료 자동 백업 및 시점 복원 시스템 (`<appDir>/backup` · `BackupRestoreModal`) (`v1.3.0`)**:
   - 앱 실행 폴더 하위 `backup` 폴더에 포터블 설정(`.portable.json`), 사용장소 프로필(`.location.json`), USB 오류 티켓(`troubleshootTickets`) 전체를 기존 AES-256-GCM 암호화 상태로 자동 및 수동 백업합니다.
   - 삭제·변경·초기화·복원 직전 자동 안전 백업(동일 해시 중복 스킵)을 생성하며, 최근 20개 스냅샷(`BACKUP_MAX_SNAPSHOTS = 20`) 회전 보관을 유지합니다.
@@ -135,7 +135,7 @@ npm run version:bump -- patch --summary "패치 요약" --note "세부 기록"
 ---
 
 ## 📜 릴리즈 이력 요약
-- **`v1.3.1` (2026-11-30 · `PATCH`)**: 한국어/영어(`ko`/`en`) 실시간 전환·MIT 라이선스/서드파티 고지 모달(`LicenseNoticesModal`) 및 `THIRD-PARTY-NOTICES.txt` 자동 생성, 네트워크 변경 자동 감지 & 끊긴 드라이브 복구, 접이식 OS 호환성 매트릭스 아코디언, 탐색된 LAN 공유 PC IP 바로가기(`.lnk`) 생성 & `\\IP` 탐색기 열기, NAS 자격증명 원격 공유폴더 목록 조회 & `Error 67` 분리, Lite 설치형(`AhBiShare_OneClick-Lite-Setup_v1.3.1.exe`) 추가, PS 2.0/JSON·Ref/인스톨러 심층 점검 버그 수정, 문서/블로거 HTML 자동화 및 23대 무결성 스위트 정비
+- **`v1.3.1` (2026-11-30 · `PATCH`)**: 한국어/영어(`ko`/`en`) 실시간 전환·MIT 라이선스/서드파티 고지 모달(`LicenseNoticesModal`) 및 `THIRD-PARTY-NOTICES.txt` 자동 생성, 네트워크 변경 자동 감지 & 끊긴 드라이브 복구, OS 호환성 매트릭스 1줄 요약 + 4탭 차분한 UI 개편, 탐색된 LAN 공유 PC IP 바로가기(`.lnk`) 생성 & `\\IP` 탐색기 열기, NAS 자격증명 원격 공유폴더 목록 조회 & `Error 67` 분리, Lite 설치형(`AhBiShare_OneClick-Lite-Setup_v1.3.1.exe`) 추가, PS 2.0/JSON·Ref/인스톨러·매트릭스 심층 점검 버그 수정, 문서/블로거 HTML 자동화 및 23대 무결성 스위트 정비
 - **`v1.3.0` (2026-11-25 · `MINOR`)**: 앱 실행 폴더 하위 `backup` 폴더 자동 생성 및 포터블 설정·사용장소 프로필·USB 오류 티켓 AES-256-GCM 암호화 자동/수동 백업, 삭제·변경·초기화·복원 직전 안전 백업 및 최근 20개 회전 보관, 전용 `BackupRestoreModal`·상단 바/실행 이력 단축 버튼 및 OS 호환성 매트릭스 ↔ USB 해결 마법사 양방향 실시간 동기화(`SyncAwarePolicyBadge`) 추가
 - **`v1.2.1` (2026-11-22 · `PATCH`)**: 10대 보안 원복 심층 감사 보고서·호스트 불일치 색상 배지·전문가 레지스트리 원시 값 비교 뷰(`ExpertComparisonView`)·저장된 `.location.json` 프로필 내용 직접 수정 에디터·사용장소 일괄 적용 사전 검증(`LocationPreflightModal`)·클라이언트 비밀번호 가시성 토글·5종 숫자 암호 프리셋(`PresetPasswordGrid`)·전 탭 통합 새로고침 버튼·**수동 NAS/공유폴더 스마트 SMB 인증 감지(`detectSmartShareAuth` · `probeSmbTarget` · IPv4 자동 탐지 `useEffect`)**·**`ActiveShare` `'탐색기에서 열기'`(UNC)**·**USB 쓰기 안전성 강화**·**USB 양방향 오류 전달(`.portable.json` 통합 `troubleshootTickets`) & 3단계 해결 마법사(`TroubleshootHandoffBanner` · `TroubleshootWizardModal`)** 추가 및 7~17차 자아성찰·구형 OS 전수 검증 심층 점검 반영
 - **`v1.2.0` (2026-11-19 · `MINOR`)**: 실시간 작업 진행 모션창(`WorkProgressModal`: 듀얼 링 모션·실시간 단계 목록·경과 시간·1.5초 자동 닫힘/오류 유지·포커스/스크롤 잠금) 주요 작업 11종 도입 및 6차 자아성찰 심층 점검(`handleExpirySecurityRollback`·`handleApplyOsPatch` 오류 검증, `applyLocationProfileBatch` `validShares` 인덱스 정렬, `prefers-reduced-motion` 개선)

@@ -2476,7 +2476,7 @@ try {
   pass('Automatic network change detection & disconnected drive recovery UI/logic verified');
 }
 
-// 19. Verify OS Compatibility Matrix collapsible sub-menus & expand/collapse controls
+// 19. Verify OS Compatibility Matrix 1-line summary + 4-subtab calm layout & Security/Expert collapsible controls
 {
   assert(
     rollbackReportSrc.includes('collapsible?: boolean') &&
@@ -2492,25 +2492,30 @@ try {
     'ExpertComparisonView.tsx missing accessible toggle or conditional collapsed border'
   );
 
-  for (const accordionMarker of [
-    'expandedMenus',
-    'setAllMatrixMenus',
-    'btn-matrix-expand-all',
-    'btn-matrix-collapse-all',
-    'btn-toggle-matrix-patch-modes',
-    'btn-toggle-os-patch-feature',
-    'btn-toggle-cross-pc-diff',
-    'btn-toggle-era-timeline',
-    'btn-toggle-evolution-matrix',
-    "setExpandedMenus((prev) => (prev.crossPcDiff ? prev : { ...prev, crossPcDiff: true }))",
+  for (const subtabMarker of [
+    "type MatrixSubTab = 'overview' | 'compare' | 'audit' | 'history'",
+    "useState<MatrixSubTab>('overview')",
+    'id="matrix-summary-strip"',
+    'id="matrix-subtab-bar"',
+    'id={`matrix-subtab-${tab.id}`}',
+    "activeSubTab === 'overview'",
+    "activeSubTab === 'compare'",
+    "activeSubTab === 'audit'",
+    "activeSubTab === 'history'",
+    'handleOpenCompareTab',
+    'handleToggleExpertComparison',
+    'initializedTargetHostSourceRef',
+    'compareScrollTimerRef',
+    'activeConflictCount',
+    "(judgment || policyStatus?.pendingRebootFlag) && activeSubTab !== 'history'",
   ]) {
     assert(
-      matrixPanelSrc.includes(accordionMarker),
-      `NetworkMatrixPanel.tsx missing collapsible accordion marker: ${accordionMarker}`
+      matrixPanelSrc.includes(subtabMarker),
+      `NetworkMatrixPanel.tsx missing calm 4-subtab / audit marker: ${subtabMarker}`
     );
   }
 
-  pass('OS Compatibility Matrix collapsible sub-menus & Expand/Collapse All controls verified');
+  pass('OS Compatibility Matrix 1-line summary + 4-subtab calm layout, global reboot notice & deep-audit guards verified');
 }
 
 // 20. Verify Self-Reflection Audit fixes (Network Watch offline/replug, Offline drive auth inference, recover-pass Smart Auth suppression, BackupRestoreModal locale dep)

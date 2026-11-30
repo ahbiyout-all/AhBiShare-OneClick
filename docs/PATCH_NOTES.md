@@ -4,7 +4,7 @@
 
 ## 📌 최신 변경 내역
 
-## 📅 v1.3.1 (2026-11-30) — [PATCH] 한/영 다국어·MIT 라이선스 고지·네트워크 변경 자동 감지 & 끊긴 드라이브 복구·접이식 매트릭스·IP 바로가기 연결 & 심층 점검 정비
+## 📅 v1.3.1 (2026-11-30) — [PATCH] 한/영 다국어·MIT 라이선스 고지·네트워크 변경 자동 감지 & 끊긴 드라이브 복구·OS 매트릭스 4탭 개편·IP 바로가기 연결 & 심층 점검 정비
 - **변경 구분**: `PATCH` (버그 수정 · 보안 및 호환성 패치 (PATCH))
 - **개발자 · 저작권**: AhBiYout · (주)청운정보시스템 (cisnet.co.kr)
 - **배포 파일**: `AhBiShare_OneClick_v1.3.1.exe`, `AhBiShare_OneClick-Lite_v1.3.1.exe`, `AhBiShare_OneClick-Lite-Setup_v1.3.1.exe`, `AhBiShare_OneClick_Win7_v1.3.1.exe`, `AhBiShare_OneClick-Setup_v1.3.1.exe`
@@ -12,15 +12,16 @@
 ### 주요 변경 및 특이점 기록
 1. **한국어/영어(ko/en) 실시간 다국어 전환 · MIT 라이선스/서드파티 고지 모달 및 빌드 번들링 (`src/i18n/*` · `LicenseNoticesModal.tsx` · `vite.config.ts`)**:
    - 상단 바(`TopBar`) 언어 전환 버튼(`KO`/`EN`)과 전자·UI 전 영역 한/영 i18n 카탈로그(`src/i18n/ko.ts`, `src/i18n/en.ts`, `useI18n`)를 구축하고, **AhBiYout** 단독 저작권 MIT 라이선스(`LICENSE`)·`THIRD-PARTY-NOTICES.txt` 자동 생성(`vite.config.ts`)·빌드 패키지 동봉·앱 내 **라이선스 및 오픈소스 고지 모달(`LicenseNoticesModal`)**을 통합했습니다.
-2. **네트워크 변경 자동 감지 · 끊긴 드라이브 원클릭 복구 · 접이식 OS 매트릭스 (`App.tsx` · `shareBridge.ts` · `MatrixPanel.tsx`)**:
-   - IT 관리자 현장 방문 점검용 USB 환경에 최적화하여 네트워크 대역/IP 전환(`watchNetworkChanges`) 시 재탐지·끊긴 네트워크 드라이브 자동 진단 및 복구(`buildOfflineDriveRecoveryPlans` · `recoverDisconnectedDrive`) 흐름을 기존 탭과 상단 바에 자연스럽게 통합하고, OS 호환성 매트릭스 내부 메뉴·범례·점검 카드를 **접이식 아코디언**으로 재구성해 가독성을 높였습니다.
+2. **네트워크 변경 자동 감지 · 끊긴 드라이브 원클릭 복구 · OS 매트릭스 4탭 차분한 UI 개편 (`App.tsx` · `shareBridge.ts` · `NetworkMatrixPanel.tsx`)**:
+   - IT 관리자 현장 방문 점검용 USB 환경에 최적화하여 네트워크 대역/IP 전환(`watchNetworkChanges`) 시 재탐지·끊긴 네트워크 드라이브 자동 진단 및 복구(`buildOfflineDriveRecoveryPlans` · `recoverDisconnectedDrive`) 흐름을 기존 탭과 상단 바에 자연스럽게 통합했습니다.
+   - `NetworkMatrixPanel.tsx`를 **상단 1줄 핵심 상태 요약(`#matrix-summary-strip`) + 4개 목적별 하위 탭(`빠른 진단·패치`, `양단 비교·USB 예약`, `보안 감사·특수 진단`, `OS 변천 이력·전체표`)** 구조로 개편하여 불필요한 배지·중첩 테두리·아코디언 박스를 제거하고 여백·구분선 중심의 차분한 화면 및 원클릭 해결·패치 중심 동선을 확립했습니다.
 3. **탐색된 로컬 네트워크 공유 PC IP 기반 바로가기(`.lnk`) 생성 & 루트 UNC(`\\IP`) 열기 (`main.js` · `preload.js` · `ClientPanel.tsx` · `LegacySharingPanel.tsx`)**:
    - `"탐색된 로컬 네트워크 공유 PC"` 목록 각 행에 **`IP 바로가기`**(`\\<IP>` 바탕 화면 `.lnk`), **`IP 열기`**(`explorer.exe \\<IP>`), 그리고 탐색된 개별 공유 폴더용 **`\\IP\<share> 바로가기`** 버튼을 추가했습니다(`create-network-shortcut` IPC · `shell.writeShortcutLink` + PS 2.0 `WScript.Shell` 폴백 · 경로 이탈 방지).
 4. **NAS 미확인 공유폴더 안전성(자격증명 원격 목록 조회 · `Error 67` 분리) · Lite 설치형 & 심층 점검 버그 수정 · 23대 무결성 검증 (`scripts/verify_portable_release.js`)**:
    - ① `ClientPanel.tsx` · `LegacySharingPanel.tsx` · `App.tsx`: 익명 `net view`가 차단된 NAS/계정 보호 PC 선택 시 존재하지 않는 기본값(`AhBiShared`/`WorkDocs`) 자동 채움·프로브를 제거하고 **`목록 조회`(`listRemoteShares` · Win32 `NetShareEnum` + 임시 `IPC$` 정리)** 및 **동기 Ref 정합성·대소문자 무관 호스트 비교**를 반영했습니다.
    - ② `powershellEngine.ts` · `shareBridge.ts` · `networkEvolution.ts` · `troubleshootPlaybook.ts`: **Windows 7 PowerShell 2.0 `[NullString]::Value` 미지원 예외 가드**, `listRemoteShares` `parseLastJsonObject`·다중 시도 Win32 우선순위(1272/1385/58) 판별 및 **`Error 67` 진단 분리**를 적용했습니다.
    - ③ `installer/setup.iss` · `.github/workflows/release.yml` · `build.bat`: **경량 설치형(`AhBiShare_OneClick-Lite-Setup_v1.3.1.exe`)** 배포를 추가하고, 표준 ↔ Lite 교차 업그레이드/제거 시 **양 에디션 동시 종료(`taskkill`) 및 구형 에디션 실행 파일 자동 정리**를 구현했습니다.
-   - ④ 오프라인 부팅 네트워크 감시·계정 드라이브 추론·복구 스마트 인증 억제·`BackupRestoreModal` 로케일 갱신·루트 UNC 탐색기 열기 수정 및 **`Check 1~23`** 무결성 검증 스위트를 정립했습니다.
+   - ④ `NetworkMatrixPanel.tsx`: **`audit`/`compare` 하위 탭에서 SMBv1·KIR·정렬 패치 적용 시에도 재부팅 안내 배너(`#reboot-judgment-banner`)가 즉시 표시되도록 전역 배치**하고, 백그라운드 USB 폴링 중 `#pending-target-host-input` 사용자 입력이 덮어쓰이지 않도록 `initializedTargetHostSourceRef` 가드·`compareScrollTimerRef` 언마운트 정리·`activeConflictCount` 0건 오표시 방지·이력 필터 초기화 버튼을 보완했으며, 오프라인 부팅 네트워크 감시·계정 드라이브 추론·복구 스마트 인증 억제·`BackupRestoreModal` 로케일 갱신·루트 UNC 탐색기 열기 수정 및 **`Check 1~23`** 무결성 검증 스위트를 정립했습니다.
 5. **문서·블로거 HTML 게시물·GitHub 제외 규칙 및 SemVer 동적 검증·패치노트 자동화 정비**:
    - `docs/PATCH_NOTES.md` `## 📌 최신 변경 내역` 자동 누적(`bump_version.js`), `docs/blogger_post.html` 신설, `.gitignore` 런타임 백업/로그 제외 규칙 및 5종 배포·`README.md`/`README.en.md`/`docs/*` 전체 동기화를 완료했습니다.
 
