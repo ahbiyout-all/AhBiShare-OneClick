@@ -119,6 +119,7 @@ export interface LocalNetworkInfo {
   adapterName: string;
   subnetPrefix: string;
   isElectron: boolean;
+  isTauri?: boolean;
   isAdmin: boolean;
   osProductName?: string;
   osDisplayVersion?: string;

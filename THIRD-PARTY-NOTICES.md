@@ -5,7 +5,7 @@ Copyright (c) 2026 AhBiYout. All rights reserved.
 
 This document provides copyright notices and license terms for third-party open-source software components bundled into or used to build AhBiShare OneClick desktop and web distributions.
 
-> **Compact / Lite Build Note**: Size-optimized portable distributions prune Electron's raw 19 MB `LICENSES.chromium.html` archive during packaging, while preserving this `THIRD-PARTY-NOTICES.md`, `NOTICE`, `LICENSE`, and the offline in-app License & Open-Source Notices viewer.
+> **Lite Edition (Tauri WebView2) Note**: The Windows 10/11 **Lite** edition (`AhBiShare_OneClick-Lite_v*.exe` and `AhBiShare_OneClick-Lite-Setup_v*.exe`) is built on **Tauri v2 (Rust)** using the system **Microsoft Edge WebView2 Runtime** instead of bundling Electron/Chromium/Node.js, reducing the standalone executable size while embedding `LICENSE`, `NOTICE`, `THIRD-PARTY-NOTICES.md`, and the offline in-app License & Open-Source Notices viewer.
 
 ---
 
@@ -13,23 +13,25 @@ This document provides copyright notices and license terms for third-party open-
 
 | Component | Version | Category | License | Copyright Holder |
 | :--- | :--- | :--- | :--- | :--- |
-| Electron | 41.10.7 (Win7: 21.4.4) | Desktop Runtime | MIT | Electron contributors & GitHub Inc. |
+| Electron | 41.3.0 (Win7: 21.4.4) | Desktop Runtime (Standard & Win7) | MIT | Electron contributors & GitHub Inc. |
 | Chromium & V8 Engine | Embedded in Electron | Browser / JS Engine | BSD-3-Clause | The Chromium Authors |
 | Node.js | Embedded in Electron | JavaScript Runtime | MIT | Node.js contributors |
-| react | 19.3.1 | UI Runtime | MIT | Meta Platforms, Inc. and affiliates |
-| react-dom | 19.3.1 | UI Runtime | MIT | Meta Platforms, Inc. and affiliates |
-| lucide-react | 1.79.0 | UI Icons | ISC | Lucide Icons and Contributors |
+| Tauri v2 (`tauri`) | 2.x (`@tauri-apps/api` 2.13) | Desktop Runtime (Lite Edition) | MIT / Apache-2.0 | The Tauri Programme within The Commons Conservancy |
+| Microsoft Edge WebView2 SDK | `webview2-com` / WebView2Loader | Windows WebView2 Bridge (Lite) | BSD-3-Clause | Microsoft Corporation |
+| react | 19.2.4 | UI Runtime | MIT | Meta Platforms, Inc. and affiliates |
+| react-dom | 19.2.4 | UI Runtime | MIT | Meta Platforms, Inc. and affiliates |
+| lucide-react | 1.21.0 | UI Icons | ISC | Lucide Icons and Contributors |
 | qrcode.react | 4.2.0 | QR Code Utility | ISC | Paul O'Shannessy |
-| tailwindcss / @tailwindcss/vite | 4.3.5 | Styling Engine | MIT | Tailwind Labs, Inc. |
-| vite | 7.3.8 | Frontend Bundler | MIT | VoidZero Inc. and Vite contributors |
-| electron-builder | 26.18.0 | Desktop Packaging | MIT | electron-builder contributors |
-| typescript | 5.9.3 | Language & Compiler | Apache-2.0 | Microsoft Corporation |
+| tailwindcss / @tailwindcss/vite | 4.2.0 | Styling Engine | MIT | Tailwind Labs, Inc. |
+| vite | 7.3.1 | Frontend Bundler | MIT | VoidZero Inc. and Vite contributors |
+| electron-builder | 26.8.1 | Desktop Packaging (Standard & Win7) | MIT | electron-builder contributors |
+| typescript | 5.5.3 | Language & Compiler | Apache-2.0 | Microsoft Corporation |
 
 ---
 
 ## Component License Texts
 
-### 1. Electron (`41.10.7` / Win7 Legacy `21.4.4`) — MIT
+### 1. Electron (`41.3.0` / Win7 Legacy `21.4.4`) — MIT
 
 ```text
 Copyright (c) Electron contributors
@@ -117,7 +119,71 @@ IN THE SOFTWARE.
 
 ---
 
-### 4. React (`19.3.1`) & React DOM (`19.3.1`) — MIT
+### 4. Tauri v2 (`2.x` · Lite Edition) — MIT / Apache-2.0
+
+```text
+Copyright (c) The Tauri Programme within The Commons Conservancy
+
+Dual-licensed under the MIT License or the Apache License, Version 2.0,
+at your option:
+
+- MIT License: http://opensource.org/licenses/MIT
+- Apache License, Version 2.0: http://www.apache.org/licenses/LICENSE-2.0
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
+---
+
+### 5. Microsoft Edge WebView2 SDK (`webview2-com` / Lite Edition) — BSD-3-Clause
+
+```text
+Copyright (c) Microsoft Corporation. All rights reserved.
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are met:
+
+1. Redistributions of source code must retain the above copyright notice,
+   this list of conditions and the following disclaimer.
+2. Redistributions in binary form must reproduce the above copyright notice,
+   this list of conditions and the following disclaimer in the documentation
+   and/or other materials provided with the distribution.
+3. Neither the name of the copyright holder nor the names of its contributors
+   may be used to endorse or promote products derived from this software
+   without specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
+AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
+IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
+ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE
+LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR
+CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF
+SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS
+INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN
+CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE)
+ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
+POSSIBILITY OF SUCH DAMAGE.
+```
+
+---
+
+### 6. React (`19.2.4`) & React DOM (`19.2.4`) — MIT
 
 ```text
 MIT License
@@ -145,7 +211,7 @@ SOFTWARE.
 
 ---
 
-### 5. Lucide React (`1.79.0`) — ISC
+### 7. Lucide React (`1.21.0`) — ISC
 
 ```text
 ISC License
@@ -167,7 +233,7 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 
 ---
 
-### 6. qrcode.react (`4.2.0`) — ISC
+### 8. qrcode.react (`4.2.0`) — ISC
 
 ```text
 ISC License
@@ -189,7 +255,7 @@ SOFTWARE.
 
 ---
 
-### 7. Tailwind CSS (`4.3.5`) & Vite (`7.3.8`) & electron-builder (`26.18.0`) — MIT
+### 9. Tailwind CSS (`4.2.0`) & Vite (`7.3.1`) & electron-builder (`26.8.1`) — MIT
 
 ```text
 MIT License
@@ -219,7 +285,7 @@ SOFTWARE.
 
 ---
 
-### 8. TypeScript (`5.9.3`) — Apache-2.0
+### 10. TypeScript (`5.5.3`) — Apache-2.0
 
 ```text
 Apache License

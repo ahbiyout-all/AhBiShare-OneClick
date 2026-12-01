@@ -70,15 +70,27 @@ assert.strictEqual(rootPkg.build?.win?.artifactName, 'AhBiShare_OneClick_v${vers
 assert.strictEqual(rootPkg.build?.nsis?.artifactName, 'AhBiShare_OneClick-Setup_v${version}.${ext}');
 assert.strictEqual(rootPkg.build?.portable?.artifactName, 'AhBiShare_OneClick_v${version}.${ext}');
 
-const liteCfg = readJson(path.join(rootDir, 'build-config-lite.json'));
-assert.strictEqual(liteCfg.compression, 'maximum');
-assert.strictEqual(liteCfg.afterPack, 'scripts/prune_electron_pack.js');
-assert(Array.isArray(liteCfg.electronLanguages) && liteCfg.electronLanguages.includes('ko') && liteCfg.electronLanguages.includes('en-US'), 'build-config-lite.json must preserve ko and en-US locales');
-assert(Array.isArray(liteCfg.files) && liteCfg.files.includes('portableUpdater.js'), 'build-config-lite.json files missing portableUpdater.js');
-assert(Array.isArray(liteCfg.files) && liteCfg.files.includes('!**/node_modules/**/*'), 'build-config-lite.json must exclude redundant node_modules from app.asar');
-assert.strictEqual(liteCfg.win?.requestedExecutionLevel, 'requireAdministrator');
-assert.strictEqual(liteCfg.portable?.artifactName, 'AhBiShare_OneClick-Lite_v${version}.${ext}');
-assert.strictEqual(liteCfg.nsis?.artifactName, 'AhBiShare_OneClick-Lite-Setup_v${version}.${ext}');
+const tauriConf = readJson(path.join(rootDir, 'src-tauri', 'tauri.conf.json'));
+const cargoTomlSrc = fs.readFileSync(path.join(rootDir, 'src-tauri', 'Cargo.toml'), 'utf8');
+assert.strictEqual(tauriConf.productName, 'AhBiShare_OneClick_Lite', 'tauri.conf.json productName must be AhBiShare_OneClick_Lite');
+assert.strictEqual(tauriConf.mainBinaryName, 'AhBiShare_OneClick_Lite', 'tauri.conf.json mainBinaryName must be AhBiShare_OneClick_Lite');
+assert.strictEqual(tauriConf.version, rootPkg.version, `tauri.conf.json version (${tauriConf.version}) must match package.json (${rootPkg.version})`);
+assert.strictEqual(tauriConf.identifier, 'com.ahbiyout.ahbishare.oneclick.lite', 'tauri.conf.json identifier must match Lite app ID');
+assert.strictEqual(tauriConf.bundle?.windows?.webviewInstallMode?.type, 'embedBootstrapper', 'tauri.conf.json must use embedBootstrapper webviewInstallMode');
+assert(
+  new RegExp(`^\\[package\\][\\s\\S]*?\\bversion\\s*=\\s*"${rootPkg.version.replace(/\./g, '\\.')}"`, 'm').test(cargoTomlSrc),
+  `src-tauri/Cargo.toml [package] version must match package.json (${rootPkg.version})`
+);
+
+const buildLiteJsSrc = fs.readFileSync(path.join(rootDir, 'scripts', 'build_lite_exe.js'), 'utf8');
+assert(
+  buildLiteJsSrc.includes("['tauri', 'build', '--no-bundle', '--target', 'x86_64-pc-windows-msvc']") &&
+    buildLiteJsSrc.includes('AhBiShare_OneClick-Lite_v${ver}.exe') &&
+    buildLiteJsSrc.includes('AhBiShare_OneClick_Lite.exe'),
+  'scripts/build_lite_exe.js must build Tauri WebView2 Lite binary and emit AhBiShare_OneClick-Lite_v${ver}.exe'
+);
+assert(!fs.existsSync(path.join(rootDir, 'build-config-lite.json')), 'Obsolete build-config-lite.json must be removed after Tauri migration');
+assert(!fs.existsSync(path.join(rootDir, 'scripts', 'prune_electron_pack.js')), 'Obsolete scripts/prune_electron_pack.js must be removed after Tauri migration');
 
 const win7Cfg = readJson(path.join(rootDir, 'build-config-win7.json'));
 assert.strictEqual(win7Cfg.electronVersion, '21.4.4');
@@ -86,16 +98,14 @@ assert(Array.isArray(win7Cfg.files) && win7Cfg.files.includes('portableUpdater.j
 assert.strictEqual(win7Cfg.portable?.artifactName, 'AhBiShare_OneClick_Win7_v${version}.${ext}');
 for (const [cfgName, c] of [
   ['package.json', rootPkg.build?.copyright],
-  ['build-config-lite.json', liteCfg.copyright],
   ['build-config-win7.json', win7Cfg.copyright],
 ]) {
   assert.strictEqual(c, 'Copyright © 2026 AhBiYout. All rights reserved.', `${cfgName} copyright must be AhBiYout`);
 }
 
-assert(fs.existsSync(path.join(rootDir, 'scripts', 'prune_electron_pack.js')), 'Missing scripts/prune_electron_pack.js');
 assert(fs.existsSync(path.join(rootDir, 'scripts', 'build_lite_exe.js')), 'Missing scripts/build_lite_exe.js');
 assert(fs.existsSync(path.join(rootDir, 'scripts', 'build_win7_exe.js')), 'Missing scripts/build_win7_exe.js');
-pass(`Standalone, Lite & Win7 EXE version-numbered configs verified (v${rootPkg.version}, requireAdministrator)`);
+pass(`Standalone (Electron), Lite (Tauri WebView2) & Win7 EXE version-numbered configs verified (v${rootPkg.version}, requireAdministrator)`);
 
 // 2. Verify Electron main.js & preload.js expose required bridge channels
 const modMain = fs.readFileSync(path.join(rootDir, 'main.js'), 'utf8');
@@ -889,7 +899,10 @@ assert(/[가-힣]/.test(tagText) && /[A-Za-z]/.test(tagText), 'docs/blogger_post
 
 const workflowSrc = fs.readFileSync(path.join(rootDir, '.github', 'workflows', 'release.yml'), 'utf8');
 assert(workflowSrc.includes('release-github/*_v*.exe'), '.github/workflows/release.yml must upload only version-numbered executables');
-assert(workflowSrc.includes('npm run electron:build:all'), '.github/workflows/release.yml must build Standard and Lite portable EXEs via electron:build:all');
+assert(workflowSrc.includes('npm run electron:build:all'), '.github/workflows/release.yml must build Standard (Electron) and Lite (Tauri WebView2) portable EXEs via electron:build:all');
+assert(workflowSrc.includes('dtolnay/rust-toolchain@stable') && workflowSrc.includes('x86_64-pc-windows-msvc'), '.github/workflows/release.yml must set up Rust MSVC toolchain for Tauri WebView2 Lite');
+assert(workflowSrc.includes('Swatinem/rust-cache@v2') && workflowSrc.includes('workspaces: src-tauri'), '.github/workflows/release.yml must cache Rust Cargo dependencies for src-tauri');
+assert(!workflowSrc.includes('build-config-lite.json'), '.github/workflows/release.yml must not reference removed build-config-lite.json');
 assert(workflowSrc.includes('"/DLiteEdition"'), '.github/workflows/release.yml must build Lite Inno Setup installer with /DLiteEdition');
 assert(workflowSrc.includes('AhBiShare_OneClick-Lite_v${ver}.exe') && workflowSrc.includes('AhBiShare_OneClick-Lite-Setup_v${ver}.exe'), '.github/workflows/release.yml must enforce both Lite Portable and Lite Setup assets before publishing');
 assert(workflowSrc.includes('gh release delete-asset'), '.github/workflows/release.yml must prune stale/unversioned assets from existing releases');
@@ -916,6 +929,8 @@ for (const ignoredEntry of [
   '*apply_portable_update.ps1',
   '/release-win7/',
   '/release-github/',
+  '/src-tauri/target/',
+  '/src-tauri/gen/schemas/',
   'builder-debug.yml',
 ]) {
   assert(gitignoreSrc.includes(ignoredEntry), `.gitignore must exclude ${ignoredEntry}`);
@@ -1603,10 +1618,16 @@ try {
   fs.mkdirSync(path.join(tmpBumpRoot, 'src'), { recursive: true });
   fs.mkdirSync(path.join(tmpBumpRoot, 'docs'), { recursive: true });
   fs.mkdirSync(path.join(tmpBumpRoot, 'installer'), { recursive: true });
+  fs.mkdirSync(path.join(tmpBumpRoot, 'src-tauri'), { recursive: true });
   fs.writeFileSync(path.join(tmpBumpRoot, 'package.json'), JSON.stringify({ name: 'test', version: '1.1.0' }, null, 2));
   fs.writeFileSync(path.join(tmpBumpRoot, 'public', 'config.json'), JSON.stringify({ version: '1.1.0' }, null, 2));
   fs.writeFileSync(path.join(tmpBumpRoot, 'src', 'version.ts'), "export const APP_VERSION = '1.1.0';\n");
   fs.writeFileSync(path.join(tmpBumpRoot, 'installer', 'setup.iss'), '#define AppVersion "1.1.0"\n');
+  fs.writeFileSync(path.join(tmpBumpRoot, 'src-tauri', 'tauri.conf.json'), JSON.stringify({ productName: 'AhBiShare_OneClick_Lite', version: '1.1.0' }, null, 2));
+  fs.writeFileSync(
+    path.join(tmpBumpRoot, 'src-tauri', 'Cargo.toml'),
+    '[package]\nname = "ahbishare-oneclick-lite"\nversion = "1.1.0"\nedition = "2021"\n\n[dependencies]\ntauri = { version = "2", features = [] }\n'
+  );
   fs.writeFileSync(path.join(tmpBumpRoot, 'README.md'), '# AhBiShare OneClick v1.1.0\nAhBiShare_OneClick_v1.1.0.exe\n');
   fs.writeFileSync(path.join(tmpBumpRoot, 'docs', 'PATCH_NOTES.md'), '# 🛠 AhBiShare OneClick 패치 노트 (Patch Notes)\n\n## 📅 v1.1.0\n');
   fs.writeFileSync(path.join(tmpBumpRoot, 'docs', 'google_blogger_post.md'), 'AhBiShare OneClick v1.1.0\nAhBiShare_OneClick_v1.1.0.exe\n');
@@ -1622,6 +1643,9 @@ try {
   assert.strictEqual(JSON.parse(fs.readFileSync(path.join(tmpBumpRoot, 'package.json'), 'utf8')).version, '1.1.1');
   assert.strictEqual(JSON.parse(fs.readFileSync(path.join(tmpBumpRoot, 'public', 'config.json'), 'utf8')).version, '1.1.1');
   assert(fs.readFileSync(path.join(tmpBumpRoot, 'src', 'version.ts'), 'utf8').includes('1.1.1'));
+  assert.strictEqual(JSON.parse(fs.readFileSync(path.join(tmpBumpRoot, 'src-tauri', 'tauri.conf.json'), 'utf8')).version, '1.1.1');
+  const bumpedCargo = fs.readFileSync(path.join(tmpBumpRoot, 'src-tauri', 'Cargo.toml'), 'utf8');
+  assert(bumpedCargo.includes('version = "1.1.1"') && bumpedCargo.includes('tauri = { version = "2", features = [] }'), 'Cargo.toml bump must update [package] version without altering [dependencies]');
   const patchText = fs.readFileSync(path.join(tmpBumpRoot, 'docs', 'PATCH_NOTES.md'), 'utf8');
   assert(patchText.includes('v1.1.1') && patchText.includes('[PATCH]') && patchText.includes('특이점 자동 기록 테스트'));
   assert(patchText.indexOf('v1.1.1') < patchText.indexOf('v1.1.0'), 'New patch note must appear above previous version');
@@ -2354,12 +2378,18 @@ try {
     rootThirdParty.includes('Copyright (c) 2026 AhBiYout. All rights reserved.') &&
       rootThirdParty.includes('Electron') &&
       rootThirdParty.includes('Chromium') &&
+      rootThirdParty.includes('Tauri') &&
+      rootThirdParty.includes('WebView2') &&
       rootThirdParty.includes('React') &&
       rootThirdParty.includes('lucide-react') &&
       rootThirdParty.includes('qrcode.react') &&
       rootThirdParty.includes('Tailwind CSS') &&
       rootThirdParty.includes('TypeScript'),
-    'THIRD-PARTY-NOTICES.md must cover Electron, Chromium, React, lucide-react, qrcode.react, Tailwind CSS, and TypeScript'
+    'THIRD-PARTY-NOTICES.md must cover Electron, Chromium, Tauri, WebView2, React, lucide-react, qrcode.react, Tailwind CSS, and TypeScript'
+  );
+  assert(
+    rootNotice.includes('Tauri') && rootNotice.includes('WebView2'),
+    'NOTICE must mention Tauri v2 and Microsoft Edge WebView2 SDK for Lite edition'
   );
 
   assert.strictEqual(rootPkg.license, 'MIT', 'package.json must declare SPDX license: MIT');
@@ -2368,7 +2398,6 @@ try {
   const noticeFiles = ['LICENSE', 'NOTICE', 'THIRD-PARTY-NOTICES.md'];
   for (const [cfgName, cfg] of [
     ['package.json build', rootPkg.build],
-    ['build-config-lite.json', liteCfg],
     ['build-config-win7.json', win7Cfg],
   ]) {
     for (const f of noticeFiles) {
@@ -2378,6 +2407,14 @@ try {
         cfg.extraResources.some((r) => r && (r.from === f || r.to === f));
       assert(hasExtra, `${cfgName} extraResources must bundle ${f}`);
     }
+  }
+  const tauriStoreSrcForNotices = fs.readFileSync(path.join(rootDir, 'src-tauri', 'src', 'store.rs'), 'utf8');
+  for (const f of noticeFiles) {
+    assert(
+      tauriStoreSrcForNotices.includes(`include_str!("../../${f}")`) &&
+        buildLiteJsSrc.includes(`'${f}'`),
+      `Tauri Lite must embed and stage ${f} via src-tauri/src/store.rs and scripts/build_lite_exe.js`
+    );
   }
   assert(
     issSrc.includes('LicenseFile=..\\LICENSE') &&
@@ -2789,6 +2826,120 @@ try {
   );
 
   pass('Deep Audit round-2 fixes (HostPolicySnapshot 4-field roundtrip, main.js JSON/folder/locale guards & targetHostName cleanup) verified');
+}
+
+// 25. Verify Tauri v2 WebView2 Lite architecture, command parity, crypto parity & Windows installer integration
+{
+  const requiredTauriFiles = [
+    'src-tauri/Cargo.toml',
+    'src-tauri/build.rs',
+    'src-tauri/tauri.conf.json',
+    'src-tauri/capabilities/default.json',
+    'src-tauri/icons/icon.ico',
+    'src-tauri/src/main.rs',
+    'src-tauri/src/lib.rs',
+    'src-tauri/src/store.rs',
+    'src-tauri/src/ps.rs',
+    'src-tauri/src/net.rs',
+    'src-tauri/src/updater.rs',
+    'src-tauri/src/locale.rs',
+    'src/services/tauriBridgeShim.ts',
+  ];
+  for (const relPath of requiredTauriFiles) {
+    assert(fs.existsSync(path.join(rootDir, relPath)), `Missing required Tauri Lite file: ${relPath}`);
+  }
+
+  const tauriBuildRs = fs.readFileSync(path.join(rootDir, 'src-tauri', 'build.rs'), 'utf8');
+  assert(
+    tauriBuildRs.includes('level="requireAdministrator"') &&
+      tauriBuildRs.includes('Microsoft.Windows.Common-Controls') &&
+      tauriBuildRs.includes('version="6.0.0.0"'),
+    'src-tauri/build.rs must embed requireAdministrator UAC level and Common-Controls 6.0.0.0 manifest'
+  );
+
+  const tauriLibRs = fs.readFileSync(path.join(rootDir, 'src-tauri', 'src', 'lib.rs'), 'utf8');
+  const tauriStoreRs = fs.readFileSync(path.join(rootDir, 'src-tauri', 'src', 'store.rs'), 'utf8');
+  const tauriShimTs = fs.readFileSync(path.join(rootDir, 'src', 'services', 'tauriBridgeShim.ts'), 'utf8');
+  const mainTsx = fs.readFileSync(path.join(rootDir, 'src', 'main.tsx'), 'utf8');
+
+  assert(
+    mainTsx.includes('initTauriBridgeShim();'),
+    'src/main.tsx must initialize initTauriBridgeShim() before mounting React app'
+  );
+  assert(
+    tauriShimTs.includes('__TAURI_INTERNALS__') &&
+      tauriShimTs.includes('isTauri: true') &&
+      tauriShimTs.includes("'github-update-progress'"),
+    'src/services/tauriBridgeShim.ts must check __TAURI_INTERNALS__, expose isTauri: true, and listen to github-update-progress'
+  );
+
+  // Cryptographic & backup parity between portableStore.js and src-tauri/src/store.rs
+  for (const storeMarker of [
+    'b"AhBiShare-OneClick-Portable-v1"',
+    'b"AhBiYout-AhBiShare-USB-CrossPC-KeyMaterial-2026"',
+    'b"ahbishare-portable-salt-v1"',
+    '"ABSHARE://"',
+    'BACKUP_MAX_SNAPSHOTS: usize = 20',
+    'pub fn atomic_write_buffer(',
+    '"forceGuest"',
+    '"minimumPasswordLength"',
+    '"machineSidPrefix"',
+    '"kirOverride1517186191"',
+  ]) {
+    assert(tauriStoreRs.includes(storeMarker), `src-tauri/src/store.rs missing crypto/backup/policy marker: ${storeMarker}`);
+  }
+  assert(
+    !/\(\?!|\\[23]/.test(tauriStoreRs),
+    'src-tauri/src/store.rs regex crate patterns must avoid unsupported lookarounds (?!...) or backreferences (\\2, \\3)'
+  );
+
+  // Command parity between lib.rs generate_handler! and tauriBridgeShim.ts invoke()
+  const handlerMatch = tauriLibRs.match(/generate_handler!\[([\s\S]*?)\]/);
+  assert(handlerMatch, 'src-tauri/src/lib.rs must register commands via tauri::generate_handler![...]');
+  const registeredCmds = handlerMatch[1]
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean);
+  assert.strictEqual(registeredCmds.length, 33, `src-tauri/src/lib.rs must register all 33 Tauri commands (got ${registeredCmds.length})`);
+
+  const shimCmdMatches = Array.from(tauriShimTs.matchAll(/invoke(?:<[\s\S]*?>)?\(\s*'([a-z0-9_]+)'/g)).map((m) => m[1]);
+  for (const cmdName of registeredCmds) {
+    assert(shimCmdMatches.includes(cmdName), `tauriBridgeShim.ts missing invoke() binding for Tauri command: ${cmdName}`);
+  }
+  assert(
+    tauriLibRs.includes('.on_navigation('),
+    'src-tauri/src/lib.rs must guard navigation and open external links safely via .on_navigation()'
+  );
+
+  // Inno Setup WebView2 runtime check & build script parity
+  assert(
+    issSrc.includes('HasWebView2Runtime()') &&
+      issSrc.includes('{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}') &&
+      issSrc.includes('#ifdef LiteEdition') &&
+      issSrc.includes('not WizardSilent()'),
+    'installer/setup.iss must check WebView2 runtime under #ifdef LiteEdition for interactive installs'
+  );
+  assert(!rootBuildBat.includes('build-config-lite.json'), 'build.bat must not reference removed build-config-lite.json');
+  assert(rootBuildBat.includes('npx tauri build --bundles nsis --target x86_64-pc-windows-msvc'), 'build.bat must support Tauri NSIS fallback');
+
+  // Verify Tauri & WebView2 notices present in licenseNotices.ts
+  const licenseDataTauriSrc = fs.readFileSync(path.join(rootDir, 'src', 'data', 'licenseNotices.ts'), 'utf8');
+  assert(
+    licenseDataTauriSrc.includes('Tauri') && licenseDataTauriSrc.includes('WebView2'),
+    'src/data/licenseNotices.ts must list Tauri v2 and Microsoft Edge WebView2 SDK notices'
+  );
+
+  // Confirm Standard Electron & Win7 Electron remain intact
+  assert(
+    Array.isArray(rootPkg.build?.win?.target) &&
+      rootPkg.build.win.target.includes('portable') &&
+      rootPkg.build.win.target.includes('nsis') &&
+      win7Cfg.electronVersion === '21.4.4' &&
+      rootPkg.scripts?.['tauri:build:lite'],
+    'Standard Electron, Win7 Electron 21, and Tauri Lite npm script must coexist cleanly'
+  );
+
+  pass('Tauri v2 WebView2 Lite architecture, 33-command parity, AES-256-GCM store parity & installer checks verified');
 }
 
 console.log('=======================================================');

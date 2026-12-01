@@ -15,11 +15,11 @@
 
 | Deliverable | Target OS | Description |
 | :--- | :--- | :--- |
-| **`AhBiShare_OneClick_v1.3.1.exe`** | Windows 10 / 11 (x64) | Standard standalone portable executable (zero-install USB use) |
-| **`AhBiShare_OneClick-Lite_v1.3.1.exe`** | Windows 10 / 11 (x64) | Size-optimized portable build without unused locales, WebGPU, or Vulkan |
-| **`AhBiShare_OneClick-Lite-Setup_v1.3.1.exe`** | Windows 10 / 11 (x64) | Size-optimized Lite Inno Setup installer (shortcuts & firewall rules) |
+| **`AhBiShare_OneClick_v1.3.1.exe`** | Windows 10 / 11 (x64) | Standard standalone portable executable (Electron · zero-install USB use) |
+| **`AhBiShare_OneClick-Lite_v1.3.1.exe`** | Windows 10 / 11 (x64, WebView2) | **Tauri v2 WebView2** ultra-lightweight native portable (~6–8 MB single EXE) |
+| **`AhBiShare_OneClick-Lite-Setup_v1.3.1.exe`** | Windows 10 / 11 (x64, WebView2) | **Tauri v2 WebView2** Lite Inno Setup installer (with WebView2 runtime check) |
 | **`AhBiShare_OneClick_Win7_v1.3.1.exe`** | Windows 7 SP1 / 8 / 8.1 (x64) | Legacy OS Electron 21 compatible portable build |
-| **`AhBiShare_OneClick-Setup_v1.3.1.exe`** | Windows 7 ~ 11 (x64) | Standard Inno Setup installer (shortcuts & Windows Firewall rules) |
+| **`AhBiShare_OneClick-Setup_v1.3.1.exe`** | Windows 7 ~ 11 (x64) | Standard Electron Inno Setup installer (shortcuts & Windows Firewall rules) |
 
 ---
 
@@ -58,40 +58,40 @@ npm install
 npm run dev                  # Vite web dev server (http://localhost:3000)
 npm run lint                 # TypeScript type-check (tsc --noEmit)
 npm run build                # Production bundle (dist/, Chromium 106 compatible)
-npm run verify               # 24-suite integrity, security, backup, sync, i18n, license, NAS browse & deep-audit verifier
+npm run verify               # 25-suite integrity, security, backup, sync, i18n, license, Tauri Lite & deep-audit verifier
 npm run electron:build       # Standard portable & NSIS EXE (AhBiShare_OneClick_v1.3.1.exe)
-npm run electron:build:lite  # Size-reduced Lite portable EXE (AhBiShare_OneClick-Lite_v1.3.1.exe)
+npm run tauri:build:lite     # Tauri v2 WebView2 ultra-compact Lite portable EXE (AhBiShare_OneClick-Lite_v1.3.1.exe, ~6–8 MB)
+npm run electron:build:lite  # Alias for tauri:build:lite (builds Tauri WebView2 Lite portable EXE)
 npm run electron:build:win7  # Windows 7 SP1~8.1 portable EXE (AhBiShare_OneClick_Win7_v1.3.1.exe)
-npm run electron:build:all   # Build Standard + Lite EXEs and compare file sizes
+npm run electron:build:all   # Build Standard (Electron) + Lite (Tauri WebView2) EXEs and compare file sizes
 npm run version:bump -- patch --summary "Summary" --note "Detail"  # SemVer sync + patch notes
 ```
 
-On Windows, running root `build.bat` verifies dependencies, executes `lint` and `verify`, builds Standard, Lite, and Win 7 portable EXEs plus Standard & Lite Inno Setup installers (`AhBiShare_OneClick-Setup_v1.3.1.exe`, `AhBiShare_OneClick-Lite-Setup_v1.3.1.exe`) with metadata-synced version suffixes, and opens the `release\` output folder.
+On Windows, running root `build.bat` verifies dependencies, executes `lint` and `verify`, builds Standard (Electron), Lite (Tauri WebView2), and Win 7 (Electron 21) portable EXEs plus Standard & Lite Inno Setup installers (`AhBiShare_OneClick-Setup_v1.3.1.exe`, `AhBiShare_OneClick-Lite-Setup_v1.3.1.exe`) with metadata-synced version suffixes, and opens the `release\` output folder.
 
-### Lite Edition (`AhBiShare_OneClick-Lite_v1.3.1.exe`) Size Optimization (Win 7–11 Standalone)
-- Excludes redundant `node_modules` already bundled by Vite from `app.asar`.
-- Retains `ko` and `en-US` locales while pruning unused Chromium locale `.pak` files and large license HTML assets.
-- Removes non-essential WebGPU DXC (`dxcompiler.dll`, `dxil.dll`) and Vulkan software rasterizer (`vk_swiftshader.dll`, `vulkan-1.dll`) binaries.
-- Preserves essential Windows 7–11 runtime components (`icudtl.dat`, `ffmpeg.dll`, `libGLESv2.dll`, `libEGL.dll`, `d3dcompiler_47.dll`, `v8_context_snapshot.bin`) under maximum LZMA compression.
+### Lite Edition (`AhBiShare_OneClick-Lite_v1.3.1.exe`) Ultra-Compact Tauri WebView2 Architecture
+- **Eliminates Bundled Electron/Chromium**: Powered by **Tauri v2 (Rust)** and the Windows 10/11 system **Microsoft Edge WebView2 Runtime**, shrinking the standalone portable EXE from ~140 MB down to **~6–8 MB**. (Windows 7/8.1 continues to be served by the dedicated Electron 21 `Win7` build.)
+- **100% Feature & Data Parity**: `src/services/tauriBridgeShim.ts` transparently bridges all 33 Tauri IPC commands onto `window.ahbiShareElectron`, sharing identical `scrypt` + `AES-256-GCM` portable encryption, `ABSHARE://` tokens, 20-cap `<appDir>/backup` snapshots, daily logs, PowerShell 2.0/5.1 execution, LAN discovery, and GitHub portable self-replacement with Standard Electron builds.
+- **Self-Contained Portable Execution**: Manifest-elevated (`requireAdministrator`) with embedded legal notices (`LICENSE`, `NOTICE`, `THIRD-PARTY-NOTICES.md`) and `upgradedHostGuestUnblock.bat` fallback so the single EXE runs anywhere out of the box.
 
 ---
 
 ## 📁 Core Repository Layout
 
 ```text
-├── .github/workflows/release.yml   # Windows x64 5-edition EXE CI build & versioned release publishing
+├── .github/workflows/release.yml   # Windows x64 5-edition EXE (Rust+Node) CI build & versioned release publishing
 ├── docs/                           # Documentation hub, patch notes, SemVer policy, release & Blogger docs
-├── installer/setup.iss             # Inno Setup multi-file installer script
+├── installer/setup.iss             # Inno Setup multi-file installer script (with Lite WebView2 runtime check)
 ├── scripts/
-│   ├── bump_version.js             # 3-tier SemVer bump + PATCH_NOTES.md & docs auto-sync
-│   ├── verify_portable_release.js  # 24-suite integrity, security, backup, sync, i18n, NAS browse & audit verifier
-│   ├── build_lite_exe.js           # Standard / Lite portable build orchestrator
+│   ├── bump_version.js             # 3-tier SemVer bump + Tauri/Electron metadata & PATCH_NOTES.md auto-sync
+│   ├── verify_portable_release.js  # 25-suite integrity, security, backup, sync, i18n, Tauri Lite & audit verifier
+│   ├── build_lite_exe.js           # Standard (Electron) / Lite (Tauri WebView2) portable build orchestrator
 │   ├── build_win7_exe.js           # Windows 7 SP1~8.1 Electron 21 isolated build
-│   ├── prune_electron_pack.js      # Lite edition locale & GPU binary pruning hook
 │   └── upgradedHostGuestUnblock.bat# Win 11 24H2–26H2 coexistence & blank-password/guest unblocker
-├── src/                            # React 19 + TypeScript UI, i18n, PowerShell engine & playbook services
-├── main.js                         # Electron main process, PowerShell 2.0/5.1 runner, IPC, shortcuts & updater
-├── preload.js                      # Secure contextBridge IPC APIs
+├── src/                            # React 19 + TypeScript UI, Tauri bridge shim (tauriBridgeShim.ts), i18n
+├── src-tauri/                      # Tauri v2 + Rust native core for Lite edition (AES-256-GCM, PowerShell, updater)
+├── main.js                         # Standard / Win7 Electron main process, PowerShell 2.0/5.1 runner, IPC & updater
+├── preload.js                      # Secure Electron contextBridge IPC APIs
 ├── localeHelper.js                 # OS locale auto-detection & ko/en localization helper
 ├── portableStore.js                # AES-256-GCM portable, location, backup (20-cap rotation) & log store
 ├── portableUpdater.js              # Edition detector, PE(MZ) verifier & GitHub self-replace engine

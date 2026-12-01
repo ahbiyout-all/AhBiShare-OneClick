@@ -24,11 +24,16 @@
     "electron:build:lite": "node scripts/build_lite_exe.js --lite-only",
     "electron:build:win7": "node scripts/build_win7_exe.js",
     "electron:build:all": "node scripts/build_lite_exe.js --all",
+    "tauri": "tauri",
+    "tauri:dev": "tauri dev",
+    "tauri:build:lite": "node scripts/build_lite_exe.js --lite-only",
     "verify": "node scripts/verify_portable_release.js",
     "verify:share-oneclick": "node scripts/verify_portable_release.js",
     "version:bump": "node scripts/bump_version.js"
   },
   "dependencies": {
+    "@tauri-apps/api": "^2.13.0",
+    "@tauri-apps/cli": "^2.13.0",
     "lucide-react": "^1.21.0",
     "qrcode.react": "^4.2.0",
     "react": "^19.2.4",

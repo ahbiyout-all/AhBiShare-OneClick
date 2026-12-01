@@ -8,6 +8,8 @@ provided by their respective copyright holders, including:
 - Electron (MIT License) - Copyright (c) Electron contributors & GitHub Inc.
 - Chromium & V8 (BSD-3-Clause and other open-source licenses) - Copyright The Chromium Authors
 - Node.js (MIT License) - Copyright Node.js contributors
+- Tauri v2 (MIT / Apache-2.0 License) - Copyright (c) The Tauri Programme within The Commons Conservancy
+- Microsoft Edge WebView2 SDK / webview2-com (BSD-3-Clause License) - Copyright (c) Microsoft Corporation
 - React & React DOM (MIT License) - Copyright (c) Meta Platforms, Inc. and affiliates.
 - Lucide Icons / lucide-react (ISC License) - Copyright (c) 2026 Lucide Icons and Contributors
 - qrcode.react (ISC License) - Copyright (c) 2015, Paul O'Shannessy

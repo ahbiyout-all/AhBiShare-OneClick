@@ -42,10 +42,10 @@ if errorlevel 1 (
   exit /b 1
 )
 
-echo [3/5] Building frontend and Standard + Lite Portable EXEs ^(v%APP_VER%^)...
+echo [3/5] Building frontend, Standard (Electron) & Lite (Tauri WebView2) Portable EXEs ^(v%APP_VER%^)...
 call npm run electron:build:all
 if errorlevel 1 (
-  echo [ERROR] Standard/Lite Electron build failed.
+  echo [ERROR] Standard/Lite build failed.
   pause
   exit /b 1
 )
@@ -91,14 +91,16 @@ if exist "%ProgramFiles(x86)%\Inno Setup 6\ISCC.exe" (
     pause
     exit /b 1
   )
-  call npx electron-builder --config build-config-lite.json --win nsis --x64 --config.nsis.artifactName="AhBiShare_OneClick-Lite-Setup_v%APP_VER%.exe"
+  call npx tauri build --bundles nsis --target x86_64-pc-windows-msvc
   if errorlevel 1 (
-    echo [ERROR] Lite NSIS installer build failed.
+    echo [ERROR] Tauri Lite NSIS installer build failed.
     pause
     exit /b 1
   )
-  if exist "%~dp0release-lite\AhBiShare_OneClick-Lite-Setup_v%APP_VER%.exe" (
-    copy /y "%~dp0release-lite\AhBiShare_OneClick-Lite-Setup_v%APP_VER%.exe" "%~dp0release\AhBiShare_OneClick-Lite-Setup_v%APP_VER%.exe" >nul
+  for /r "%~dp0src-tauri\target" %%N in (*-setup.exe) do (
+    if exist "%%~fN" (
+      copy /y "%%~fN" "%~dp0release\AhBiShare_OneClick-Lite-Setup_v%APP_VER%.exe" >nul
+    )
   )
 )
 

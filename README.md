@@ -15,11 +15,11 @@ Windows 컴퓨터 간 공유폴더 개설(메인 PC)과 원격 드라이브 연�
 
 | 배포 파일명 | 권장 환경 | 특징 |
 | :--- | :--- | :--- |
-| **`AhBiShare_OneClick_v1.3.1.exe`** | Windows 10 / 11 (x64) | 표준 단일 포터블 실행 파일 (무설치 USB 휴대 실행) |
-| **`AhBiShare_OneClick-Lite_v1.3.1.exe`** | Windows 10 / 11 (x64) | 미사용 로케일·WebGPU·Vulkan 제거 경량 포터블 |
-| **`AhBiShare_OneClick-Lite-Setup_v1.3.1.exe`** | Windows 10 / 11 (x64) | 경량화(Lite) 기반 Inno Setup 설치형 |
+| **`AhBiShare_OneClick_v1.3.1.exe`** | Windows 10 / 11 (x64) | 표준 단일 포터블 실행 파일 (Electron · 무설치 USB 휴대 실행) |
+| **`AhBiShare_OneClick-Lite_v1.3.1.exe`** | Windows 10 / 11 (x64, WebView2) | **Tauri v2 WebView2** 네이티브 초경량 포터블 (~6–8 MB 단일 EXE) |
+| **`AhBiShare_OneClick-Lite-Setup_v1.3.1.exe`** | Windows 10 / 11 (x64, WebView2) | **Tauri v2 WebView2** 경량 Inno Setup 설치형 (WebView2 사전 확인 포함) |
 | **`AhBiShare_OneClick_Win7_v1.3.1.exe`** | Windows 7 SP1 / 8 / 8.1 (x64) | 구형 OS 전용 Electron 21 기반 호환 포터블 빌드 |
-| **`AhBiShare_OneClick-Setup_v1.3.1.exe`** | Windows 7 ~ 11 (x64) | 표준 Inno Setup 설치형 (바로가기·바탕 화면·방화벽 자동 등록) |
+| **`AhBiShare_OneClick-Setup_v1.3.1.exe`** | Windows 7 ~ 11 (x64) | 표준 Electron Inno Setup 설치형 (바로가기·바탕 화면·방화벽 자동 등록) |
 
 ---
 
@@ -61,40 +61,40 @@ npm install
 npm run dev                  # 웹 개발 서버 (http://localhost:3000)
 npm run lint                 # TypeScript 타입 검증 (tsc --noEmit)
 npm run build                # 프로덕션 웹 번들 빌드 (dist/, Chromium 106 호환)
-npm run verify               # 24개 릴리즈·보안·백업·양방향 동기화·i18n·라이선스·IP 바로가기·NAS 조회·심층 점검·SemVer 검증
+npm run verify               # 25개 릴리즈·보안·백업·동기화·i18n·라이선스·IP 바로가기·NAS 조회·심층 점검·Tauri Lite·SemVer 검증
 npm run electron:build       # Windows 표준 포터블/설치형 EXE (AhBiShare_OneClick_v1.3.1.exe)
-npm run electron:build:lite  # Windows 경량 포터블 EXE (AhBiShare_OneClick-Lite_v1.3.1.exe)
+npm run tauri:build:lite     # Tauri v2 WebView2 초경량 Lite 포터블 EXE (AhBiShare_OneClick-Lite_v1.3.1.exe, ~6–8 MB)
+npm run electron:build:lite  # (= tauri:build:lite 별칭) Windows Tauri Lite 포터블 EXE 빌드
 npm run electron:build:win7  # Windows 7 SP1~8.1 전용 EXE (AhBiShare_OneClick_Win7_v1.3.1.exe)
-npm run electron:build:all   # 표준 + 경량 포터블 EXE 일괄 빌드 및 용량 비교
+npm run electron:build:all   # 표준(Electron) + 경량(Tauri WebView2) 포터블 EXE 일괄 빌드 및 용량 비교
 npm run version:bump -- patch --summary "변경 요약" --note "세부 기록"  # SemVer 버전 동기화 + 패치노트 자동 기록
 ```
 
-Windows 환경에서 루트 `build.bat`을 실행하면 의존성 확인, `lint`/`verify` 검증, 표준·Lite 포터블·Win 7 포터블 EXE 및 표준/Lite Inno Setup 인스톨러(`AhBiShare_OneClick-Setup_v1.3.1.exe` · `AhBiShare_OneClick-Lite-Setup_v1.3.1.exe`)를 메타데이터 버전 번호와 함께 자동 빌드하고 `release\` 폴더를 엽니다.
+Windows 환경에서 루트 `build.bat`을 실행하면 의존성 확인, `lint`/`verify` 검증, 표준(Electron)·Lite(Tauri WebView2)·Win 7(Electron 21) 포터블 EXE 및 표준/Lite Inno Setup 인스톨러(`AhBiShare_OneClick-Setup_v1.3.1.exe` · `AhBiShare_OneClick-Lite-Setup_v1.3.1.exe`)를 메타데이터 버전 번호와 함께 자동 빌드하고 `release\` 폴더를 엽니다.
 
-### 경량 버전(`AhBiShare_OneClick-Lite_v1.3.1.exe`) 용량 최적화 내역 (Win 7~11 단독 실행 유지)
-- Vite로 이미 번들된 `node_modules` 중복 패키징 제외 (`app.asar` 대폭 축소)
-- `ko`, `en-US` 로케일만 유지하고 미사용 다국어 `.pak` 및 방대한 Chromium 라이선스 HTML 제거
-- UI 렌더링과 무관한 WebGPU DXC(`dxcompiler.dll`, `dxil.dll`) 및 Vulkan 소프트웨어 래스터라이저(`vk_swiftshader.dll`, `vulkan-1.dll`) 제거
-- Windows 7~11 호환 필수 코어(`icudtl.dat`, `ffmpeg.dll`, `libGLESv2.dll`, `libEGL.dll`, `d3dcompiler_47.dll`, `v8_context_snapshot.bin`) 보존 및 최대 LZMA 압축 적용
+### 경량 버전(`AhBiShare_OneClick-Lite_v1.3.1.exe`) 초경량 Tauri WebView2 아키텍처
+- **Electron/Chromium 동봉 제거**: Windows 10/11에 내장된 시스템 **Microsoft Edge WebView2 런타임**을 활용하고 Rust(`src-tauri/`) 네이티브 백엔드로 전환하여 단일 포터블 EXE 용량을 ~140 MB에서 **약 6–8 MB** 수준으로 획기적으로 축소했습니다. (Windows 7/8.1 구형 OS는 기존 `Win7` Electron 21 에디션 유지)
+- **완전한 기능·암호화 호환성(100% IPC 패리티)**: `src/services/tauriBridgeShim.ts`가 33개 Tauri IPC 명령을 `window.ahbiShareElectron` 인터페이스로 투명하게 연결하며, `scrypt` + `AES-256-GCM` 저장소·`ABSHARE://` 토큰·`<appDir>/backup` 20개 회전·일일 로그·PowerShell 2.0/5.1 실행·LAN 탐색·GitHub 포터블 자가 교체까지 Standard 에디션과 동일하게 동작·데이터를 공유합니다.
+- **Standalone / Setup 배포 호환**: 실행 시 UAC 관리자 권한(`requireAdministrator`)으로 시작되며, `scripts/upgradedHostGuestUnblock.bat`·법적 고지(`LICENSE`, `NOTICE`, `THIRD-PARTY-NOTICES.md`)가 바이너리에 내장되어 단독 EXE 복사만으로도 동작합니다.
 
 ---
 
 ## 📁 저장소 구조 (Core Tree)
 
 ```text
-├── .github/workflows/release.yml   # Windows x64 5종 버전별 EXE 자동 빌드 및 Release 자산 정리
+├── .github/workflows/release.yml   # Windows x64 5종 버전별 EXE (Rust+Node) 자동 빌드 및 Release 자산 정리
 ├── docs/                           # 공식 문서 허브, 패치노트, SemVer 규약, 릴리즈·블로거 원고
-├── installer/setup.iss             # Inno Setup 다중 파일 설치 스크립트
+├── installer/setup.iss             # Inno Setup 다중 파일 설치 스크립트 (Lite WebView2 런타임 사전 확인 포함)
 ├── scripts/
-│   ├── bump_version.js             # SemVer 3단계 버전 승격 + PATCH_NOTES.md & 문서 자동 동기화
-│   ├── verify_portable_release.js  # 24개 독립 무결성·보안·백업·동기화·i18n·라이선스·기능·심층 점검 검증 스위트
-│   ├── build_lite_exe.js           # 표준/Lite 포터블 빌드 오케스트레이터
+│   ├── bump_version.js             # SemVer 3단계 버전 승격 + Tauri/Electron 설정·PATCH_NOTES.md 자동 동기화
+│   ├── verify_portable_release.js  # 25개 독립 무결성·보안·백업·동기화·i18n·라이선스·Tauri Lite·심층 점검 검증 스위트
+│   ├── build_lite_exe.js           # Standard (Electron) / Lite (Tauri WebView2) 포터블 빌드 오케스트레이터
 │   ├── build_win7_exe.js           # Windows 7 SP1~8.1 Electron 21 isolated build
-│   ├── prune_electron_pack.js      # Lite 에디션 불필요 로케일·GPU 바이너리 경량화 훅
 │   └── upgradedHostGuestUnblock.bat# Win 11 24H2~26H2 공존 및 게스트/빈 암호 차단 해제 스크립트
-├── src/                            # React 19 + TypeScript 프론트엔드, i18n, PowerShell/플레이북 엔진
-├── main.js                         # Electron 메인 프로세스, PowerShell 2.0/5.1 실행, IPC·바로가기·업데이터
-├── preload.js                      # contextBridge IPC 보안 브릿지
+├── src/                            # React 19 + TypeScript 프론트엔드, Tauri 브릿지 심(tauriBridgeShim.ts), i18n
+├── src-tauri/                      # Lite 에디션용 Tauri v2 + Rust 네이티브 코어 (AES-256-GCM, PowerShell, 업데이터)
+├── main.js                         # Standard / Win7 Electron 메인 프로세스, PowerShell 2.0/5.1 실행, IPC·업데이터
+├── preload.js                      # Electron contextBridge IPC 보안 브릿지
 ├── localeHelper.js                 # OS 로케일 자동 감지 및 ko/en 문자열 선택 헬퍼
 ├── portableStore.js                # AES-256-GCM 포터블·장소·백업(20개 회전)·일일 로그 저장소
 ├── portableUpdater.js              # 에디션 판별, PE(MZ) 검증, GitHub 포터블 자가 교체 엔진

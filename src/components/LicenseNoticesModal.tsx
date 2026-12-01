@@ -96,7 +96,7 @@ export const LicenseNoticesModal: React.FC<LicenseNoticesModalProps> = ({
   const filteredNotices = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return THIRD_PARTY_NOTICES.filter((item) => {
-      if (familyFilter !== 'all' && item.license !== familyFilter) return false;
+      if (familyFilter !== 'all' && !item.license.includes(familyFilter)) return false;
       if (!q) return true;
       return (
         item.name.toLowerCase().includes(q) ||

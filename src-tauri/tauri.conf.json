@@ -1,0 +1,41 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "AhBiShare_OneClick_Lite",
+  "mainBinaryName": "AhBiShare_OneClick_Lite",
+  "version": "1.3.1",
+  "identifier": "com.ahbiyout.ahbishare.oneclick.lite",
+  "build": {
+    "beforeDevCommand": "",
+    "beforeBuildCommand": "",
+    "devUrl": "http://127.0.0.1:3000",
+    "frontendDist": "../dist"
+  },
+  "app": {
+    "windows": [
+      {
+        "label": "main",
+        "title": "AhBiShare OneClick",
+        "width": 1220,
+        "height": 840,
+        "minWidth": 960,
+        "minHeight": 680,
+        "resizable": true,
+        "backgroundColor": "#0F172A",
+        "create": false
+      }
+    ],
+    "security": {
+      "csp": null
+    }
+  },
+  "bundle": {
+    "active": false,
+    "targets": ["nsis"],
+    "icon": ["icons/icon.ico"],
+    "windows": {
+      "webviewInstallMode": {
+        "type": "embedBootstrapper"
+      }
+    }
+  }
+}

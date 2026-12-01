@@ -109,6 +109,7 @@ declare global {
   interface Window {
     ahbiShareElectron?: {
       isElectron: boolean;
+      isTauri?: boolean;
       runPowerShell: (script: string) => Promise<{ success: boolean; output: string; error: string }>;
       selectFolder: () => Promise<{ canceled: boolean; path: string }>;
       openPath: (targetPath: string) => Promise<{ success: boolean; error: string }>;

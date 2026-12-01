@@ -86,6 +86,19 @@ begin
     Result := RemoveQuotes(UninstallStr);
 end;
 
+function HasWebView2Runtime(): Boolean;
+var
+  Ver: String;
+begin
+  Result := False;
+  if RegQueryStringValue(HKLM, 'SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}', 'pv', Ver) and (Ver <> '') then
+    Result := True
+  else if RegQueryStringValue(HKLM, 'SOFTWARE\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}', 'pv', Ver) and (Ver <> '') then
+    Result := True
+  else if RegQueryStringValue(HKCU, 'SOFTWARE\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}', 'pv', Ver) and (Ver <> '') then
+    Result := True;
+end;
+
 function InitializeSetup(): Boolean;
 var
   ResultCode: Integer;
@@ -102,6 +115,25 @@ begin
   Exec('taskkill.exe', '/f /im AhBiShare_OneClick_v{#AppVersion}.exe', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
   Exec('taskkill.exe', '/f /im AhBiShare_OneClick-Lite_v{#AppVersion}.exe', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
   Exec('taskkill.exe', '/f /im AhBiShare_OneClick_Win7_v{#AppVersion}.exe', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+
+#ifdef LiteEdition
+  // 1-b. Inform interactive users if Microsoft Edge WebView2 Runtime is missing on older Windows 10 builds
+  if (not WizardSilent()) and (not HasWebView2Runtime()) then
+  begin
+    Choice := MsgBox(
+      'Microsoft Edge WebView2 런타임이 시스템에 감지되지 않았습니다.' + #13#10 +
+      'AhBiShare OneClick Lite(Tauri WebView2) 실행에는 Windows 10/11 WebView2 런타임이 필요합니다.' + #13#10 +
+      '(Windows 7/8.1 또는 구형 Windows 10 환경에서는 Standard 또는 Win7 에디션 사용을 권장합니다.)' + #13#10#13#10 +
+      '그래도 설치를 계속 진행하시겠습니까?',
+      mbConfirmation, MB_YESNO
+    );
+    if Choice = IDNO then
+    begin
+      Result := False;
+      Exit;
+    end;
+  end;
+#endif
 
   // 2. Check existing installation and ask user to Uninstall or Overwrite (skipped in /SILENT or /VERYSILENT mode)
   PrevUninstall := GetPreviousUninstallString();

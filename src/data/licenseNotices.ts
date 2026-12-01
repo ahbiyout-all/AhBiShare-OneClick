@@ -1,7 +1,7 @@
 import { AppLocale } from '@/types/share';
 import { APP_VERSION } from '@/version';
 
-export type LicenseFamily = 'MIT' | 'ISC' | 'BSD-3-Clause' | 'Apache-2.0';
+export type LicenseFamily = 'MIT' | 'ISC' | 'BSD-3-Clause' | 'Apache-2.0' | 'MIT / Apache-2.0';
 
 export interface ProjectLicenseInfo {
   productName: string;
@@ -180,6 +180,62 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.`,
     summaryKo: '로컬 AES-256-GCM 암호화 저장, PowerShell 브리지 및 LAN 스캐너 실행 런타임',
     summaryEn: 'Runtime powering local AES-256-GCM encrypted persistence, PowerShell IPC, and LAN probing.',
     licenseText: MIT_BODY_TEMPLATE('Copyright Node.js contributors. All rights reserved.'),
+  },
+  {
+    id: 'tauri',
+    name: 'Tauri v2',
+    version: '2.x (@tauri-apps/api 2.13)',
+    categoryKo: '경량(Lite) 데스크톱 런타임',
+    categoryEn: 'Lite Desktop Runtime',
+    license: 'MIT / Apache-2.0',
+    copyrightHolder: 'The Tauri Programme within The Commons Conservancy',
+    homepageUrl: 'https://v2.tauri.app/',
+    summaryKo: 'Windows 10/11 Lite 에디션의 초경량 Rust 네이티브 코어·IPC·AES-256-GCM 저장소 엔진',
+    summaryEn: 'Lightweight Rust native core, IPC bridge, and AES-256-GCM store powering the Windows 10/11 Lite edition.',
+    licenseText: `Copyright (c) The Tauri Programme within The Commons Conservancy
+
+Dual-licensed under the MIT License or the Apache License, Version 2.0, at your option:
+- MIT License: http://opensource.org/licenses/MIT
+- Apache License, Version 2.0: http://www.apache.org/licenses/LICENSE-2.0
+
+${MIT_BODY_TEMPLATE('Copyright (c) The Tauri Programme within The Commons Conservancy')}`,
+  },
+  {
+    id: 'webview2',
+    name: 'Microsoft Edge WebView2 SDK',
+    version: 'webview2-com / WebView2Loader',
+    categoryKo: '경량(Lite) 웹뷰 런타임 브릿지',
+    categoryEn: 'Lite WebView2 Runtime Bridge',
+    license: 'BSD-3-Clause',
+    copyrightHolder: 'Microsoft Corporation',
+    homepageUrl: 'https://developer.microsoft.com/microsoft-edge/webview2/',
+    summaryKo: 'Lite 에디션에서 시스템 내장 Edge WebView2를 재사용해 단일 EXE 용량을 대폭 절감하는 브릿지',
+    summaryEn: 'Windows system Edge WebView2 bridge reused by Tauri Lite to eliminate bundled Chromium size.',
+    licenseText: `Copyright (c) Microsoft Corporation. All rights reserved.
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are met:
+
+1. Redistributions of source code must retain the above copyright notice,
+   this list of conditions and the following disclaimer.
+2. Redistributions in binary form must reproduce the above copyright notice,
+   this list of conditions and the following disclaimer in the documentation
+   and/or other materials provided with the distribution.
+3. Neither the name of the copyright holder nor the names of its contributors
+   may be used to endorse or promote products derived from this software
+   without specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
+AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
+IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
+ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE
+LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR
+CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF
+SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS
+INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN
+CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE)
+ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
+POSSIBILITY OF SUCH DAMAGE.`,
   },
   {
     id: 'react',

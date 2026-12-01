@@ -1,5 +1,5 @@
 /**
- * AhBiShare OneClick - Standard & Size-Reduced Lite Portable EXE Builder
+ * AhBiShare OneClick - Standard (Electron) & Lite (Tauri WebView2) Portable EXE Builder
  * Usage:
  *   node scripts/build_lite_exe.js --lite-only   (default)
  *   node scripts/build_lite_exe.js --all
@@ -45,87 +45,66 @@ function cleanStaleTempArchives(dirPath) {
   }
 }
 
-function verifyLiteUnpackedDir(unpackedDir) {
-  assert(fs.existsSync(unpackedDir), `Missing Lite unpacked directory: ${unpackedDir}`);
-
-  const localesDir = path.join(unpackedDir, 'locales');
-  assert(fs.existsSync(localesDir), `Missing Lite locales directory: ${localesDir}`);
-  const localeFiles = fs.readdirSync(localesDir).sort();
-  assert.deepStrictEqual(
-    localeFiles,
-    ['en-US.pak', 'ko.pak'],
-    `Unexpected Lite locales retained: ${localeFiles.join(', ')}`
-  );
-
-  for (const prunedFile of [
-    'LICENSES.chromium.html',
-    'LICENSE.electron.txt',
-    'dxcompiler.dll',
-    'dxil.dll',
-    'vk_swiftshader.dll',
-    'vk_swiftshader_icd.json',
-    'vulkan-1.dll',
-  ]) {
-    assert(
-      !fs.existsSync(path.join(unpackedDir, prunedFile)),
-      `Pruned file unexpectedly present in Lite build: ${prunedFile}`
-    );
+function findTauriLiteBinary() {
+  const candidates = [
+    path.join(rootDir, 'src-tauri', 'target', 'x86_64-pc-windows-msvc', 'release', 'AhBiShare_OneClick_Lite.exe'),
+    path.join(rootDir, 'src-tauri', 'target', 'release', 'AhBiShare_OneClick_Lite.exe'),
+  ];
+  for (const candidate of candidates) {
+    if (fs.existsSync(candidate)) {
+      return candidate;
+    }
   }
+  return null;
+}
 
-  for (const requiredRuntime of [
-    'icudtl.dat',
-    'ffmpeg.dll',
-    'libGLESv2.dll',
-    'libEGL.dll',
-    'd3dcompiler_47.dll',
-    'v8_context_snapshot.bin',
-    'snapshot_blob.bin',
-    'resources.pak',
-    'chrome_100_percent.pak',
-    'chrome_200_percent.pak',
-  ]) {
-    assert(
-      fs.existsSync(path.join(unpackedDir, requiredRuntime)),
-      `Critical Win 7~11 runtime asset missing in Lite build: ${requiredRuntime}`
-    );
-  }
+function stageLiteUnpackedDir(builtExePath, unpackedDir) {
+  fs.rmSync(unpackedDir, { recursive: true, force: true });
+  fs.mkdirSync(unpackedDir, { recursive: true });
+  fs.mkdirSync(path.join(unpackedDir, 'scripts'), { recursive: true });
 
-  const resourcesDir = path.join(unpackedDir, 'resources');
+  fs.copyFileSync(builtExePath, path.join(unpackedDir, 'AhBiShare_OneClick_Lite.exe'));
   for (const noticeFile of ['LICENSE', 'NOTICE', 'THIRD-PARTY-NOTICES.md']) {
-    assert(
-      fs.existsSync(path.join(resourcesDir, noticeFile)),
-      `Bundled license/notice file missing in Lite resources/: ${noticeFile}`
-    );
+    const src = path.join(rootDir, noticeFile);
+    assert(fs.existsSync(src), `Missing root legal notice file: ${noticeFile}`);
+    fs.copyFileSync(src, path.join(unpackedDir, noticeFile));
   }
 
-  const asarPath = path.join(resourcesDir, 'app.asar');
-  assert(fs.existsSync(asarPath), `Missing Lite app.asar: ${asarPath}`);
-  let asar = null;
-  for (const modCandidate of [
-    '@electron/asar',
-    path.join(rootDir, 'node_modules', 'electron-builder', 'node_modules', '@electron/asar'),
-    path.join(rootDir, 'node_modules', 'app-builder-lib', 'node_modules', '@electron/asar'),
+  const batSrc = path.join(rootDir, 'scripts', 'upgradedHostGuestUnblock.bat');
+  assert(fs.existsSync(batSrc), 'Missing scripts/upgradedHostGuestUnblock.bat');
+  fs.copyFileSync(batSrc, path.join(unpackedDir, 'scripts', 'upgradedHostGuestUnblock.bat'));
+}
+
+function verifyTauriLiteBuild(builtExePath, unpackedDir) {
+  assert(builtExePath && fs.existsSync(builtExePath), 'Missing compiled Tauri Lite executable.');
+  const stat = fs.statSync(builtExePath);
+  assert(stat.size > 1024 * 1024, `Tauri Lite EXE is unexpectedly small (${stat.size} bytes).`);
+
+  const header = Buffer.alloc(2);
+  const fd = fs.openSync(builtExePath, 'r');
+  try {
+    fs.readSync(fd, header, 0, 2, 0);
+  } finally {
+    fs.closeSync(fd);
+  }
+  assert.strictEqual(header.toString('ascii'), 'MZ', 'Compiled Tauri Lite binary does not have a valid PE MZ header.');
+
+  for (const requiredFile of [
+    'AhBiShare_OneClick_Lite.exe',
+    'LICENSE',
+    'NOTICE',
+    'THIRD-PARTY-NOTICES.md',
+    path.join('scripts', 'upgradedHostGuestUnblock.bat'),
   ]) {
-    try {
-      asar = require(modCandidate);
-      if (asar) break;
-    } catch {}
+    assert(
+      fs.existsSync(path.join(unpackedDir, requiredFile)),
+      `Staged Tauri Lite file missing in release-lite/win-unpacked/: ${requiredFile}`
+    );
   }
 
-  const asarSize = fs.statSync(asarPath).size;
-  assert(asarSize > 1024, `Lite app.asar is unexpectedly small (${asarSize} bytes)`);
-  if (asar && typeof asar.listPackage === 'function') {
-    const entries = asar.listPackage(asarPath);
-    const hasNodeModules = entries.some((p) => p.replace(/\\/g, '/').includes('/node_modules/'));
-    assert(!hasNodeModules, 'Lite app.asar unexpectedly contains node_modules/');
-    console.log(
-      `[PASS] Lite integrity verified: locales=[${localeFiles.join(', ')}], app.asar=${formatMb(asarSize)} (${entries.length} files, 0 node_modules), MIT/Third-Party notices & Win 7~11 runtime DLLs intact.`
-    );
-  } else {
-    console.log(
-      `[PASS] Lite integrity verified: locales=[${localeFiles.join(', ')}], app.asar=${formatMb(asarSize)}, MIT/Third-Party notices & Win 7~11 runtime DLLs intact.`
-    );
-  }
+  console.log(
+    `[PASS] Tauri WebView2 Lite verified: ${path.basename(builtExePath)} (${formatMb(stat.size)}), PE MZ valid, legal notices & legacy unblock script staged.`
+  );
 }
 
 function main() {
@@ -136,7 +115,9 @@ function main() {
 
   const releaseDir = path.join(rootDir, 'release');
   const liteDir = path.join(rootDir, 'release-lite');
+  const liteUnpackedDir = path.join(liteDir, 'win-unpacked');
   fs.mkdirSync(releaseDir, { recursive: true });
+  fs.mkdirSync(liteDir, { recursive: true });
   cleanStaleTempArchives(releaseDir);
   cleanStaleTempArchives(liteDir);
 
@@ -146,61 +127,76 @@ function main() {
     runStep(
       npxCmd,
       ['electron-builder', '--win', 'portable', '--x64', ...extraWinArgs],
-      `Packaging standard AhBiShare_OneClick_v${ver}.exe`
+      `Packaging Standard Electron AhBiShare_OneClick_v${ver}.exe`
+    );
+  }
+
+  if (!isWin) {
+    throw new Error(
+      'Tauri WebView2 Lite binary (x86_64-pc-windows-msvc) must be built on Windows with Rust MSVC toolchain + WebView2 SDK.'
     );
   }
 
   runStep(
     npxCmd,
-    ['electron-builder', '--config', 'build-config-lite.json', '--win', 'portable', '--x64', ...extraWinArgs],
-    `Packaging size-reduced AhBiShare_OneClick-Lite_v${ver}.exe`
+    ['tauri', 'build', '--no-bundle', '--target', 'x86_64-pc-windows-msvc'],
+    `Building Tauri WebView2 Lite native binary AhBiShare_OneClick-Lite_v${ver}.exe`
   );
+
+  const builtExePath = findTauriLiteBinary();
+  assert(
+    builtExePath,
+    'Could not find AhBiShare_OneClick_Lite.exe under src-tauri/target/(x86_64-pc-windows-msvc/)release/'
+  );
+
+  stageLiteUnpackedDir(builtExePath, liteUnpackedDir);
+  verifyTauriLiteBuild(builtExePath, liteUnpackedDir);
 
   cleanStaleTempArchives(releaseDir);
   cleanStaleTempArchives(liteDir);
 
-  verifyLiteUnpackedDir(path.join(liteDir, 'win-unpacked'));
-
   const liteFileName = `AhBiShare_OneClick-Lite_v${ver}.exe`;
   const liteOutPath = path.join(liteDir, liteFileName);
   const sharedLiteDest = path.join(releaseDir, liteFileName);
-  if (fs.existsSync(liteOutPath)) {
-    fs.copyFileSync(liteOutPath, sharedLiteDest);
-  }
+  fs.copyFileSync(builtExePath, liteOutPath);
+  fs.copyFileSync(builtExePath, sharedLiteDest);
 
-  // Remove any unversioned EXE leftovers so only version-numbered executables remain in release/
-  for (const unversioned of [
-    'AhBiShare_OneClick.exe',
-    'AhBiShare_OneClick-Lite.exe',
-    'AhBiShare_OneClick_Win7.exe',
-    'AhBiShare_OneClick-Setup.exe',
-    'AhBiShare_OneClick-Lite-Setup.exe',
-  ]) {
-    const p = path.join(releaseDir, unversioned);
-    if (fs.existsSync(p)) {
-      try {
-        fs.unlinkSync(p);
-      } catch {}
+  // Remove any unversioned EXE leftovers so only version-numbered executables remain in release/ & release-lite/
+  for (const baseDir of [releaseDir, liteDir]) {
+    for (const unversioned of [
+      'AhBiShare_OneClick.exe',
+      'AhBiShare_OneClick-Lite.exe',
+      'AhBiShare_OneClick_Lite.exe',
+      'AhBiShare_OneClick_Win7.exe',
+      'AhBiShare_OneClick-Setup.exe',
+      'AhBiShare_OneClick-Lite-Setup.exe',
+    ]) {
+      const p = path.join(baseDir, unversioned);
+      if (fs.existsSync(p)) {
+        try {
+          fs.unlinkSync(p);
+        } catch {}
+      }
     }
   }
 
   const stdExe = path.join(releaseDir, `AhBiShare_OneClick_v${ver}.exe`);
   console.log('\n=======================================================');
-  console.log(`[*] Portable EXE Build Summary (v${ver} · Win 7~11 Standalone)`);
+  console.log(`[*] Portable EXE Build Summary (v${ver} · Electron Standard & Tauri WebView2 Lite)`);
   console.log('=======================================================');
   if (fs.existsSync(stdExe)) {
     const stdBytes = fs.statSync(stdExe).size;
-    console.log(`  Standard EXE : release/AhBiShare_OneClick_v${ver}.exe (${formatMb(stdBytes)})`);
+    console.log(`  Standard EXE (Electron)      : release/AhBiShare_OneClick_v${ver}.exe (${formatMb(stdBytes)})`);
     if (fs.existsSync(sharedLiteDest)) {
       const liteBytes = fs.statSync(sharedLiteDest).size;
       const savedBytes = stdBytes - liteBytes;
       const savedPct = stdBytes > 0 ? ((savedBytes / stdBytes) * 100).toFixed(1) : '0.0';
-      console.log(`  Lite EXE     : release/${liteFileName} (${formatMb(liteBytes)})`);
-      console.log(`  Size Reduced : -${formatMb(savedBytes)} (-${savedPct}%)`);
+      console.log(`  Lite EXE (Tauri WebView2)    : release/${liteFileName} (${formatMb(liteBytes)})`);
+      console.log(`  Size Reduced                 : -${formatMb(savedBytes)} (-${savedPct}%)`);
     }
   } else if (fs.existsSync(sharedLiteDest)) {
     const liteBytes = fs.statSync(sharedLiteDest).size;
-    console.log(`  Lite EXE     : release/${liteFileName} (${formatMb(liteBytes)})`);
+    console.log(`  Lite EXE (Tauri WebView2)    : release/${liteFileName} (${formatMb(liteBytes)})`);
   }
   console.log('=======================================================\n');
 }

@@ -27,7 +27,7 @@
 - 예시 (`v1.1.1` · `v1.2.1` · `v1.3.1`):
   - Windows 7 PowerShell 2.0 `$PSDefaultParameterValues` / `[Console]` 핸들 예외 보완, Win 11 `SeDenyNetworkLogonRight` 오류 1385 해소 (`v1.1.1`)
   - 10대 보안 원복 감사 · 스마트 인증 감지 · USB 양방향 오류 전달 마법사 및 7~17차 심층 점검 수정 (`v1.2.1`)
-  - `docs/PATCH_NOTES.md` `최신 변경 내역` 구조화, 한/영 다국어(`ko`/`en`)·`AhBiYout` MIT 라이선스 고지·네트워크 변경 감지/드라이브 복구·OS 매트릭스 1줄 요약 및 4탭 개편·IP 바로가기·NAS 원격 공유폴더 조회·Lite 설치형 추가·`portableStore`/`main.js`/PS 2.0/인스톨러/매트릭스 심층 점검 수정 및 24대 무결성 검증 정비 (`v1.3.1`)
+  - `docs/PATCH_NOTES.md` `최신 변경 내역` 구조화, 한/영 다국어(`ko`/`en`)·`AhBiYout` MIT 라이선스 고지·네트워크 변경 감지/드라이브 복구·OS 매트릭스 1줄 요약 및 4탭 개편·IP 바로가기·NAS 원격 공유폴더 조회·**Tauri v2 WebView2 기반 Lite 포터블/설치형 전환(~6–8 MB)**·`portableStore`/`main.js`/PS 2.0/인스톨러/매트릭스 심층 점검 수정 및 25대 무결성 검증 정비 (`v1.3.1`)
 - `PATCH` 숫자만 1 증가 (`예: 1.3.0 → 1.3.1`)
 
 ---
@@ -45,13 +45,13 @@
   npm run version:bump -- <major|minor|patch> --summary "특이점 요약" --note "세부 내용 1" --note "세부 내용 2"
   ```
 - **동기화 대상 파일 (자동 일괄 갱신)**:
-  - 앱/런타임·빌드 설정: `package.json`, `public/config.json`, `src/version.ts`, `main.js`, `installer/setup.iss`, `build.bat` (로컬 전용 `build_release.bat`·`push_github.bat` 기본 버전 폴백 포함)
+  - 앱/런타임·빌드 설정: `package.json`, `public/config.json`, `src/version.ts`, `main.js`, `installer/setup.iss`, `src-tauri/tauri.conf.json`, `src-tauri/Cargo.toml`, `build.bat` (로컬 전용 `build_release.bat`·`push_github.bat` 기본 버전 폴백 포함)
   - 공식 문서: `README.md`, `README.en.md`, `docs/README.md`, `docs/PATCH_NOTES.md` (`## 📌 최신 변경 내역` 하단 누적 기록), `docs/google_blogger_post.md`, `docs/blogger_post.html`, `docs/github_release_post.md`
 
 ---
 
 ## 3. 버전 정합성 검증
-모든 릴리즈 전 `npm run verify` (`scripts/verify_portable_release.js` 24개 무결성 스위트)를 통해:
-- `package.json`, `public/config.json`, `src/version.ts`, `main.js`, `installer/setup.iss`, `build.bat`, `README.md`, `README.en.md`, `docs/PATCH_NOTES.md`, `docs/google_blogger_post.md`, `docs/blogger_post.html`, `docs/github_release_post.md` 간 버전 일치 및 `## 📌 최신 변경 내역` 구조 여부
+모든 릴리즈 전 `npm run verify` (`scripts/verify_portable_release.js` 25개 무결성 스위트)를 통해:
+- `package.json`, `public/config.json`, `src/version.ts`, `main.js`, `installer/setup.iss`, `src-tauri/tauri.conf.json`, `src-tauri/Cargo.toml`, `build.bat`, `README.md`, `README.en.md`, `docs/PATCH_NOTES.md`, `docs/google_blogger_post.md`, `docs/blogger_post.html`, `docs/github_release_post.md` 간 버전 일치 및 `## 📌 최신 변경 내역` 구조 여부
 - `scripts/bump_version.js`의 3단계 SemVer 증분 및 패치 노트 자동 삽입 동작 무결성
 을 자동으로 검증합니다.

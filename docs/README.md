@@ -33,13 +33,13 @@ npm run version:bump -- minor --summary "기능 요약" --note "신규 기능 �
 # 메이저(MAJOR): 비호환 구조 개편 (1.3.1 -> 2.0.0)
 npm run version:bump -- major --summary "메이저 개편 요약" --note "주요 변경점"
 
-# TypeScript 검증 및 24개 릴리즈·보안·백업·양방향 동기화·i18n·라이선스·IP 바로가기·NAS 조회·심층 점검·SemVer 검증 스위트 실행
+# TypeScript 검증 및 25개 릴리즈·보안·백업·양방향 동기화·i18n·라이선스·Tauri Lite·IP 바로가기·NAS 조회·심층 점검·SemVer 검증 스위트 실행
 npm run lint && npm run verify
 ```
 
 ---
 
-- **최신 문서 갱신일**: 2026-11-30 (`v1.3.1`)
+- **최신 문서 갱신일**: 2026-12-01 (`v1.3.1`)
 - **개발자 · 저작권**: AhBiYout (`Copyright © 2026 AhBiYout. All rights reserved.`)
 - **소속회사**: [(주)청운정보시스템 (cisnet.co.kr)](https://www.cisnet.co.kr)
 - **GitHub 저장소**: https://github.com/ahbiyout-all/AhBiShare-OneClick

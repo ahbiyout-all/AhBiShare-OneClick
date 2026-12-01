@@ -176,6 +176,30 @@ function runBump({ level, summary, notes, dryRun = false, targetRoot = rootDir }
     updatedFiles.push('installer/setup.iss');
   }
 
+  // 4-b. src-tauri/tauri.conf.json & src-tauri/Cargo.toml
+  const tauriConfPath = path.join(targetRoot, 'src-tauri', 'tauri.conf.json');
+  if (fs.existsSync(tauriConfPath)) {
+    const tauriConf = JSON.parse(fs.readFileSync(tauriConfPath, 'utf8'));
+    tauriConf.version = nextVersion;
+    if (!dryRun) {
+      fs.writeFileSync(tauriConfPath, `${JSON.stringify(tauriConf, null, 2)}\n`, 'utf8');
+    }
+    updatedFiles.push('src-tauri/tauri.conf.json');
+  }
+
+  const cargoTomlPath = path.join(targetRoot, 'src-tauri', 'Cargo.toml');
+  if (fs.existsSync(cargoTomlPath)) {
+    const cargoSrc = fs.readFileSync(cargoTomlPath, 'utf8');
+    const nextCargo = cargoSrc.replace(
+      /(^\[package\][\s\S]*?\r?\nversion\s*=\s*")[^"]+(")/m,
+      `$1${nextVersion}$2`
+    );
+    if (nextCargo !== cargoSrc && !dryRun) {
+      fs.writeFileSync(cargoTomlPath, nextCargo, 'utf8');
+    }
+    updatedFiles.push('src-tauri/Cargo.toml');
+  }
+
   // 5. build.bat, build_release.bat, push_github.bat
   for (const batName of ['build.bat', 'build_release.bat', 'push_github.bat']) {
     const batPath = path.join(targetRoot, batName);

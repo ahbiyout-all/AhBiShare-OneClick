@@ -40,6 +40,16 @@ jobs:
       - name: Install Node Dependencies
         run: npm ci
 
+      - name: Set up Rust Toolchain (Tauri WebView2 Lite)
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-pc-windows-msvc
+
+      - name: Cache Rust Cargo Dependencies
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+
       - name: Verify TypeScript & Release Guardrails
         run: |
           npm run lint
@@ -51,7 +61,7 @@ jobs:
           $ver = (Get-Content package.json -Raw | ConvertFrom-Json).version
           "APP_VERSION=$ver" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
 
-      - name: Package Standard & Lite Portable EXEs (Versioned Only)
+      - name: Package Standard (Electron) & Lite (Tauri WebView2) Portable EXEs (Versioned Only)
         run: npm run electron:build:all
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -75,18 +85,18 @@ jobs:
             & $iscc "/DAppVersion=$ver" "installer\setup.iss"
             if ($LASTEXITCODE -ne 0) { throw "Standard Inno Setup build failed." }
 
-            Write-Host "Building Lite Inno Setup installer v$ver..."
+            Write-Host "Building Tauri WebView2 Lite Inno Setup installer v$ver..."
             & $iscc "/DAppVersion=$ver" "/DLiteEdition" "installer\setup.iss"
             if ($LASTEXITCODE -ne 0) { throw "Lite Inno Setup build failed." }
           } else {
-            Write-Host "ISCC.exe not found, building Standard & Lite NSIS installers v$ver..."
+            Write-Host "ISCC.exe not found, building Standard Electron NSIS & Tauri Lite NSIS installers v$ver..."
             npx electron-builder --win nsis --x64
             if ($LASTEXITCODE -ne 0) { throw "Standard NSIS build failed." }
-            npx electron-builder --config build-config-lite.json --win nsis --x64
-            if ($LASTEXITCODE -ne 0) { throw "Lite NSIS build failed." }
-            $liteSetupSrc = "release-lite\AhBiShare_OneClick-Lite-Setup_v${ver}.exe"
-            if (Test-Path $liteSetupSrc) {
-              Copy-Item $liteSetupSrc -Destination "release\AhBiShare_OneClick-Lite-Setup_v${ver}.exe" -Force
+            npx tauri build --bundles nsis --target x86_64-pc-windows-msvc
+            if ($LASTEXITCODE -ne 0) { throw "Tauri Lite NSIS build failed." }
+            $tauriNsis = Get-ChildItem -Path "src-tauri\target" -Filter "*-setup.exe" -Recurse -ErrorAction SilentlyContinue | Select-Object -First 1
+            if ($tauriNsis) {
+              Copy-Item $tauriNsis.FullName -Destination "release\AhBiShare_OneClick-Lite-Setup_v${ver}.exe" -Force
             }
           }
         env:

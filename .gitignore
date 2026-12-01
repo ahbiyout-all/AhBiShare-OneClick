@@ -72,6 +72,8 @@ pnpm-debug.log*
 /release-lite/
 /release-win7/
 /release-github/
+/src-tauri/target/
+/src-tauri/gen/schemas/
 /installer/Output/
 /Output/
 win-unpacked/

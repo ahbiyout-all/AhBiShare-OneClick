@@ -186,8 +186,8 @@ export async function installPortableUpdate(asset: ReleaseAsset): Promise<{
     return {
       success: false,
       error: tx(
-        'Electron 데스크톱 앱에서만 포터블 자동 교체를 지원합니다.',
-        'Portable auto-replacement is only supported in the Electron desktop app.'
+        '데스크톱 앱(Electron / Tauri Lite)에서만 포터블 자동 교체를 지원합니다.',
+        'Portable auto-replacement is only supported in the desktop app (Electron / Tauri Lite).'
       ),
     };
   }
@@ -229,7 +229,7 @@ export async function openExternalReleaseUrl(url: string): Promise<void> {
 export async function checkForUpdates(currentVersion: string = APP_VERSION): Promise<UpdateCheckResult> {
   const checkedAt = new Date().toISOString();
 
-  // Prefer Electron Main Process HTTPS query (handles Win 7 TLS, custom User-Agent & Atom feed fallback)
+  // Prefer Desktop Main Process HTTPS query (Electron Main or Tauri Rust handles Win 7 TLS, custom User-Agent & Atom feed fallback)
   if (window.ahbiShareElectron?.checkGitHubUpdates) {
     try {
       const ipcRes = await window.ahbiShareElectron.checkGitHubUpdates();
@@ -258,7 +258,7 @@ export async function checkForUpdates(currentVersion: string = APP_VERSION): Pro
         };
       }
     } catch (err) {
-      console.warn('[UpdateChecker] Electron IPC query failed, falling back to fetch:', err);
+      console.warn('[UpdateChecker] Desktop IPC query failed, falling back to fetch:', err);
     }
   }
 
