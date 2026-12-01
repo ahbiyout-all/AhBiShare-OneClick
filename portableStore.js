@@ -350,6 +350,24 @@ function sanitizeHostPolicySnapshot(snap, locale = 'ko') {
   if (typeof snap.firewall445Allowed === 'boolean') {
     out.firewall445Allowed = snap.firewall445Allowed;
   }
+  if (typeof snap.forceGuest === 'boolean') {
+    out.forceGuest = snap.forceGuest;
+  }
+  if (
+    snap.minimumPasswordLength === null ||
+    (typeof snap.minimumPasswordLength === 'number' && Number.isFinite(snap.minimumPasswordLength))
+  ) {
+    out.minimumPasswordLength = snap.minimumPasswordLength;
+  }
+  if (typeof snap.machineSidPrefix === 'string' && snap.machineSidPrefix.trim()) {
+    out.machineSidPrefix = snap.machineSidPrefix.trim();
+  }
+  if (
+    snap.kirOverride1517186191 === null ||
+    (typeof snap.kirOverride1517186191 === 'number' && Number.isFinite(snap.kirOverride1517186191))
+  ) {
+    out.kirOverride1517186191 = snap.kirOverride1517186191;
+  }
   if (snap.rawRegistrySnapshot && typeof snap.rawRegistrySnapshot === 'object') {
     const rawEntries = snap.rawRegistrySnapshot.entries;
     if (rawEntries && typeof rawEntries === 'object') {
@@ -1931,7 +1949,7 @@ function createPortableStore(options = {}) {
         };
       }
 
-      const existing = readBackupEntriesSorted(ensured.directory);
+      const existing = readBackupEntriesSorted(ensured.directory, activeLocale);
       if (
         trigger !== 'manual' &&
         !allowDuplicate &&
@@ -2171,7 +2189,7 @@ function createPortableStore(options = {}) {
       };
     }
     return withFileLockSync(lockPath, () => {
-      const entries = readBackupEntriesSorted(backupDir);
+      const entries = readBackupEntriesSorted(backupDir, activeLocale);
       const needle = String(backupIdOrFileName || '').trim();
       const matched = entries.find(
         (e) => e.summary.backupId === needle || e.summary.fileName === needle

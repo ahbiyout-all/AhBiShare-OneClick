@@ -604,9 +604,7 @@ export const ClientPanel: React.FC<ClientPanelProps> = ({
       setConfig((prev) => ({
         ...prev,
         targetHost,
-        ...(entry.sourceHostName || decoded?.hostName
-          ? { targetHostName: (entry.sourceHostName || decoded?.hostName || '').trim() }
-          : {}),
+        targetHostName: (entry.sourceHostName || decoded?.hostName || '').trim() || undefined,
         shareName: entry.shareName,
         authMode: entry.authMode,
         username,
@@ -667,7 +665,7 @@ export const ClientPanel: React.FC<ClientPanelProps> = ({
       setConfig((prev) => ({
         ...prev,
         targetHost: decoded.ip || decoded.hostName,
-        ...(decoded.hostName ? { targetHostName: decoded.hostName.trim() } : {}),
+        targetHostName: decoded.hostName ? decoded.hostName.trim() : undefined,
         shareName: decoded.shareName,
         authMode: decoded.authMode,
         username: decoded.username || resolved?.username || '',
@@ -706,7 +704,7 @@ export const ClientPanel: React.FC<ClientPanelProps> = ({
     const nextCfg: ClientTargetConfig = {
       ...configRef.current,
       targetHost,
-      ...(peer.hostName ? { targetHostName: peer.hostName.trim() } : {}),
+      targetHostName: peer.hostName ? peer.hostName.trim() : undefined,
       shareName,
       authMode,
       username: authMode === 'account' ? resolved?.username || 'AhBiShare' : '',
@@ -782,7 +780,7 @@ export const ClientPanel: React.FC<ClientPanelProps> = ({
     const nextCfg: ClientTargetConfig = {
       ...configRef.current,
       targetHost,
-      ...(peer.hostName ? { targetHostName: peer.hostName.trim() } : {}),
+      targetHostName: peer.hostName ? peer.hostName.trim() : undefined,
       shareName: '',
       authMode,
       username:
@@ -1584,10 +1582,11 @@ export const ClientPanel: React.FC<ClientPanelProps> = ({
                       setConfig({
                         ...config,
                         targetHost: uncMatch[1].trim(),
+                        targetHostName: undefined,
                         shareName: uncMatch[2].trim(),
                       });
                     } else {
-                      setConfig({ ...config, targetHost: rawVal });
+                      setConfig({ ...config, targetHost: rawVal, targetHostName: undefined });
                     }
                   }}
                   onBlur={() => {

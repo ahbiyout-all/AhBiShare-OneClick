@@ -58,7 +58,7 @@ npm install
 npm run dev                  # Vite web dev server (http://localhost:3000)
 npm run lint                 # TypeScript type-check (tsc --noEmit)
 npm run build                # Production bundle (dist/, Chromium 106 compatible)
-npm run verify               # 23-suite integrity, security, backup, sync, i18n, license, NAS browse & deep-audit verifier
+npm run verify               # 24-suite integrity, security, backup, sync, i18n, license, NAS browse & deep-audit verifier
 npm run electron:build       # Standard portable & NSIS EXE (AhBiShare_OneClick_v1.3.1.exe)
 npm run electron:build:lite  # Size-reduced Lite portable EXE (AhBiShare_OneClick-Lite_v1.3.1.exe)
 npm run electron:build:win7  # Windows 7 SP1~8.1 portable EXE (AhBiShare_OneClick_Win7_v1.3.1.exe)
@@ -84,7 +84,7 @@ On Windows, running root `build.bat` verifies dependencies, executes `lint` and 
 ├── installer/setup.iss             # Inno Setup multi-file installer script
 ├── scripts/
 │   ├── bump_version.js             # 3-tier SemVer bump + PATCH_NOTES.md & docs auto-sync
-│   ├── verify_portable_release.js  # 23-suite integrity, security, backup, sync, i18n, NAS browse & audit verifier
+│   ├── verify_portable_release.js  # 24-suite integrity, security, backup, sync, i18n, NAS browse & audit verifier
 │   ├── build_lite_exe.js           # Standard / Lite portable build orchestrator
 │   ├── build_win7_exe.js           # Windows 7 SP1~8.1 Electron 21 isolated build
 │   ├── prune_electron_pack.js      # Lite edition locale & GPU binary pruning hook

@@ -2697,6 +2697,100 @@ try {
   pass('Deep Audit regression fixes (PS 2.0 NullString guard, listRemoteShares parseLastJsonObject, browse ref sync, setup.iss cross-edition cleanup) verified');
 }
 
+// 24. Verify 2nd Deep Audit regression fixes (HostPolicySnapshot 4-field persistence, main.js parseLastJsonObject/open-backup-folder/locale, targetHostName carryover cleanup)
+{
+  const tmpHostPolicyDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ahbishare-hostpolicy-audit-'));
+  try {
+    const hpStore = portableStore.createPortableStore({
+      env: { PORTABLE_EXECUTABLE_DIR: tmpHostPolicyDir },
+      app: { isPackaged: true, getPath: () => tmpHostPolicyDir },
+      locale: 'en',
+    });
+    const saveHpRes = hpStore.savePortableData({
+      schemaVersion: 1,
+      updatedAt: '2026-11-30T00:00:00.000Z',
+      shares: [],
+      hostPolicies: {
+        'HOST-SID-A': {
+          hostName: 'HOST-SID-A',
+          sourceIp: '192.168.0.10',
+          osProductName: 'Windows 11 Pro',
+          osDisplayVersion: '24H2',
+          osBuild: 26100,
+          osEra: 'win11_24h2',
+          networkProfile: 'Private',
+          smbServerSigningRequired: false,
+          allowInsecureGuestAuth: true,
+          rpcAuthnLevelPrivacyDisabled: false,
+          rpcUseNamedPipeProtocol: false,
+          pointAndPrintRelaxed: false,
+          forceGuest: true,
+          minimumPasswordLength: 6,
+          machineSidPrefix: 'S-1-5-21-111-222-333',
+          kirOverride1517186191: 0,
+          capturedAt: '2026-11-30T00:00:00.000Z',
+        },
+        'HOST-SID-B': {
+          hostName: 'HOST-SID-B',
+          osProductName: 'Windows 11 Pro',
+          osDisplayVersion: '25H2',
+          osBuild: 26200,
+          osEra: 'win11_25_26h2',
+          networkProfile: 'Private',
+          smbServerSigningRequired: true,
+          allowInsecureGuestAuth: false,
+          rpcAuthnLevelPrivacyDisabled: false,
+          rpcUseNamedPipeProtocol: false,
+          pointAndPrintRelaxed: false,
+          forceGuest: false,
+          minimumPasswordLength: null,
+          machineSidPrefix: 'S-1-5-21-444-555-666',
+          kirOverride1517186191: null,
+          capturedAt: '2026-11-30T00:00:00.000Z',
+        },
+      },
+    });
+    assert.strictEqual(saveHpRes.success, true, 'HostPolicySnapshot roundtrip save must succeed');
+    const loadedHpRes = hpStore.loadPortableData();
+    assert.strictEqual(loadedHpRes.success, true, 'HostPolicySnapshot roundtrip load must succeed');
+    const snapA = loadedHpRes.document.hostPolicies['HOST-SID-A'];
+    const snapB = loadedHpRes.document.hostPolicies['HOST-SID-B'];
+    assert(snapA && snapB, 'Saved hostPolicies snapshots must reload cleanly');
+    assert.strictEqual(snapA.forceGuest, true, 'forceGuest must survive portable save/load');
+    assert.strictEqual(snapA.minimumPasswordLength, 6, 'minimumPasswordLength must survive portable save/load');
+    assert.strictEqual(snapA.machineSidPrefix, 'S-1-5-21-111-222-333', 'machineSidPrefix must survive portable save/load');
+    assert.strictEqual(snapA.kirOverride1517186191, 0, 'kirOverride1517186191 must survive portable save/load');
+    assert.strictEqual(snapB.forceGuest, false, 'forceGuest=false must survive portable save/load');
+    assert.strictEqual(snapB.minimumPasswordLength, null, 'minimumPasswordLength=null must survive portable save/load');
+    assert.strictEqual(snapB.kirOverride1517186191, null, 'kirOverride1517186191=null must survive portable save/load');
+  } finally {
+    fs.rmSync(tmpHostPolicyDir, { recursive: true, force: true });
+  }
+
+  assert(
+    modMain.includes('function parseLastJsonObject(raw)') &&
+      modMain.includes('const parsed = parseLastJsonObject(res.output);') &&
+      !modMain.includes('const parsed = JSON.parse(res.output);') &&
+      modMain.includes('if (!fs.existsSync(dirRes.directory))') &&
+      modMain.includes('prepareLocationProfileForDisk(profile, currentAppLocale)') &&
+      modMain.includes('hydrateLocationProfile(parsed, currentAppLocale)'),
+    'main.js must use parseLastJsonObject in inspectPeer, guard fs.existsSync in open-backup-folder, and pass currentAppLocale to location profile helpers'
+  );
+
+  assert(
+    clientPanelSrc.includes('targetHostName: decoded.hostName ? decoded.hostName.trim() : undefined') &&
+      clientPanelSrc.includes('targetHostName: peer.hostName ? peer.hostName.trim() : undefined') &&
+      clientPanelSrc.includes('setConfig({ ...config, targetHost: rawVal, targetHostName: undefined })') &&
+      legacyPanelSrc.includes('targetHostName: decoded.hostName ? decoded.hostName.trim() : undefined') &&
+      legacyPanelSrc.includes('targetHostName: peer.hostName ? peer.hostName.trim() : undefined') &&
+      legacyPanelSrc.includes('setClientConfig({ ...clientConfig, targetHost: rawVal, targetHostName: undefined })') &&
+      appSrc.includes('enrichedLegacyConfig'),
+    'ClientPanel, LegacySharingPanel & App.tsx must clear stale targetHostName on host switches/edits and enrich legacy client targetHostName alias'
+  );
+
+  pass('Deep Audit round-2 fixes (HostPolicySnapshot 4-field roundtrip, main.js JSON/folder/locale guards & targetHostName cleanup) verified');
+}
+
 console.log('=======================================================');
 console.log(`[SUCCESS] All ${checksPassed} standalone verification checks passed!`);
 console.log('=======================================================');

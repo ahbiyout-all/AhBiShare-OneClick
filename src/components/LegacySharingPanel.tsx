@@ -769,6 +769,7 @@ export const LegacySharingPanel: React.FC<LegacySharingPanelProps> = ({
       setClientConfig((prev) => ({
         ...prev,
         targetHost,
+        targetHostName: (entry.sourceHostName || decoded?.hostName || '').trim() || undefined,
         shareName: entry.shareName,
         authMode: entry.authMode,
         username,
@@ -815,6 +816,7 @@ export const LegacySharingPanel: React.FC<LegacySharingPanelProps> = ({
       setClientConfig((prev) => ({
         ...prev,
         targetHost: decoded.ip || decoded.hostName,
+        targetHostName: decoded.hostName ? decoded.hostName.trim() : undefined,
         shareName: decoded.shareName,
         authMode: decoded.authMode,
         username: decoded.username || resolved?.username || '',
@@ -1066,6 +1068,7 @@ export const LegacySharingPanel: React.FC<LegacySharingPanelProps> = ({
     const nextCfg: ClientTargetConfig = {
       ...clientConfigRef.current,
       targetHost,
+      targetHostName: peer.hostName ? peer.hostName.trim() : undefined,
       shareName,
       authMode,
       username: authMode === 'account' ? resolved?.username || 'AhBiShare' : '',
@@ -1131,6 +1134,7 @@ export const LegacySharingPanel: React.FC<LegacySharingPanelProps> = ({
     const nextCfg: ClientTargetConfig = {
       ...clientConfigRef.current,
       targetHost,
+      targetHostName: peer.hostName ? peer.hostName.trim() : undefined,
       shareName: '',
       authMode,
       username:
@@ -2656,10 +2660,11 @@ export const LegacySharingPanel: React.FC<LegacySharingPanelProps> = ({
                           setClientConfig({
                             ...clientConfig,
                             targetHost: uncMatch[1].trim(),
+                            targetHostName: undefined,
                             shareName: uncMatch[2].trim(),
                           });
                         } else {
-                          setClientConfig({ ...clientConfig, targetHost: rawVal });
+                          setClientConfig({ ...clientConfig, targetHost: rawVal, targetHostName: undefined });
                         }
                       }}
                       onBlur={() => {

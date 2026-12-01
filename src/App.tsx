@@ -2874,8 +2874,34 @@ export const App: React.FC = () => {
         updateProgressSteps(jobKey, latestSteps);
       }
 
+      const rawTgtLower = config.targetHost.trim().toLowerCase();
+      const matchedPeerHost = peersRef.current.find(
+        (p) => p.ipAddress.trim().toLowerCase() === rawTgtLower || p.hostName.trim().toLowerCase() === rawTgtLower
+      )?.hostName;
+      const matchedPortableHost = portableSharesRef.current.find(
+        (s) =>
+          (s.sourceIp || '').trim().toLowerCase() === rawTgtLower ||
+          (s.sourceHostName || '').trim().toLowerCase() === rawTgtLower
+      )?.sourceHostName;
+      const matchedSnapHost = Object.values(hostPolicySnapshots).find(
+        (h) =>
+          (h.sourceIp || '').trim().toLowerCase() === rawTgtLower ||
+          h.hostName.trim().toLowerCase() === rawTgtLower
+      )?.hostName;
+      const resolvedHostAlias = (
+        config.targetHostName ||
+        matchedPeerHost ||
+        matchedPortableHost ||
+        matchedSnapHost ||
+        ''
+      ).trim();
+      const enrichedLegacyConfig: ClientTargetConfig =
+        resolvedHostAlias && resolvedHostAlias.toLowerCase() !== rawTgtLower
+          ? { ...config, targetHostName: resolvedHostAlias }
+          : config;
+
       const mountRes = await shareBridge.runClientOneClick(
-        config,
+        enrichedLegacyConfig,
         (steps) => {
           latestSteps = [bridgeStep, ...steps];
           setClientSteps(steps);

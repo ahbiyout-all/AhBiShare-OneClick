@@ -61,7 +61,7 @@ npm install
 npm run dev                  # 웹 개발 서버 (http://localhost:3000)
 npm run lint                 # TypeScript 타입 검증 (tsc --noEmit)
 npm run build                # 프로덕션 웹 번들 빌드 (dist/, Chromium 106 호환)
-npm run verify               # 23개 릴리즈·보안·백업·양방향 동기화·i18n·라이선스·IP 바로가기·NAS 조회·심층 점검·SemVer 검증
+npm run verify               # 24개 릴리즈·보안·백업·양방향 동기화·i18n·라이선스·IP 바로가기·NAS 조회·심층 점검·SemVer 검증
 npm run electron:build       # Windows 표준 포터블/설치형 EXE (AhBiShare_OneClick_v1.3.1.exe)
 npm run electron:build:lite  # Windows 경량 포터블 EXE (AhBiShare_OneClick-Lite_v1.3.1.exe)
 npm run electron:build:win7  # Windows 7 SP1~8.1 전용 EXE (AhBiShare_OneClick_Win7_v1.3.1.exe)
@@ -87,7 +87,7 @@ Windows 환경에서 루트 `build.bat`을 실행하면 의존성 확인, `lint`
 ├── installer/setup.iss             # Inno Setup 다중 파일 설치 스크립트
 ├── scripts/
 │   ├── bump_version.js             # SemVer 3단계 버전 승격 + PATCH_NOTES.md & 문서 자동 동기화
-│   ├── verify_portable_release.js  # 23개 독립 무결성·보안·백업·동기화·i18n·라이선스·기능·심층 점검 검증 스위트
+│   ├── verify_portable_release.js  # 24개 독립 무결성·보안·백업·동기화·i18n·라이선스·기능·심층 점검 검증 스위트
 │   ├── build_lite_exe.js           # 표준/Lite 포터블 빌드 오케스트레이터
 │   ├── build_win7_exe.js           # Windows 7 SP1~8.1 Electron 21 isolated build
 │   ├── prune_electron_pack.js      # Lite 에디션 불필요 로케일·GPU 바이너리 경량화 훅

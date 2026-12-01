@@ -33,7 +33,7 @@ npm run version:bump -- minor --summary "기능 요약" --note "신규 기능 �
 # 메이저(MAJOR): 비호환 구조 개편 (1.3.1 -> 2.0.0)
 npm run version:bump -- major --summary "메이저 개편 요약" --note "주요 변경점"
 
-# TypeScript 검증 및 23개 릴리즈·보안·백업·양방향 동기화·i18n·라이선스·IP 바로가기·NAS 조회·심층 점검·SemVer 검증 스위트 실행
+# TypeScript 검증 및 24개 릴리즈·보안·백업·양방향 동기화·i18n·라이선스·IP 바로가기·NAS 조회·심층 점검·SemVer 검증 스위트 실행
 npm run lint && npm run verify
 ```
 

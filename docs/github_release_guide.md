@@ -39,7 +39,7 @@ GitHub 저장소에는 앱 빌드·실행·배포·문서화에 꼭 필요한 **
 
 ## GitHub Actions 릴리즈 자산 규칙 (빌드 버전 번호 파일 전용)
 - **워크플로 위치**: [`.github/workflows/release.yml`](../.github/workflows/release.yml)
-- **사전 검증 게이트**: `npm run lint` (`tsc --noEmit`) 및 `npm run verify` (`scripts/verify_portable_release.js` 23개 무결성·보안·백업·양방향 동기화·i18n·라이선스·IP 바로가기·NAS 조회·심층 점검·SemVer 검증 스위트 통과 필수)
+- **사전 검증 게이트**: `npm run lint` (`tsc --noEmit`) 및 `npm run verify` (`scripts/verify_portable_release.js` 24개 무결성·보안·백업·양방향 동기화·i18n·라이선스·IP 바로가기·NAS 조회·심층 점검·SemVer 검증 스위트 통과 필수)
 - **지원 플랫폼**: **Windows x64 전용** (APK/iOS 모바일 빌드 제외)
 - **릴리즈 본문**: `docs/PATCH_NOTES.md`(`## 📌 최신 변경 내역` 포함)를 자동 추출하여 릴리즈 노트에 반영합니다.
 - **버전 동기화**: 버전 승격 시 `npm run version:bump`가 `package.json`, `public/config.json`, `src/version.ts`, `main.js`, `installer/setup.iss`, `build.bat`, `build_release.bat`, `push_github.bat`, `README.md`, `README.en.md`, `docs/*`를 일괄 동기화합니다.

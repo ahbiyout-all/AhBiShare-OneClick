@@ -701,6 +701,36 @@ ipcMain.handle('scan-lan-peers', async (_event, { subnetPrefix }) => {
     }
   }
 
+function parseLastJsonObject(raw) {
+  const trimmed = String(raw || '').trim().replace(/^\uFEFF/, '');
+  if (!trimmed) return null;
+  try {
+    return JSON.parse(trimmed);
+  } catch {
+    const lines = trimmed.split(/\r?\n/);
+    for (let i = lines.length - 1; i >= 0; i--) {
+      const line = lines[i].trim();
+      if (line.startsWith('{') && line.endsWith('}')) {
+        try {
+          return JSON.parse(line);
+        } catch {}
+      }
+    }
+    const lastEnd = trimmed.lastIndexOf('}');
+    if (lastEnd > 0) {
+      let pos = trimmed.indexOf('{');
+      while (pos !== -1 && pos < lastEnd) {
+        try {
+          return JSON.parse(trimmed.slice(pos, lastEnd + 1));
+        } catch {
+          pos = trimmed.indexOf('{', pos + 1);
+        }
+      }
+    }
+    return null;
+  }
+}
+
   async function inspectPeer(peer) {
     let hostName = peer.ip;
     let shares = [];
@@ -775,15 +805,15 @@ ipcMain.handle('scan-lan-peers', async (_event, { subnetPrefix }) => {
         12000
       );
       if (res.success && res.output) {
-        try {
-          const parsed = JSON.parse(res.output);
+        const parsed = parseLastJsonObject(res.output);
+        if (parsed && typeof parsed === 'object') {
           if (parsed.hostName) hostName = parsed.hostName;
           if (Array.isArray(parsed.shares)) shares = parsed.shares;
           else if (typeof parsed.shares === 'string' && parsed.shares) shares = [parsed.shares];
           if (parsed.authModeHint === 'guest' || parsed.authModeHint === 'account') {
             authModeHint = parsed.authModeHint;
           }
-        } catch {}
+        }
       }
     }
     return {
@@ -989,6 +1019,16 @@ ipcMain.handle('open-backup-folder', async () => {
       success: false,
       directory: '',
       message: L('백업 폴더 경로를 확인할 수 없습니다.', 'Could not resolve backup folder path.'),
+    };
+  }
+  if (!fs.existsSync(dirRes.directory)) {
+    return {
+      success: false,
+      directory: dirRes.directory,
+      message: L(
+        `백업 폴더가 아직 생성되지 않았습니다(쓰기 금지 USB 또는 백업 없음): ${dirRes.directory}`,
+        `Backup folder does not exist yet (write-protected USB or no backups created): ${dirRes.directory}`
+      ),
     };
   }
   const errMsg = await shell.openPath(dirRes.directory);
@@ -1235,7 +1275,7 @@ ipcMain.handle('delete-location-profile', async (_event, { profileId }) => {
 
 ipcMain.handle('export-location-profile-file', async (_event, { profile }) => {
   try {
-    const diskProfile = prepareLocationProfileForDisk(profile);
+    const diskProfile = prepareLocationProfileForDisk(profile, currentAppLocale);
     const portStatus = portableStore.getStatus();
     const defaultDir = portStatus.writable ? path.join(portStatus.directory, 'locations') : app.getPath('documents');
     try {
@@ -1317,7 +1357,7 @@ ipcMain.handle('import-location-profile-file', async (_event, payload) => {
     const selectedPath = picked.filePaths[0];
     const raw = fs.readFileSync(selectedPath, 'utf8').replace(/^\uFEFF/, '');
     const parsed = JSON.parse(raw);
-    const hydrated = hydrateLocationProfile(parsed);
+    const hydrated = hydrateLocationProfile(parsed, currentAppLocale);
     let resultProfile = hydrated;
     let savedToCatalog = false;
     let saveError;
