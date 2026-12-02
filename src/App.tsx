@@ -1769,11 +1769,22 @@ export const App: React.FC = () => {
                 (ps.sourceIp || '').trim().toLowerCase() === targetLower ||
                 (ps.sourceHostName || '').trim().toLowerCase() === targetLower)
           );
+          const localHostLower = netInfo.hostname.trim().toLowerCase();
+          const matchedPeer =
+            matchedPortable?.allowedPeers?.find(
+              (p) => localHostLower && (p.intendedClientHost || '').trim().toLowerCase() === localHostLower
+            ) ||
+            (matchedPortable?.allowedPeers?.length === 1 ? matchedPortable.allowedPeers[0] : undefined);
+          const allowBaseFallback =
+            !matchedPeer &&
+            (matchedPortable?.allowedPeers?.length || 0) <= 1 &&
+            matchedPortable?.accessScope !== 'multi_peer';
           const recoveredUser =
-            matchedPortable?.username || clientDraftRef.current.username.trim() || 'AhBiShare';
+            matchedPeer?.username || matchedPortable?.username || clientDraftRef.current.username.trim() || 'AhBiShare';
           const recoveredPass =
             clientDraftRef.current.password ||
-            matchedPortable?.password ||
+            matchedPeer?.password ||
+            (allowBaseFallback ? matchedPortable?.password : '') ||
             shareBridge.getCachedSharePassword([targetHost, ticket.targetHostName || ''], ticket.shareName) ||
             '';
           setClientDraft((prev) => ({
@@ -1833,15 +1844,28 @@ export const App: React.FC = () => {
                 (!targetLower && !hostLower))
           );
 
+          const localHostLower = netInfo.hostname.trim().toLowerCase();
+          const matchedPeer =
+            matchedPortable?.allowedPeers?.find(
+              (p) => localHostLower && (p.intendedClientHost || '').trim().toLowerCase() === localHostLower
+            ) ||
+            (matchedPortable?.allowedPeers?.length === 1 ? matchedPortable.allowedPeers[0] : undefined);
+          const allowBaseFallback =
+            !matchedPeer &&
+            (matchedPortable?.allowedPeers?.length || 0) <= 1 &&
+            matchedPortable?.accessScope !== 'multi_peer';
+
           let authModeToUse = sameEndpoint ? latestDraft.authMode : ticket.authMode;
           let passToUse =
             (sameEndpoint ? latestDraft.password : '') ||
-            matchedPortable?.password ||
+            matchedPeer?.password ||
+            (allowBaseFallback ? matchedPortable?.password : '') ||
             shareBridge.getCachedSharePassword([targetHost, ticket.targetHostName || ''], ticket.shareName) ||
             latestDraft.password ||
             '';
           let userToUse =
             (sameEndpoint ? latestDraft.username : '') ||
+            matchedPeer?.username ||
             matchedPortable?.username ||
             latestDraft.username ||
             'AhBiShare';
@@ -1849,10 +1873,11 @@ export const App: React.FC = () => {
           const isHostUnlocked =
             ticket.hostSteps.some((s) => s.executor === 'host_guest_unlock_and_reopen' && s.status === 'completed');
 
-          if (!isHostUnlocked && authModeToUse === 'guest' && matchedPortable?.authMode === 'account' && matchedPortable.password) {
+          const peerUnlockPass = matchedPeer?.password || (allowBaseFallback ? matchedPortable?.password : '');
+          if (!isHostUnlocked && authModeToUse === 'guest' && matchedPortable?.authMode === 'account' && peerUnlockPass) {
             authModeToUse = 'account';
-            passToUse = matchedPortable.password;
-            userToUse = matchedPortable.username || userToUse;
+            passToUse = peerUnlockPass;
+            userToUse = matchedPeer?.username || matchedPortable.username || userToUse;
             nextAuthModeOverride = 'account';
           } else if (isHostUnlocked && authModeToUse === 'account' && !passToUse) {
             authModeToUse = 'guest';
@@ -1932,6 +1957,12 @@ export const App: React.FC = () => {
             nextAuthModeOverride = 'account';
           }
 
+          const existingScope = matchedExistingShare?.accessScope || matchedPortable?.accessScope;
+          const existingStrict =
+            matchedExistingShare?.strictSingleUser ?? matchedPortable?.strictSingleUser;
+          const existingIntended =
+            matchedExistingShare?.intendedClientHost || matchedPortable?.intendedClientHost;
+          const existingPeers = matchedExistingShare?.allowedPeers || matchedPortable?.allowedPeers;
           const hostCfg: HostConfig = {
             folderPath: ticket.folderPath || matchedExistingShare?.folderPath || (sameDraft ? hostDraft.folderPath : 'C:\\AhBiShared'),
             shareName: ticket.shareName,
@@ -1941,6 +1972,12 @@ export const App: React.FC = () => {
             password: preservedPassword,
             ttlMinutes: sameDraft ? hostDraft.ttlMinutes : 0,
             autoRevokeOnExpiry: sameDraft ? hostDraft.autoRevokeOnExpiry : true,
+            ...(effectiveAuthMode === 'account' && existingScope ? { accessScope: existingScope } : {}),
+            ...(effectiveAuthMode === 'account' && typeof existingStrict === 'boolean'
+              ? { strictSingleUser: existingStrict }
+              : {}),
+            ...(effectiveAuthMode === 'account' && existingIntended ? { intendedClientHost: existingIntended } : {}),
+            ...(effectiveAuthMode === 'account' && existingPeers ? { allowedPeers: existingPeers } : {}),
           };
           const shareRes = await shareBridge.runHostOneClick(
             hostCfg,
@@ -3925,14 +3962,19 @@ export const App: React.FC = () => {
         const matchedPeer =
           sourceShare?.allowedPeers?.find(
             (p) => localHostLower && (p.intendedClientHost || '').trim().toLowerCase() === localHostLower
-          ) || sourceShare?.allowedPeers?.[0];
+          ) ||
+          (sourceShare?.allowedPeers?.length === 1 ? sourceShare.allowedPeers[0] : undefined);
+        const allowSourceFallback =
+          !matchedPeer &&
+          (sourceShare?.allowedPeers?.length || 0) <= 1 &&
+          sourceShare?.accessScope !== 'multi_peer';
         const inferredTarget: LocationClientTargetEntry = {
           targetHost: hostIp,
           shareName: sourceShare?.shareName || 'AhBiShared',
           driveLetter: 'Z:',
           authMode: sourceShare?.authMode || 'guest',
-          username: matchedPeer?.username || sourceShare?.username || '',
-          password: matchedPeer?.password || sourceShare?.password || '',
+          username: matchedPeer ? matchedPeer.username || '' : sourceShare?.username || '',
+          password: matchedPeer ? matchedPeer.password || '' : allowSourceFallback ? sourceShare?.password || '' : '',
           persistent: true,
         };
         skipNextIpProbeHostRef.current = inferredTarget.targetHost.trim();

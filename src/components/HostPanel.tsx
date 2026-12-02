@@ -394,6 +394,7 @@ export const HostPanel: React.FC<HostPanelProps> = ({
           ...submitConfig,
           username: cleanedPeers[0].username,
           password: cleanedPeers[0].password || '',
+          permission: cleanedPeers[0].permission,
           allowedPeers: cleanedPeers,
         };
       } else {
@@ -985,7 +986,11 @@ export const HostPanel: React.FC<HostPanelProps> = ({
                                   const nextList = peersList.map((item, pIdx) =>
                                     pIdx === idx ? { ...item, permission: nextPerm } : item
                                   );
-                                  setConfig({ ...config, allowedPeers: nextList });
+                                  setConfig({
+                                    ...config,
+                                    allowedPeers: nextList,
+                                    ...(idx === 0 ? { permission: nextPerm } : {}),
+                                  });
                                 }}
                                 className="w-full px-3 py-1.5 text-xs bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-indigo-500"
                               >

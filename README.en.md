@@ -58,7 +58,7 @@ npm install
 npm run dev                  # Vite web dev server (http://localhost:3000)
 npm run lint                 # TypeScript type-check (tsc --noEmit)
 npm run build                # Production bundle (dist/, Chromium 106 compatible)
-npm run verify               # 26-suite integrity, security, backup, sync, i18n, license, peer isolation, Tauri Lite & audit verifier
+npm run verify               # 27-suite integrity, security, backup, sync, i18n, license, peer isolation, Tauri Lite & audit verifier
 npm run electron:build       # Standard portable & NSIS EXE (AhBiShare_OneClick_v1.3.1.exe)
 npm run tauri:build:lite     # Tauri v2 WebView2 ultra-compact Lite portable EXE (AhBiShare_OneClick-Lite_v1.3.1.exe, ~6–8 MB)
 npm run electron:build:lite  # Alias for tauri:build:lite (builds Tauri WebView2 Lite portable EXE)
@@ -84,7 +84,7 @@ On Windows, running root `build.bat` verifies dependencies, executes `lint` and 
 ├── installer/setup.iss             # Inno Setup multi-file installer script (with Lite WebView2 runtime check)
 ├── scripts/
 │   ├── bump_version.js             # 3-tier SemVer bump + Tauri/Electron metadata & PATCH_NOTES.md auto-sync
-│   ├── verify_portable_release.js  # 26-suite integrity, security, backup, sync, i18n, peer isolation, Tauri Lite & audit verifier
+│   ├── verify_portable_release.js  # 27-suite integrity, security, backup, sync, i18n, peer isolation, Tauri Lite & audit verifier
 │   ├── build_lite_exe.js           # Standard (Electron) / Lite (Tauri WebView2) portable build orchestrator
 │   ├── build_win7_exe.js           # Windows 7 SP1~8.1 Electron 21 isolated build
 │   └── upgradedHostGuestUnblock.bat# Win 11 24H2–26H2 coexistence & blank-password/guest unblocker

@@ -257,6 +257,7 @@ export function resolveClientAccountCredentials(params: {
   hostCandidates?: string[];
   shareName?: string;
   currentHostName?: string;
+  preferredUsername?: string;
   requireAccountOnly?: boolean;
   savedLocationTargets?: Array<{
     targetHost: string;
@@ -318,6 +319,7 @@ export function resolveClientAccountCredentials(params: {
   );
   const targetShare = norm(params.shareName);
   const currentHostLower = norm(params.currentHostName);
+  const preferredUserLower = norm(params.preferredUsername);
   const requireAccount = Boolean(params.requireAccountOnly);
 
   interface CandidateRecord extends ResolvedClientCredentials {
@@ -443,7 +445,10 @@ export function resolveClientAccountCredentials(params: {
     });
   }
 
-  const filtered = requireAccount ? candidates.filter((c) => c.authMode === 'account') : candidates;
+  const accountFiltered = requireAccount ? candidates.filter((c) => c.authMode === 'account') : candidates;
+  const filtered = preferredUserLower
+    ? accountFiltered.filter((c) => norm(c.username) === preferredUserLower)
+    : accountFiltered;
   if (filtered.length === 0) return null;
 
   const hasHostMatch = (c: CandidateRecord) => c.hostKeys.some((hk) => hostSet.has(hk));

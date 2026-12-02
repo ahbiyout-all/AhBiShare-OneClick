@@ -66,6 +66,7 @@ import {
   encodeConnectionCode,
   isValidIpv4Address,
   resolveClientAccountCredentials,
+  validateAccountUsername,
   validateFolderPath,
   validateIsolatedFolderPath,
   validateShareName,
@@ -76,6 +77,7 @@ import {
   buildHostStepScripts,
   buildClientStepScripts,
   buildRemovePeerUsersScript,
+  buildRestoreFolderInheritanceScript,
   buildRollbackScript,
   buildNetworkDiagnosticScript,
   buildLiveStateScript,
@@ -662,11 +664,13 @@ function resolveScopeAndStrict(
         ? 'single_peer'
         : undefined;
   const strict =
-    typeof strictSingleUser === 'boolean'
-      ? strictSingleUser
-      : accessScope === 'single_peer' || accessScope === 'multi_peer'
-        ? true
-        : undefined;
+    accessScope === 'single_peer'
+      ? true
+      : accessScope === 'multi_peer' || accessScope === 'standard'
+        ? false
+        : typeof strictSingleUser === 'boolean'
+          ? strictSingleUser
+          : undefined;
   return { accessScope, strictSingleUser: strict };
 }
 
@@ -3010,6 +3014,57 @@ Write-Output 'SMB_SESSION_CLEANED'
         : { accessScope: undefined, strictSingleUser: undefined };
     const effectiveIntendedHost = (config.intendedClientHost || '').trim() || undefined;
 
+    if (config.authMode === 'account' && accessScope === 'multi_peer') {
+      const peersInput = Array.isArray(config.allowedPeers) ? config.allowedPeers : [];
+      let invalidReason: string | null = null;
+      if (peersInput.length === 0) {
+        invalidReason = tx(
+          '팀원 격리 공유 모드에서는 최소 1명 이상의 팀원 계정이 필요합니다.',
+          'Multi-peer isolated mode requires at least 1 peer account grant.'
+        );
+      } else {
+        const seenLower = new Set<string>();
+        const allowSingleFallback = peersInput.length === 1;
+        for (let i = 0; i < peersInput.length; i++) {
+          const p = peersInput[i];
+          const pUser = String(p?.username || '').trim();
+          const uErr = validateAccountUsername(pUser);
+          if (uErr) {
+            invalidReason = `#${i + 1}: ${uErr}`;
+            break;
+          }
+          const lower = pUser.toLowerCase();
+          if (seenLower.has(lower)) {
+            invalidReason = tx(
+              `중복된 팀원 계정 ID('${pUser}')가 있습니다. 팀원별 고유 ID를 사용하세요.`,
+              `Duplicate peer account ID '${pUser}'. Assign a unique ID per peer.`
+            );
+            break;
+          }
+          seenLower.add(lower);
+          const pPwd = p?.password || (allowSingleFallback ? config.password : '') || '';
+          if (pPwd.length < 4) {
+            invalidReason = tx(
+              `팀원 #${i + 1}(${pUser})의 비밀번호를 4자 이상 입력하세요.`,
+              `Peer #${i + 1} (${pUser}) password must be at least 4 characters.`
+            );
+            break;
+          }
+        }
+      }
+      if (invalidReason) {
+        const failStep: PipelineStep = {
+          id: 'h_validate_multi_peer',
+          title: tx('팀원 격리 계정 검증', 'Validate Multi-Peer Grants'),
+          detail: tx('팀원별 고유 계정 ID·중복 여부·비밀번호 4자 이상을 검증합니다.', 'Validates unique peer IDs and 4+ character passwords.'),
+          status: 'error',
+          error: invalidReason,
+        };
+        onProgress([failStep]);
+        return { success: false, steps: [failStep] };
+      }
+    }
+
     const existingBefore = this.getSavedShares();
     const previousSameShare = existingBefore.find((s) => s.shareName.toLowerCase() === cleanShareLower);
     const otherSharesUsernames = new Set<string>();
@@ -3110,11 +3165,11 @@ Write-Output 'SMB_SESSION_CLEANED'
     let primaryPermission = config.permission;
 
     if (config.authMode === 'account' && accessScope === 'multi_peer' && Array.isArray(config.allowedPeers) && config.allowedPeers.length > 0) {
-      builtPeers = config.allowedPeers
-        .filter((p) => Boolean(p.username.trim()))
-        .map((p, idx) => {
+      const validPeersInput = config.allowedPeers.filter((p) => Boolean(p.username.trim()));
+      const allowSinglePeerPwdFallback = validPeersInput.length === 1;
+      builtPeers = validPeersInput.map((p, idx) => {
           const pUser = p.username.trim();
-          const pPass = p.password || config.password || '';
+          const pPass = p.password || (allowSinglePeerPwdFallback ? config.password : '') || '';
           const pIntended = (p.intendedClientHost || effectiveIntendedHost || '').trim() || undefined;
           if (pPass) {
             setCachedPeerPassword(netInfo.hostname, cleanShareName, pUser, pPass);
@@ -3129,7 +3184,7 @@ Write-Output 'SMB_SESSION_CLEANED'
             password: pPass || undefined,
             createdAt: p.createdAt || nowIso,
             accessScope: 'multi_peer',
-            strictSingleUser: true,
+            strictSingleUser: false,
             ...(pIntended ? { intendedClientHost: pIntended } : {}),
           });
           return {
@@ -3252,19 +3307,32 @@ Write-Output 'SMB_SESSION_CLEANED'
         ]
           .map((u) => u.trim())
           .filter((u) => /^ABPeer_[A-Za-z0-9_]+$/i.test(u) && !remainingUsers.has(u.toLowerCase()));
+        const normRemovedFolder = removedShare.folderPath.trim().replace(/[\\/]+$/, '').toLowerCase();
+        const hasOtherIsolatedOnSameFolder = updated.some(
+          (rem) =>
+            rem.folderPath.trim().replace(/[\\/]+$/, '').toLowerCase() === normRemovedFolder &&
+            rem.authMode === 'account' &&
+            (rem.accessScope === 'single_peer' || rem.accessScope === 'multi_peer' || Boolean(rem.strictSingleUser))
+        );
+        const wasIsolated =
+          removedShare.authMode === 'account' &&
+          (removedShare.accessScope === 'single_peer' ||
+            removedShare.accessScope === 'multi_peer' ||
+            Boolean(removedShare.strictSingleUser));
         if (unusedPeers.length > 0) {
-          const normRemovedFolder = removedShare.folderPath.trim().replace(/[\\/]+$/, '').toLowerCase();
-          const hasOtherIsolatedOnSameFolder = updated.some(
-            (rem) =>
-              rem.folderPath.trim().replace(/[\\/]+$/, '').toLowerCase() === normRemovedFolder &&
-              rem.authMode === 'account' &&
-              (rem.accessScope === 'single_peer' || rem.accessScope === 'multi_peer' || Boolean(rem.strictSingleUser))
-          );
           try {
             await window.ahbiShareElectron.runPowerShell(
               buildRemovePeerUsersScript(unusedPeers, removedShare.folderPath, {
                 excludeUsers: Array.from(remainingUsers),
                 restoreInheritance: !hasOtherIsolatedOnSameFolder,
+              })
+            );
+          } catch {}
+        } else if (wasIsolated && !hasOtherIsolatedOnSameFolder && removedShare.folderPath) {
+          try {
+            await window.ahbiShareElectron.runPowerShell(
+              buildRestoreFolderInheritanceScript(removedShare.folderPath, {
+                excludeUsers: Array.from(remainingUsers),
               })
             );
           } catch {}
@@ -5478,7 +5546,7 @@ Write-Output 'SMB_SESSION_CLEANED'
                   ...(pPass ? { password: pPass } : {}),
                   createdAt: pCreatedAt,
                   accessScope: 'multi_peer',
-                  strictSingleUser: true,
+                  strictSingleUser: false,
                   ...(pIntended ? { intendedClientHost: pIntended } : {}),
                 }),
               };
@@ -6571,10 +6639,27 @@ Write-Output 'SMB_SESSION_CLEANED'
         '';
       if (sh.authMode === 'account') {
         const peerList = Array.isArray(sh.allowedPeers) ? sh.allowedPeers : [];
+        const isMultiPeer = sh.accessScope === 'multi_peer' || peerList.length > 1;
+        const seenPeerLower = new Set<string>();
+        let peerIssueDetail: string | null = null;
         const hasValidPeers =
           peerList.length > 0 &&
-          peerList.every((peer) => {
+          peerList.every((peer, idx) => {
             const pUser = (peer.username || '').trim();
+            const uErr = validateAccountUsername(pUser);
+            if (uErr) {
+              peerIssueDetail = `#${idx + 1}: ${uErr}`;
+              return false;
+            }
+            const lower = pUser.toLowerCase();
+            if (seenPeerLower.has(lower)) {
+              peerIssueDetail = tx(
+                `중복된 팀원 계정 ID('${pUser}')가 있습니다. 팀원별 고유 ID로 수정하세요.`,
+                `Duplicate peer username '${pUser}'. Assign a unique ID per peer.`
+              );
+              return false;
+            }
+            seenPeerLower.add(lower);
             const pCodePwd = peer.connectionCode ? decodeConnectionCode(peer.connectionCode)?.password || '' : '';
             const pPwd =
               peer.password ||
@@ -6585,10 +6670,14 @@ Write-Output 'SMB_SESSION_CLEANED'
               (peerList.length === 1 ? resolvedSharePwd : '');
             return Boolean(pUser && pPwd);
           });
-        const isMultiPeer = sh.accessScope === 'multi_peer' || peerList.length > 1;
+        const singleUser = (sh.username || peerList[0]?.username || '').trim();
+        const singleUserErr = !isMultiPeer ? validateAccountUsername(singleUser) : null;
+        if (!isMultiPeer && singleUserErr && !peerIssueDetail) {
+          peerIssueDetail = singleUserErr;
+        }
         const hasCreds = isMultiPeer
           ? hasValidPeers
-          : Boolean((sh.username || '').trim() && (resolvedSharePwd || hasValidPeers));
+          : Boolean(!singleUserErr && (resolvedSharePwd || hasValidPeers));
         checks.push({
           key: 'credentials',
           label: tx('보안 계정 자격증명', 'Secure Account Credentials'),
@@ -6603,7 +6692,8 @@ Write-Output 'SMB_SESSION_CLEANED'
                   `계정 '${sh.username || peerList[0]?.username || 'AhBiShare'}' 및 복호화된 비밀번호 준비됨 (${sh.permission === 'full' ? '읽기/쓰기' : '읽기 전용'}).`,
                   `Account '${sh.username || peerList[0]?.username || 'AhBiShare'}' and decrypted password ready (${sh.permission === 'full' ? 'Read/Write' : 'Read-Only'}).`
                 )
-            : tx(
+            : peerIssueDetail ||
+              tx(
                 '보안 계정 모드의 비밀번호를 복원할 수 없습니다. 프로필 [내용 수정]에서 비밀번호를 입력하세요.',
                 'Cannot restore password for Secure Account mode. Enter a password in profile [Edit Details].'
               ),
@@ -6933,13 +7023,22 @@ Write-Output 'SMB_SESSION_CLEANED'
             };
           })
         : undefined;
-      const effectiveSharePwd = resolvedSharePwd || resolvedPeers?.[0]?.password || '';
+      const isMultiPeer = sh.accessScope === 'multi_peer' || (resolvedPeers?.length || 0) > 1;
+      const effectiveSharePwd = !isMultiPeer ? resolvedSharePwd || resolvedPeers?.[0]?.password || '' : '';
+      const seenApplyPeerLower = new Set<string>();
       const hasMultiPeerCreds =
-        sh.accessScope === 'multi_peer' &&
+        isMultiPeer &&
         Array.isArray(resolvedPeers) &&
         resolvedPeers.length > 0 &&
-        resolvedPeers.every((p) => Boolean(p.username?.trim() && p.password));
-      if (sh.authMode === 'account' && !effectiveSharePwd && !hasMultiPeerCreds) {
+        resolvedPeers.every((p) => {
+          const pUser = (p.username || '').trim();
+          if (!pUser || validateAccountUsername(pUser)) return false;
+          const lower = pUser.toLowerCase();
+          if (seenApplyPeerLower.has(lower)) return false;
+          seenApplyPeerLower.add(lower);
+          return Boolean(p.password);
+        });
+      if (sh.authMode === 'account' && (isMultiPeer ? !hasMultiPeerCreds : !effectiveSharePwd)) {
         failedShares++;
         details.push({
           kind: 'share',
@@ -6958,7 +7057,7 @@ Write-Output 'SMB_SESSION_CLEANED'
         authMode: sh.authMode,
         permission: sh.permission,
         username: sh.username || resolvedPeers?.[0]?.username || 'AhBiShare',
-        password: effectiveSharePwd,
+        password: isMultiPeer ? resolvedPeers?.[0]?.password || '' : effectiveSharePwd,
         ttlMinutes: sh.ttlMinutes,
         autoRevokeOnExpiry: sh.autoRevokeOnExpiry,
         ...(sh.accessScope ? { accessScope: sh.accessScope } : {}),

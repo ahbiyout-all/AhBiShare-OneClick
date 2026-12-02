@@ -601,12 +601,15 @@ export const ClientPanel: React.FC<ClientPanelProps> = ({
           const decodedPeerCode = peer.connectionCode ? decodeConnectionCode(peer.connectionCode) : null;
           const intended = (peer.intendedClientHost || entry.intendedClientHost || '').trim() || undefined;
           const isHostMatch = Boolean(localHostLower && intended && intended.toLowerCase() === localHostLower);
+          const allowEntryPwdFallback =
+            (entry.allowedPeers?.length || 0) <= 1 && entry.accessScope !== 'multi_peer';
           list.push({
             key: `${entry.sourceHostName}::${entry.shareName}::${peer.username}::${pIdx}`,
             entry,
             peer,
             effectiveUsername: peer.username || entry.username || 'AhBiShare',
-            effectivePassword: peer.password || decodedPeerCode?.password || entry.password || '',
+            effectivePassword:
+              peer.password || decodedPeerCode?.password || (allowEntryPwdFallback ? entry.password : '') || '',
             effectiveCode: peer.connectionCode || entry.connectionCode || '',
             effectiveIntendedHost: intended,
             effectiveScope: baseScope || (entry.allowedPeers!.length > 1 ? 'multi_peer' : 'single_peer'),
@@ -668,6 +671,8 @@ export const ClientPanel: React.FC<ClientPanelProps> = ({
               ]),
               shareName: entry.shareName,
               currentHostName: currentHostname,
+              preferredUsername:
+                choice.peer || (entry.allowedPeers?.length || 0) > 1 ? choice.effectiveUsername : undefined,
               requireAccountOnly: true,
               savedLocationTargets,
               locationSavedShares,
@@ -782,6 +787,7 @@ export const ClientPanel: React.FC<ClientPanelProps> = ({
               hostCandidates: getHostCandidates(decoded.ip || decoded.hostName, [decoded.ip, decoded.hostName]),
               shareName: decoded.shareName,
               currentHostName: currentHostname,
+              preferredUsername: decoded.username || undefined,
               requireAccountOnly: true,
               savedLocationTargets,
               locationSavedShares,

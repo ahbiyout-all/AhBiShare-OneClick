@@ -112,7 +112,7 @@
   - Tailwind CSS v4 `oklch()` 색상을 `chrome106`/`chrome100` 타깃으로 컴파일 변환해 Win 7(Electron 21) 검은 화면 문제를 해결하고, PowerShell 2.0 `$PSDefaultParameterValues`·`[Console]` 핸들 예외·`$null` NetBT 루프를 가드했습니다.
 - **GitHub 저장소 Core Tree 정비 & 무결성 검증 체계**:
   - `.gitignore` 전면 개편을 통해 로컬 전용 스크립트(`push_github*.bat`, `build_release.bat`), 플랫폼 메타/첨부 이미지(`.aistudio/`, `metadata.json`, `/public/assets/aistudio/`), 업데이터 임시 파일(`_ahbishare_update/`, `*.part`, `*apply_portable_update.ps1`), 런타임 프로필·생성 키트(`*.portable.json`, `*.location.json`, `locations/`, `AhBiShare_*.bat`/`.reg`)를 업로드 대상에서 엄격히 분리했습니다.
-  - CI 및 로컬 빌드 전 `npm run lint` (`tsc --noEmit`) 및 `npm run verify` (초기 11대 → 현행 26대 포터블·암호화·백업·양방향 동기화·i18n·라이선스·1:1/팀원 격리·Tauri WebView2 Lite·네트워크 복구·IP 바로가기·NAS 조회·심층 점검·업데이터·SemVer 무결성 스위트) 통과를 의무화했습니다.
+  - CI 및 로컬 빌드 전 `npm run lint` (`tsc --noEmit`) 및 `npm run verify` (초기 11대 → 현행 27대 포터블·암호화·백업·양방향 동기화·i18n·라이선스·1:1/팀원 격리·Tauri WebView2 Lite·네트워크 복구·IP 바로가기·NAS 조회·심층 점검·업데이터·SemVer 무결성 스위트) 통과를 의무화했습니다.
 
 ---
 
@@ -128,7 +128,7 @@
 ```bash
 npm install
 npm run lint                 # TypeScript 정적 타입 검증
-npm run verify               # 26개 독립 무결성·보안·백업·양방향 동기화·i18n·라이선스·1:1/팀원 격리·Tauri Lite·IP 바로가기·NAS 조회·심층 점검·업데이터·SemVer 검증 스위트
+npm run verify               # 27개 독립 무결성·보안·백업·양방향 동기화·i18n·라이선스·1:1/팀원 격리·Tauri Lite·IP 바로가기·NAS 조회·심층 점검·업데이터·SemVer 검증 스위트
 npm run build                # Windows 7 Chromium 106 호환 프로덕션 번들 (dist/)
 npm run version:bump -- patch --summary "패치 요약" --note "세부 기록"
 ```
@@ -139,7 +139,7 @@ npm run version:bump -- patch --summary "패치 요약" --note "세부 기록"
 ---
 
 ## 📜 릴리즈 이력 요약
-- **`v1.3.1` (2026-12-01 · `PATCH`)**: **2-PC 1:1 상호 전용 격리(`single_peer`) & 사무실 팀원 N명 개별 격리 공유(`multi_peer` · `D:`~`Z:` 다중 드라이브 · `Error 1219` 경고)**, **Lite 에디션 Tauri v2 WebView2(~6–8 MB 단일 EXE & Setup) 전환**, 한국어/영어(`ko`/`en`) 실시간 전환·MIT 라이선스/서드파티 고지 모달(`LicenseNoticesModal`) 및 `THIRD-PARTY-NOTICES.txt` 자동 생성, 네트워크 변경 자동 감지 & 끊긴 드라이브 복구, OS 호환성 매트릭스 1줄 요약 + 4탭 차분한 UI 개편, 탐색된 LAN 공유 PC IP 바로가기(`.lnk`) 생성 & `\\IP` 탐색기 열기, NAS 자격증명 원격 공유폴더 목록 조회 & `Error 67` 분리, `portableStore`/`main.js`/`ClientPanel`/PS 2.0/인스톨러/매트릭스 심층 점검 버그 수정, 문서/블로거 HTML 자동화 및 26대 무결성 스위트 정비
+- **`v1.3.1` (2026-12-01 · `PATCH`)**: **2-PC 1:1 상호 전용 격리(`single_peer`) & 사무실 팀원 N명 개별 격리 공유(`multi_peer` · `D:`~`Z:` 다중 드라이브 · `Error 1219` 경고)**, **Lite 에디션 Tauri v2 WebView2(~6–8 MB 단일 EXE & Setup) 전환**, 한국어/영어(`ko`/`en`) 실시간 전환·MIT 라이선스/서드파티 고지 모달(`LicenseNoticesModal`) 및 `THIRD-PARTY-NOTICES.txt` 자동 생성, 네트워크 변경 자동 감지 & 끊긴 드라이브 복구, OS 호환성 매트릭스 1줄 요약 + 4탭 차분한 UI 개편, 탐색된 LAN 공유 PC IP 바로가기(`.lnk`) 생성 & `\\IP` 탐색기 열기, NAS 자격증명 원격 공유폴더 목록 조회 & `Error 67` 분리, `portableStore`/`store.rs`/`connectionCode`/`powershellEngine`/`shareBridge`/구형 OS USB 매칭·교차 자격증명 차단 심층 감사(Deep Audit) 수정, 문서/블로거 HTML 자동화 및 27대 무결성 스위트 정비
 - **`v1.3.0` (2026-11-25 · `MINOR`)**: 앱 실행 폴더 하위 `backup` 폴더 자동 생성 및 포터블 설정·사용장소 프로필·USB 오류 티켓 AES-256-GCM 암호화 자동/수동 백업, 삭제·변경·초기화·복원 직전 안전 백업 및 최근 20개 회전 보관, 전용 `BackupRestoreModal`·상단 바/실행 이력 단축 버튼 및 OS 호환성 매트릭스 ↔ USB 해결 마법사 양방향 실시간 동기화(`SyncAwarePolicyBadge`) 추가
 - **`v1.2.1` (2026-11-22 · `PATCH`)**: 10대 보안 원복 심층 감사 보고서·호스트 불일치 색상 배지·전문가 레지스트리 원시 값 비교 뷰(`ExpertComparisonView`)·저장된 `.location.json` 프로필 내용 직접 수정 에디터·사용장소 일괄 적용 사전 검증(`LocationPreflightModal`)·클라이언트 비밀번호 가시성 토글·5종 숫자 암호 프리셋(`PresetPasswordGrid`)·전 탭 통합 새로고침 버튼·**수동 NAS/공유폴더 스마트 SMB 인증 감지(`detectSmartShareAuth` · `probeSmbTarget` · IPv4 자동 탐지 `useEffect`)**·**`ActiveShare` `'탐색기에서 열기'`(UNC)**·**USB 쓰기 안전성 강화**·**USB 양방향 오류 전달(`.portable.json` 통합 `troubleshootTickets`) & 3단계 해결 마법사(`TroubleshootHandoffBanner` · `TroubleshootWizardModal`)** 추가 및 7~17차 자아성찰·구형 OS 전수 검증 심층 점검 반영
 - **`v1.2.0` (2026-11-19 · `MINOR`)**: 실시간 작업 진행 모션창(`WorkProgressModal`: 듀얼 링 모션·실시간 단계 목록·경과 시간·1.5초 자동 닫힘/오류 유지·포커스/스크롤 잠금) 주요 작업 11종 도입 및 6차 자아성찰 심층 점검(`handleExpirySecurityRollback`·`handleApplyOsPatch` 오류 검증, `applyLocationProfileBatch` `validShares` 인덱스 정렬, `prefers-reduced-motion` 개선)

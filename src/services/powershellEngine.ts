@@ -240,6 +240,38 @@ export function buildRemovePeerUsersScript(
   `.trim();
 }
 
+export function buildRestoreFolderInheritanceScript(
+  folderPath: string,
+  options?: { excludeUsers?: string[] }
+): string {
+  const normalizedFolder = folderPath ? normalizeWindowsFolderPath(folderPath) : '';
+  if (!normalizedFolder) {
+    return 'Write-Output "NO_FOLDER_TO_RESTORE"';
+  }
+  const excludeList = Array.from(
+    new Set((options?.excludeUsers || []).map((u) => String(u || '').trim()).filter(Boolean))
+  );
+  const excludeArray =
+    excludeList.length > 0 ? `@(${excludeList.map((u) => `'${escapePsSingle(u)}'`).join(', ')})` : '@()';
+  return `
+    ${PS_SAFE_ACL_HELPER}
+    $targetFolder = '${escapePsSingle(normalizedFolder)}'
+    if ($targetFolder -and (Test-AhBiSafeAclPath $targetFolder) -and (Test-Path -LiteralPath $targetFolder -PathType Container)) {
+      Remove-AhBiPeerAclAndRestoreInheritance $targetFolder @() ${excludeArray} $true
+      $icTarget = if ($targetFolder -match '^[A-Za-z]:\\\\$') { ($targetFolder.Substring(0, 2) + '\\.') } else { $targetFolder.TrimEnd('\\') }
+      $aclAfter = Get-Acl -LiteralPath $targetFolder -ErrorAction SilentlyContinue
+      if ($aclAfter -and $aclAfter.AreAccessRulesProtected) {
+        try { [Console]::OutputEncoding = [System.Text.Encoding]::Default } catch {}
+        (& icacls.exe $icTarget /inheritance:e /T /C /Q 2>&1) | Out-Null
+        try { [Console]::OutputEncoding = New-Object System.Text.UTF8Encoding($false) } catch {}
+      }
+      Write-Output ("Restored NTFS inheritance on folder: " + $targetFolder)
+    } else {
+      Write-Output "SKIPPED_PROTECTED_OR_MISSING_FOLDER"
+    }
+  `.trim();
+}
+
 interface EffectivePeerSpec {
   username: string;
   password: string;
@@ -289,9 +321,12 @@ export function buildHostStepScripts(
       if (seenPeers.has(lower)) continue;
       seenPeers.add(lower);
       const perm = item.permission === 'read' ? 'read' : 'full';
+      const allowFallbackPwd = accessScope !== 'multi_peer' && rawList.length === 1;
+      const peerPwd = String(item.password || (allowFallbackPwd ? config.password || 'AhBi!2026Share' : ''));
+      if (!peerPwd) continue;
       effectivePeers.push({
         username: uname,
-        password: String(item.password || config.password || 'AhBi!2026Share'),
+        password: peerPwd,
         permission: perm,
         ntfsGrant: perm === 'read' ? '(OI)(CI)RX' : '(OI)(CI)F',
         shareAccess: perm === 'read' ? 'Read' : 'Full',

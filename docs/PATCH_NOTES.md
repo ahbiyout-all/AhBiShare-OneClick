@@ -29,8 +29,11 @@
 6. **2-PC 1:1 상대 전용 격리(`single_peer`) & 사무실 팀원 N명 개별 격리 공유(`multi_peer`) + 심층 점검 오류 수정 (`Check 26`)**:
    - 보안 계정 모드에 **1:1 상대 PC 1대 전용 격리(`single_peer`)** 및 **사무실 팀원 다수 개별 계정 격리(`multi_peer`)** 를 추가해, `ABPeer_*` 고유 계정·강력 암호 자동 발급, 멤버별 `전체`/`읽기` 권한 및 대상 PC명(`intendedClientHost`) 지정, `icacls /inheritance:r` 기반 불특정 다수(`Everyone`·`Users`·`Authenticated Users`·`Guests`·`Anonymous`) NTFS/SMB 차단, 시스템 보호 경로 가드(`validateIsolatedFolderPath`), 멤버별 `ABSHARE://` 연결 코드/QR 및 USB `.portable.json` 호스트명 자동 매칭, `D:`~`Z:` 다중 드라이브 연결, 동일 호스트 세션 충돌(`Error 1219`) 사전 경고를 구현했습니다.
    - **자아성찰 심층 점검 오류 수정**: `PS_SAFE_ACL_HELPER`(`Remove-AhBiPeerAclAndRestoreInheritance`)를 통해 `ABPeer_*` 계정 삭제(`Remove-LocalUser`) 전 NTFS ACE 제거 및 다운그레이드/롤백·공유 해제 시 `/inheritance:e` 상속 복원을 보장하고, `portableStore.js`·`src-tauri/src/store.rs`·`shareBridge.ts`에서 `guest` 모드 전환 시 잔류 격리 메타데이터를 일괄 제거했습니다. 또한 `HostPanel` 프리셋 적용 시 격리 옵션 초기화, `LocationProfileEditView`의 `1:1`/`팀원 격리` 편집·경로 검증 지원, `ClientPanel` `sessionConflictMount` 도메인 접두사/호스트 별칭 정규화 및 `isolatedCodeNotice` 정리, `App.tsx` `applyLocationProfileToWorkspace` 훅 의존성(`netInfo.hostname`) 누락을 수정하고 **26대 무결성 검증 스위트(`Check 26`)** 에 회귀 테스트를 반영했습니다.
-7. **문서·블로거 HTML 게시물·GitHub 제외 규칙 및 SemVer 동적 검증·패치노트 자동화 정비**:
-   - `docs/PATCH_NOTES.md` `## 📌 최신 변경 내역` 자동 누적(`bump_version.js`), `docs/blogger_post.html` 신설, `.gitignore` Tauri/런타임 제외 규칙 및 5종 배포·`README.md`/`README.en.md`/`docs/*` 전체 동기화를 완료했습니다.
+7. **2-PC 1:1/팀원 격리 심층 감사(Self-Reflection Deep Audit) 오류 수정 (`Check 27`)**:
+   - `portableStore.js` · `src-tauri/src/store.rs` · `shareBridge.ts` 3자 간 `strictSingleUser` 정합성을 통일해 `multi_peer`/`standard` 저장·복원 시 잘못된 `strictSingleUser: true` 잔류 플래그를 제거(`single_peer`만 `true` 유지)하고, Rust 정규표현식 호환성(lookaround/역참조 미사용)을 검증했습니다.
+   - `connectionCode.ts`(`preferredUsername` 스코핑), `powershellEngine.ts`(`multi_peer` 멤버 간 공용 암호 폴백 차단 · `buildRestoreFolderInheritanceScript` 비-`ABPeer_` 격리 공유 `/inheritance:e` 복구), `shareBridge.ts`(`h_validate_multi_peer` 및 일괄 적용·사전 검증 `validateAccountUsername`/중복 계정 차단·교차 암호 누출 방지), `HostPanel.tsx`(Peer #0 권한 동기화), `ClientPanel.tsx` · `LegacySharingPanel.tsx`(다중 멤버 공유 기본 암호 폴백 차단 · `#legacy-portable-share-select`/`#legacy-isolated-code-notice` USB 호스트명 매칭), `App.tsx`(`retry_host_share` 격리 메타데이터 보존 · `allowBaseFallback`/`allowSourceFallback` 교차 자격증명 차단)을 수정하고 **27대 무결성 검증 스위트(`Check 27`)** 로 잠갔습니다.
+8. **문서·블로거 HTML 게시물·GitHub 제외 규칙 및 SemVer 동적 검증·패치노트 자동화 정비**:
+   - `docs/PATCH_NOTES.md` `## 📌 최신 변경 내역` 자동 누적(`bump_version.js`), `docs/blogger_post.html` 신설, `.gitignore` Tauri/런타임 제외 규칙 및 5종 배포·`README.md`/`README.en.md`/`docs/*` 전체(27대 무결성 스위트 기준) 동기화를 완료했습니다.
 
 ---
 

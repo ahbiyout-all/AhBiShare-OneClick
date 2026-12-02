@@ -308,10 +308,11 @@ fn build_sanitized_connection_code(
         .and_then(|v| v.as_bool())
         .or_else(|| decoded.as_ref().and_then(|d| d.get("strictSingleUser")).and_then(|v| v.as_bool()));
     let access_scope = normalize_access_scope_opt(raw_scope, strict_opt);
-    let strict_single = strict_opt.or_else(|| match access_scope {
-        Some("single_peer") | Some("multi_peer") => Some(true),
-        _ => None,
-    });
+    let strict_single = match access_scope {
+        Some("single_peer") => Some(true),
+        Some("multi_peer") | Some("standard") => Some(false),
+        _ => strict_opt,
+    };
     let intended_client_host = entry
         .get("intendedClientHost")
         .and_then(|v| v.as_str())
@@ -414,10 +415,11 @@ fn build_rehydrated_connection_code(entry: &Value, username: &str, password: &st
         .and_then(|v| v.as_bool())
         .or_else(|| decoded.as_ref().and_then(|d| d.get("strictSingleUser")).and_then(|v| v.as_bool()));
     let access_scope = normalize_access_scope_opt(raw_scope, strict_opt);
-    let strict_single = strict_opt.or_else(|| match access_scope {
-        Some("single_peer") | Some("multi_peer") => Some(true),
-        _ => None,
-    });
+    let strict_single = match access_scope {
+        Some("single_peer") => Some(true),
+        Some("multi_peer") | Some("standard") => Some(false),
+        _ => strict_opt,
+    };
     let intended_client_host = entry
         .get("intendedClientHost")
         .and_then(|v| v.as_str())
@@ -1925,10 +1927,11 @@ pub fn prepare_disk_document(doc: &Value, locale: &str) -> Value {
                 None
             };
             let strict_single = if auth_mode == "account" {
-                strict_opt.or_else(|| match access_scope {
-                    Some("single_peer") | Some("multi_peer") => Some(true),
-                    _ => None,
-                })
+                match access_scope {
+                    Some("single_peer") => Some(true),
+                    Some("multi_peer") | Some("standard") => Some(false),
+                    _ => strict_opt,
+                }
             } else {
                 None
             };
@@ -2116,10 +2119,11 @@ pub fn hydrate_runtime_document(disk_doc: &Value, locale: &str) -> Value {
                 None
             };
             let strict_single = if auth_mode == "account" {
-                strict_opt.or_else(|| match access_scope {
-                    Some("single_peer") | Some("multi_peer") => Some(true),
-                    _ => None,
-                })
+                match access_scope {
+                    Some("single_peer") => Some(true),
+                    Some("multi_peer") | Some("standard") => Some(false),
+                    _ => strict_opt,
+                }
             } else {
                 None
             };
@@ -2448,10 +2452,11 @@ fn prepare_location_host_preset_for_disk(preset: Option<&Value>) -> Option<Value
         None
     };
     let strict_single = if auth_mode == "account" {
-        strict_opt.or_else(|| match access_scope {
-            Some("single_peer") | Some("multi_peer") => Some(true),
-            _ => None,
-        })
+        match access_scope {
+            Some("single_peer") => Some(true),
+            Some("multi_peer") | Some("standard") => Some(false),
+            _ => strict_opt,
+        }
     } else {
         None
     };
@@ -2572,10 +2577,11 @@ fn hydrate_location_host_preset(raw_preset: Option<&Value>) -> Option<Value> {
         None
     };
     let strict_single = if auth_mode == "account" {
-        strict_opt.or_else(|| match access_scope {
-            Some("single_peer") | Some("multi_peer") => Some(true),
-            _ => None,
-        })
+        match access_scope {
+            Some("single_peer") => Some(true),
+            Some("multi_peer") | Some("standard") => Some(false),
+            _ => strict_opt,
+        }
     } else {
         None
     };

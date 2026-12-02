@@ -3355,6 +3355,327 @@ try {
   pass('2-PC 1:1 Peer Isolation & Multi-Peer Office Team Expansion (auth/NTFS/SMB, AES-256-GCM store, Rust parity, Deep Audit & UI) verified');
 }
 
+// 27. Verify Self-Reflection Deep Audit Fixes (strictSingleUser parity, preferredUsername scoping, cross-peer leak guards, SAM/ACL cleanup & docs sync)
+{
+  const ts = require('typescript');
+  const vm = require('vm');
+  const { createPortableStore } = require(path.join(rootDir, 'portableStore.js'));
+  const i18nMock = {
+    getCurrentLocale: () => 'ko',
+    tx: (ko) => ko,
+  };
+  const loadTsModule = (relPath, customMocks = {}) => {
+    const absPath = path.join(rootDir, relPath);
+    const src = fs.readFileSync(absPath, 'utf8');
+    const out = ts.transpileModule(src, {
+      compilerOptions: {
+        module: ts.ModuleKind.CommonJS,
+        target: ts.ScriptTarget.ES2020,
+        esModuleInterop: true,
+      },
+    }).outputText;
+    const mod = { exports: {} };
+    const localRequire = (spec) => {
+      if (
+        spec === '@/i18n/I18nContext' ||
+        spec === '@/i18n/localeState' ||
+        spec.endsWith('I18nContext') ||
+        spec.endsWith('localeState')
+      ) {
+        return i18nMock;
+      }
+      if (customMocks[spec]) return customMocks[spec];
+      return require(spec);
+    };
+    const fn = new vm.Script(`(function(exports, require, module, __filename, __dirname) {\n${out}\n})`, {
+      filename: absPath,
+    }).runInThisContext();
+    fn(mod.exports, localRequire, mod, absPath, path.dirname(absPath));
+    return mod.exports;
+  };
+
+  const connMod = loadTsModule('src/utils/connectionCode.ts');
+  const psMod = loadTsModule('src/services/powershellEngine.ts', {
+    '@/utils/connectionCode': connMod,
+    '../utils/connectionCode': connMod,
+  });
+
+  // 27a. Canonical strictSingleUser parity across portableStore.js, shareBridge.ts, and src-tauri/src/store.rs
+  const tmpStrictDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ahbishare-audit-strict-'));
+  try {
+    const strictStore = createPortableStore({
+      env: { PORTABLE_EXECUTABLE_DIR: tmpStrictDir },
+      app: { isPackaged: true, getPath: () => tmpStrictDir },
+      locale: 'ko',
+    });
+    const saveMultiRes = strictStore.savePortableData({
+      schemaVersion: 1,
+      updatedAt: '2026-12-02T00:00:00.000Z',
+      shares: [
+        {
+          sourceHostName: 'HOST-27',
+          sourceIp: '192.168.10.27',
+          shareName: 'TeamMulti',
+          folderPath: 'D:\\TeamMulti',
+          uncPath: '\\\\192.168.10.27\\TeamMulti',
+          authMode: 'account',
+          permission: 'full',
+          accessScope: 'multi_peer',
+          strictSingleUser: true,
+          username: 'ABPeer_A_1111',
+          password: 'PassA#1111',
+          allowedPeers: [
+            { id: 'a1', username: 'ABPeer_A_1111', password: 'PassA#1111', permission: 'full', intendedClientHost: 'PC-A' },
+            { id: 'b2', username: 'ABPeer_B_2222', password: 'PassB#2222', permission: 'read', intendedClientHost: 'PC-B' },
+          ],
+          createdAt: '12:00:00',
+          updatedAt: '2026-12-02T00:00:00.000Z',
+          connectionCode: '',
+        },
+        {
+          sourceHostName: 'HOST-27',
+          sourceIp: '192.168.10.27',
+          shareName: 'StandardShare',
+          folderPath: 'D:\\StandardShare',
+          uncPath: '\\\\192.168.10.27\\StandardShare',
+          authMode: 'account',
+          permission: 'full',
+          accessScope: 'standard',
+          strictSingleUser: true,
+          username: 'AdminStd',
+          password: 'StdPass#1111',
+          createdAt: '12:00:00',
+          updatedAt: '2026-12-02T00:00:00.000Z',
+          connectionCode: '',
+        },
+        {
+          sourceHostName: 'HOST-27',
+          sourceIp: '192.168.10.27',
+          shareName: 'PairOne',
+          folderPath: 'D:\\PairOne',
+          uncPath: '\\\\192.168.10.27\\PairOne',
+          authMode: 'account',
+          permission: 'full',
+          accessScope: 'single_peer',
+          strictSingleUser: false,
+          intendedClientHost: 'PC-SOLO',
+          username: 'ABPeer_SOLO_3333',
+          password: 'SoloPass#3333',
+          allowedPeers: [
+            { id: 's1', username: 'ABPeer_SOLO_3333', password: 'SoloPass#3333', permission: 'full', intendedClientHost: 'PC-SOLO' },
+          ],
+          createdAt: '12:00:00',
+          updatedAt: '2026-12-02T00:00:00.000Z',
+          connectionCode: '',
+        },
+      ],
+    });
+    assert.strictEqual(saveMultiRes.success, true, 'savePortableData must succeed in strictSingleUser audit');
+    const loadedStrict = strictStore.loadPortableData();
+    const multiLoaded = loadedStrict.data.shares.find((s) => s.shareName === 'TeamMulti');
+    const stdLoaded = loadedStrict.data.shares.find((s) => s.shareName === 'StandardShare');
+    const singleLoaded = loadedStrict.data.shares.find((s) => s.shareName === 'PairOne');
+    assert.strictEqual(multiLoaded.strictSingleUser, false, 'multi_peer share must normalize strictSingleUser=false');
+    assert.strictEqual(stdLoaded.strictSingleUser, false, 'standard share must normalize strictSingleUser=false');
+    assert.strictEqual(singleLoaded.strictSingleUser, true, 'single_peer share must normalize strictSingleUser=true');
+
+    const locSaveRes = strictStore.saveLocationProfile({
+      profileName: 'Audit27Office',
+      hostPreset: {
+        folderPath: 'D:\\OfficePreset',
+        shareName: 'OfficePreset',
+        authMode: 'account',
+        permission: 'full',
+        accessScope: 'multi_peer',
+        strictSingleUser: true,
+        username: 'ABPeer_A_1111',
+        password: 'PassA#1111',
+        allowedPeers: [
+          { id: 'a1', username: 'ABPeer_A_1111', password: 'PassA#1111', permission: 'full', intendedClientHost: 'PC-A' },
+          { id: 'b2', username: 'ABPeer_B_2222', password: 'PassB#2222', permission: 'read', intendedClientHost: 'PC-B' },
+        ],
+      },
+      savedShares: [],
+      clientTargets: [],
+    });
+    assert.strictEqual(locSaveRes.success, true, 'saveLocationProfile must succeed in strictSingleUser audit');
+    const locLoaded = strictStore.loadLocationProfile(locSaveRes.profile.profileId);
+    assert.strictEqual(
+      locLoaded.profile.hostPreset.strictSingleUser,
+      false,
+      'multi_peer location hostPreset must normalize strictSingleUser=false'
+    );
+  } finally {
+    fs.rmSync(tmpStrictDir, { recursive: true, force: true });
+  }
+
+  const tauriStoreSrc = fs.readFileSync(path.join(rootDir, 'src-tauri', 'src', 'store.rs'), 'utf8');
+  assert(
+    tauriStoreSrc.includes('Some("multi_peer") | Some("standard") => Some(false)') &&
+      tauriStoreSrc.includes('Some("single_peer") => Some(true)'),
+    'src-tauri/src/store.rs must enforce single_peer=true and multi_peer|standard=false parity'
+  );
+  assert(
+    !/\(\?!|\\2|\\3/.test(tauriStoreSrc),
+    'src-tauri/src/store.rs must not use unsupported regex lookarounds or numbered backreferences'
+  );
+
+  // 27b. preferredUsername scoping in resolveClientAccountCredentials (prevent cross-peer credential leakage)
+  const scopedPortable = [
+    {
+      sourceHostName: 'PC-HOST',
+      sourceIp: '192.168.10.50',
+      shareName: 'MultiTeam',
+      folderPath: 'D:\\MultiTeam',
+      uncPath: '\\\\192.168.10.50\\MultiTeam',
+      authMode: 'account',
+      permission: 'full',
+      accessScope: 'multi_peer',
+      username: 'ABPeer_A_1111',
+      password: 'WrongBasePwd',
+      allowedPeers: [
+        { id: 'p1', username: 'ABPeer_A_1111', password: 'PassA#1111', permission: 'full', intendedClientHost: 'PC-A' },
+        { id: 'p2', username: 'ABPeer_B_2222', password: 'PassB#2222', permission: 'read', intendedClientHost: 'PC-B' },
+      ],
+      createdAt: '12:00:00',
+      updatedAt: '2026-12-02T00:00:00.000Z',
+      connectionCode: '',
+    },
+  ];
+  const matchedPreferred = connMod.resolveClientAccountCredentials({
+    targetHost: '192.168.10.50',
+    hostCandidates: ['PC-HOST'],
+    shareName: 'MultiTeam',
+    preferredUsername: 'ABPeer_B_2222',
+    requireAccountOnly: true,
+    portableShares: scopedPortable,
+  });
+  assert(matchedPreferred, 'resolveClientAccountCredentials must find explicit preferredUsername peer');
+  assert.strictEqual(matchedPreferred.username, 'ABPeer_B_2222');
+  assert.strictEqual(matchedPreferred.password, 'PassB#2222');
+
+  const missedPreferred = connMod.resolveClientAccountCredentials({
+    targetHost: '192.168.10.50',
+    hostCandidates: ['PC-HOST'],
+    shareName: 'MultiTeam',
+    preferredUsername: 'ABPeer_MISSING',
+    requireAccountOnly: true,
+    portableShares: scopedPortable,
+  });
+  assert.strictEqual(
+    missedPreferred,
+    null,
+    'resolveClientAccountCredentials must return null instead of cross-leaking another peer password when preferredUsername does not match'
+  );
+
+  // 27c. PowerShell cross-peer password isolation, non-ABPeer ACL restoration, and shareBridge batch/preflight guards
+  const missingPeerPwdSteps = psMod.buildHostStepScripts(
+    {
+      folderPath: 'D:\\IsolatedAudit',
+      shareName: 'IsolatedAudit',
+      authMode: 'account',
+      permission: 'full',
+      accessScope: 'multi_peer',
+      username: 'ABPeer_A_1111',
+      password: 'OwnerOnlyPwd!99',
+      allowedPeers: [
+        { id: '1', username: 'ABPeer_A_1111', password: 'OwnerOnlyPwd!99', permission: 'full', intendedClientHost: 'PC-A' },
+        { id: '2', username: 'ABPeer_B_2222', password: '', permission: 'read', intendedClientHost: 'PC-B' },
+      ],
+    },
+    'win11_24h2'
+  );
+  const authAuditStep = missingPeerPwdSteps.find((s) => s.id === 'h_auth');
+  assert(authAuditStep && authAuditStep.script, 'Missing h_auth in multi_peer audit script');
+  const peerBIdx = authAuditStep.script.indexOf('ABPeer_B_2222');
+  assert(peerBIdx >= 0, 'ABPeer_B_2222 block must exist in h_auth');
+  const peerBSection = authAuditStep.script.slice(peerBIdx);
+  assert(
+    !peerBSection.includes('OwnerOnlyPwd!99') && !peerBSection.includes('AhBi!2026Share'),
+    'multi_peer peer #2 with blank password must never inherit Peer #1 config.password or default AhBi!2026Share'
+  );
+
+  const restoreCustomPs = psMod.buildRestoreFolderInheritanceScript('D:\\CustomIso', {
+    excludeUsers: ['CustomUser'],
+  });
+  assert(
+    restoreCustomPs.includes('Test-AhBiSafeAclPath') &&
+      restoreCustomPs.includes('Remove-AhBiPeerAclAndRestoreInheritance') &&
+      restoreCustomPs.includes('AreAccessRulesProtected') &&
+      restoreCustomPs.includes('/inheritance:e') &&
+      restoreCustomPs.includes('CustomUser'),
+    'buildRestoreFolderInheritanceScript must restore protected NTFS inheritance and strip non-ABPeer isolated user ACEs'
+  );
+
+  const shareBridgeSrc = fs.readFileSync(path.join(rootDir, 'src', 'services', 'shareBridge.ts'), 'utf8');
+  assert(
+    shareBridgeSrc.includes('h_validate_multi_peer') &&
+      shareBridgeSrc.includes('allowSinglePeerPwdFallback') &&
+      shareBridgeSrc.includes('buildRestoreFolderInheritanceScript') &&
+      shareBridgeSrc.includes('seenPeerLower') &&
+      shareBridgeSrc.includes('seenApplyPeerLower') &&
+      shareBridgeSrc.includes('isMultiPeer ? !hasMultiPeerCreds : !effectiveSharePwd'),
+    'shareBridge.ts must enforce multi_peer validation, duplicate/SAM checks, non-ABPeer ACL inheritance restore, and zero cross-peer fallback'
+  );
+
+  // 27d. UI & App.tsx Deep Audit fixes
+  const hostPanelSrc = fs.readFileSync(path.join(rootDir, 'src', 'components', 'HostPanel.tsx'), 'utf8');
+  const clientPanelSrc = fs.readFileSync(path.join(rootDir, 'src', 'components', 'ClientPanel.tsx'), 'utf8');
+  const legacyPanelSrc = fs.readFileSync(path.join(rootDir, 'src', 'components', 'LegacySharingPanel.tsx'), 'utf8');
+  const appAuditSrc = fs.readFileSync(path.join(rootDir, 'src', 'App.tsx'), 'utf8');
+
+  assert(
+    hostPanelSrc.includes('permission: cleanedPeers[0].permission') &&
+      hostPanelSrc.includes('...(idx === 0 ? { permission: nextPerm } : {})'),
+    'HostPanel.tsx must synchronize Peer #0 permission onto root permission'
+  );
+  assert(
+    clientPanelSrc.includes('allowEntryPwdFallback') &&
+      clientPanelSrc.includes('preferredUsername'),
+    'ClientPanel.tsx must guard multi_peer password fallback and pass preferredUsername'
+  );
+  assert(
+    legacyPanelSrc.includes('allowEntryPwdFallback') &&
+      legacyPanelSrc.includes('preferredUsername') &&
+      legacyPanelSrc.includes('legacy-portable-share-select') &&
+      legacyPanelSrc.includes('legacy-isolated-code-notice'),
+    'LegacySharingPanel.tsx must support host-matched USB isolated shares, preferredUsername, and isolatedCodeNotice'
+  );
+  assert(
+    appAuditSrc.includes('allowBaseFallback') &&
+      appAuditSrc.includes('allowSourceFallback') &&
+      appAuditSrc.includes('existingScope'),
+    'App.tsx must block cross-peer fallback credentials and preserve accessScope in retry_host_share'
+  );
+
+  // 27e. Documentation synchronization check (27 checks)
+  const docSyncTargets = [
+    'README.md',
+    'README.en.md',
+    path.join('docs', 'README.md'),
+    path.join('docs', 'VERSIONING.md'),
+    path.join('docs', 'github_release_guide.md'),
+    path.join('docs', 'github_release_post.md'),
+    path.join('docs', 'google_blogger_post.md'),
+    path.join('docs', 'blogger_post.html'),
+  ];
+  for (const relDoc of docSyncTargets) {
+    const body = fs.readFileSync(path.join(rootDir, relDoc), 'utf8');
+    assert(body.includes('27'), `${relDoc} must mention 27 verification checks`);
+    assert(
+      !/(?:25개|25대|26개|26대|26-suite)/.test(body),
+      `${relDoc} must not contain stale 25/26 verification counts`
+    );
+  }
+  const latestPatchBody = fs.readFileSync(path.join(rootDir, 'docs', 'PATCH_NOTES.md'), 'utf8');
+  assert(
+    latestPatchBody.includes('Check 27') && latestPatchBody.includes('27대 무결성'),
+    'docs/PATCH_NOTES.md must document Check 27 Deep Audit fixes and 27 verification checks'
+  );
+
+  pass('Self-Reflection Deep Audit (strictSingleUser parity, preferredUsername isolation, ACL cleanup, UI & 27-suite docs sync) verified');
+}
+
 console.log('=======================================================');
 console.log(`[SUCCESS] All ${checksPassed} standalone verification checks passed!`);
 console.log('=======================================================');

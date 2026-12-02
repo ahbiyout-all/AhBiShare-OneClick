@@ -118,13 +118,15 @@ function buildSanitizedConnectionCode(entry) {
     typeof entry.strictSingleUser === 'boolean' ? entry.strictSingleUser : decoded?.strictSingleUser
   );
   const strictSingleUser =
-    typeof entry.strictSingleUser === 'boolean'
-      ? entry.strictSingleUser
-      : typeof decoded?.strictSingleUser === 'boolean'
-        ? decoded.strictSingleUser
-        : accessScope === 'single_peer' || accessScope === 'multi_peer'
-          ? true
-          : undefined;
+    accessScope === 'single_peer'
+      ? true
+      : accessScope === 'multi_peer' || accessScope === 'standard'
+        ? false
+        : typeof entry.strictSingleUser === 'boolean'
+          ? entry.strictSingleUser
+          : typeof decoded?.strictSingleUser === 'boolean'
+            ? decoded.strictSingleUser
+            : undefined;
   const intendedClientHost = String(entry.intendedClientHost || decoded?.intendedClientHost || '').trim();
   const payload = {
     v: decoded?.v || 1,
@@ -148,13 +150,15 @@ function buildRehydratedConnectionCode(entry, username, password) {
     typeof entry.strictSingleUser === 'boolean' ? entry.strictSingleUser : decoded?.strictSingleUser
   );
   const strictSingleUser =
-    typeof entry.strictSingleUser === 'boolean'
-      ? entry.strictSingleUser
-      : typeof decoded?.strictSingleUser === 'boolean'
-        ? decoded.strictSingleUser
-        : accessScope === 'single_peer' || accessScope === 'multi_peer'
-          ? true
-          : undefined;
+    accessScope === 'single_peer'
+      ? true
+      : accessScope === 'multi_peer' || accessScope === 'standard'
+        ? false
+        : typeof entry.strictSingleUser === 'boolean'
+          ? entry.strictSingleUser
+          : typeof decoded?.strictSingleUser === 'boolean'
+            ? decoded.strictSingleUser
+            : undefined;
   const intendedClientHost = String(entry.intendedClientHost || decoded?.intendedClientHost || '').trim();
   const payload = {
     v: decoded?.v || 1,
@@ -712,13 +716,15 @@ function prepareDiskDocument(doc, locale = 'ko') {
         : undefined;
     const strictSingleUser =
       authMode === 'account'
-        ? typeof item.strictSingleUser === 'boolean'
-          ? item.strictSingleUser
-          : typeof tokenDecoded?.strictSingleUser === 'boolean'
-            ? tokenDecoded.strictSingleUser
-            : accessScope === 'single_peer' || accessScope === 'multi_peer'
-              ? true
-              : undefined
+        ? accessScope === 'single_peer'
+          ? true
+          : accessScope === 'multi_peer' || accessScope === 'standard'
+            ? false
+            : typeof item.strictSingleUser === 'boolean'
+              ? item.strictSingleUser
+              : typeof tokenDecoded?.strictSingleUser === 'boolean'
+                ? tokenDecoded.strictSingleUser
+                : undefined
         : undefined;
     const intendedClientHost =
       authMode === 'account' ? String(item.intendedClientHost || tokenDecoded?.intendedClientHost || '').trim() : '';
@@ -822,13 +828,15 @@ function hydrateRuntimeDocument(diskDoc, locale = 'ko') {
         : undefined;
     const strictSingleUser =
       authMode === 'account'
-        ? typeof raw.strictSingleUser === 'boolean'
-          ? raw.strictSingleUser
-          : typeof tokenDecoded?.strictSingleUser === 'boolean'
-            ? tokenDecoded.strictSingleUser
-            : accessScope === 'single_peer' || accessScope === 'multi_peer'
-              ? true
-              : undefined
+        ? accessScope === 'single_peer'
+          ? true
+          : accessScope === 'multi_peer' || accessScope === 'standard'
+            ? false
+            : typeof raw.strictSingleUser === 'boolean'
+              ? raw.strictSingleUser
+              : typeof tokenDecoded?.strictSingleUser === 'boolean'
+                ? tokenDecoded.strictSingleUser
+                : undefined
         : undefined;
     const intendedClientHost =
       authMode === 'account' ? String(raw.intendedClientHost || tokenDecoded?.intendedClientHost || '').trim() : '';
@@ -1246,11 +1254,13 @@ function prepareLocationHostPresetForDisk(preset) {
     authMode === 'account' ? normalizeAccessScopeValue(preset.accessScope, preset.strictSingleUser) : undefined;
   const strictSingleUser =
     authMode === 'account'
-      ? typeof preset.strictSingleUser === 'boolean'
-        ? preset.strictSingleUser
-        : accessScope === 'single_peer' || accessScope === 'multi_peer'
-          ? true
-          : undefined
+      ? accessScope === 'single_peer'
+        ? true
+        : accessScope === 'multi_peer' || accessScope === 'standard'
+          ? false
+          : typeof preset.strictSingleUser === 'boolean'
+            ? preset.strictSingleUser
+            : undefined
       : undefined;
   const intendedClientHost =
     authMode === 'account' && preset.intendedClientHost ? String(preset.intendedClientHost).trim() : '';
@@ -1303,11 +1313,13 @@ function hydrateLocationHostPreset(rawPreset) {
     authMode === 'account' ? normalizeAccessScopeValue(rawPreset.accessScope, rawPreset.strictSingleUser) : undefined;
   const strictSingleUser =
     authMode === 'account'
-      ? typeof rawPreset.strictSingleUser === 'boolean'
-        ? rawPreset.strictSingleUser
-        : accessScope === 'single_peer' || accessScope === 'multi_peer'
-          ? true
-          : undefined
+      ? accessScope === 'single_peer'
+        ? true
+        : accessScope === 'multi_peer' || accessScope === 'standard'
+          ? false
+          : typeof rawPreset.strictSingleUser === 'boolean'
+            ? rawPreset.strictSingleUser
+            : undefined
       : undefined;
   const intendedClientHost =
     authMode === 'account' && rawPreset.intendedClientHost ? String(rawPreset.intendedClientHost).trim() : '';

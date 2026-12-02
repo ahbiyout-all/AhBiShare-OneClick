@@ -54,12 +54,14 @@ import {
   LocalNetworkInfo,
   MountedDrive,
   OsNetworkPolicyStatus,
+  PeerAccountGrant,
   PipelineStep,
   PolicyApplyResult,
   PolicyPatchMode,
   PortableHostShareEntry,
   PortableStorageStatus,
   RoleMode,
+  ShareAccessScope,
   ShareAuthProbeResult,
   SmartAuthDetectionResult,
 } from '@/types/share';
@@ -129,6 +131,18 @@ interface LegacySharingPanelProps {
   onOpenDiagnostics?: (errorText?: string) => void;
   onOpenTroubleshootWizard?: () => void;
   onNotify?: (msg: string) => void;
+}
+
+interface LegacyPortableShareChoice {
+  key: string;
+  entry: PortableHostShareEntry;
+  peer?: PeerAccountGrant;
+  effectiveUsername: string;
+  effectivePassword: string;
+  effectiveCode: string;
+  effectiveIntendedHost?: string;
+  effectiveScope?: ShareAccessScope;
+  isHostMatch: boolean;
 }
 
 const DRIVE_LETTERS = ['Z:', 'Y:', 'X:', 'W:', 'V:', 'S:', 'M:'];
@@ -335,6 +349,11 @@ export const LegacySharingPanel: React.FC<LegacySharingPanelProps> = ({
   // Step 2 (Client) Form State
   const [rawCodeInput, setRawCodeInput] = useState('');
   const [codeParseState, setCodeParseState] = useState<'empty' | 'valid' | 'invalid'>('empty');
+  const [isolatedCodeNotice, setIsolatedCodeNotice] = useState<{
+    scope: ShareAccessScope;
+    username?: string;
+    intendedClientHost?: string;
+  } | null>(null);
   const [clientValidationError, setClientValidationError] = useState<string | null>(null);
   const [selectedPortableIdx, setSelectedPortableIdx] = useState(0);
   const [portableAppliedKey, setPortableAppliedKey] = useState<string | null>(null);
@@ -748,21 +767,107 @@ export const LegacySharingPanel: React.FC<LegacySharingPanelProps> = ({
   );
 
   // Step 2 Client handlers
-  const applyPortableEntry = useCallback(
-    (entry: PortableHostShareEntry) => {
+  const selectablePortableItems = useMemo<LegacyPortableShareChoice[]>(() => {
+    const localHostLower = (netInfo.hostname || '').trim().toLowerCase();
+    const list: LegacyPortableShareChoice[] = [];
+    for (const entry of portableShares) {
+      const baseScope =
+        entry.accessScope || (entry.strictSingleUser ? 'single_peer' : undefined);
+      if (entry.authMode === 'account' && Array.isArray(entry.allowedPeers) && entry.allowedPeers.length > 0) {
+        const allowEntryPwdFallback =
+          (entry.allowedPeers?.length || 0) <= 1 && entry.accessScope !== 'multi_peer';
+        entry.allowedPeers.forEach((peer, pIdx) => {
+          const decodedPeerCode = peer.connectionCode ? decodeConnectionCode(peer.connectionCode) : null;
+          const intended = (peer.intendedClientHost || entry.intendedClientHost || '').trim() || undefined;
+          const isHostMatch = Boolean(localHostLower && intended && intended.toLowerCase() === localHostLower);
+          list.push({
+            key: `${entry.sourceHostName}::${entry.shareName}::${peer.username}::${pIdx}`,
+            entry,
+            peer,
+            effectiveUsername: peer.username || entry.username || 'AhBiShare',
+            effectivePassword:
+              peer.password || decodedPeerCode?.password || (allowEntryPwdFallback ? entry.password : '') || '',
+            effectiveCode: peer.connectionCode || entry.connectionCode || '',
+            effectiveIntendedHost: intended,
+            effectiveScope: baseScope || (entry.allowedPeers!.length > 1 ? 'multi_peer' : 'single_peer'),
+            isHostMatch,
+          });
+        });
+      } else {
+        const decodedEntryCode = entry.connectionCode ? decodeConnectionCode(entry.connectionCode) : null;
+        const intended = (entry.intendedClientHost || decodedEntryCode?.intendedClientHost || '').trim() || undefined;
+        const isHostMatch = Boolean(localHostLower && intended && intended.toLowerCase() === localHostLower);
+        list.push({
+          key: `${entry.sourceHostName}::${entry.shareName}::base`,
+          entry,
+          effectiveUsername: entry.username || decodedEntryCode?.username || '',
+          effectivePassword: entry.password || decodedEntryCode?.password || '',
+          effectiveCode: entry.connectionCode || '',
+          effectiveIntendedHost: intended,
+          effectiveScope: baseScope || decodedEntryCode?.accessScope,
+          isHostMatch,
+        });
+      }
+    }
+    return list.sort((a, b) => Number(b.isHostMatch) - Number(a.isHostMatch));
+  }, [portableShares, netInfo.hostname]);
+
+  useEffect(() => {
+    if (selectablePortableItems.length > 0 && selectedPortableIdx >= selectablePortableItems.length) {
+      setSelectedPortableIdx(0);
+    }
+    if (selectablePortableItems.length > 0) {
+      setBannerDismissed(false);
+    }
+  }, [selectablePortableItems.length, selectedPortableIdx]);
+
+  const applyPortableChoice = useCallback(
+    (choice: LegacyPortableShareChoice) => {
+      const { entry } = choice;
       setClientValidationError(null);
       const targetHost = entry.sourceIp || entry.sourceHostName;
-      const decoded = entry.connectionCode ? decodeConnectionCode(entry.connectionCode) : null;
-      const resolved = entry.authMode === 'account' ? resolveClientAccountCredentials({
-        targetHost,
-        hostCandidates: getHostCandidates(targetHost, [entry.sourceHostName, entry.sourceIp, decoded?.hostName, decoded?.ip]),
-        shareName: entry.shareName,
-        requireAccountOnly: true,
-        portableShares,
-        activeShares: shares,
-      }) : null;
-      const username = entry.authMode === 'account' ? entry.username || decoded?.username || resolved?.username || 'AhBiShare' : '';
-      const password = entry.authMode === 'account' ? entry.password || decoded?.password || resolved?.password || '' : '';
+      const codeToUse = choice.effectiveCode || entry.connectionCode || '';
+      const decoded = codeToUse ? decodeConnectionCode(codeToUse) : null;
+      const resolved =
+        entry.authMode === 'account'
+          ? resolveClientAccountCredentials({
+              targetHost,
+              hostCandidates: getHostCandidates(targetHost, [
+                entry.sourceHostName,
+                entry.sourceIp,
+                decoded?.hostName,
+                decoded?.ip,
+              ]),
+              shareName: entry.shareName,
+              currentHostName: netInfo.hostname,
+              preferredUsername:
+                choice.peer || (entry.allowedPeers?.length || 0) > 1 ? choice.effectiveUsername : undefined,
+              requireAccountOnly: true,
+              portableShares,
+              activeShares: shares,
+            })
+          : null;
+      const username =
+        entry.authMode === 'account'
+          ? choice.effectiveUsername || decoded?.username || resolved?.username || 'AhBiShare'
+          : '';
+      const password =
+        entry.authMode === 'account'
+          ? choice.effectivePassword || decoded?.password || resolved?.password || ''
+          : '';
+
+      if (
+        entry.authMode === 'account' &&
+        (choice.effectiveScope === 'single_peer' || choice.effectiveScope === 'multi_peer')
+      ) {
+        setIsolatedCodeNotice({
+          scope: choice.effectiveScope,
+          username,
+          intendedClientHost: choice.effectiveIntendedHost,
+        });
+      } else {
+        setIsolatedCodeNotice(null);
+      }
 
       setAutoSwitchedTo(null);
       setAutoSwitchedFrom(null);
@@ -775,14 +880,14 @@ export const LegacySharingPanel: React.FC<LegacySharingPanelProps> = ({
         username,
         password,
       }));
-      if (entry.connectionCode) {
-        setRawCodeInput(entry.connectionCode);
-        setCodeParseState(decodeConnectionCode(entry.connectionCode) ? 'valid' : 'empty');
+      if (codeToUse) {
+        setRawCodeInput(codeToUse);
+        setCodeParseState(decodeConnectionCode(codeToUse) ? 'valid' : 'empty');
       } else {
         setRawCodeInput('');
         setCodeParseState('empty');
       }
-      setPortableAppliedKey(`${entry.sourceHostName}::${entry.shareName}::${entry.updatedAt}`);
+      setPortableAppliedKey(`${choice.key}::${entry.updatedAt}`);
       onNotify?.(
         tx(
           `USB에 저장된 '${entry.sourceHostName || entry.sourceIp} · ${entry.shareName}' 연결 정보를 불러왔습니다.`,
@@ -790,7 +895,7 @@ export const LegacySharingPanel: React.FC<LegacySharingPanelProps> = ({
         )
       );
     },
-    [getHostCandidates, portableShares, shares, onNotify, tx]
+    [getHostCandidates, netInfo.hostname, portableShares, shares, onNotify, tx]
   );
 
   const handleCodeChange = (val: string) => {
@@ -798,6 +903,7 @@ export const LegacySharingPanel: React.FC<LegacySharingPanelProps> = ({
     setClientValidationError(null);
     if (!val.trim()) {
       setCodeParseState('empty');
+      setIsolatedCodeNotice(null);
       return;
     }
     const decoded = decodeConnectionCode(val);
@@ -809,21 +915,39 @@ export const LegacySharingPanel: React.FC<LegacySharingPanelProps> = ({
         targetHost: decoded.ip || decoded.hostName,
         hostCandidates: getHostCandidates(decoded.ip || decoded.hostName, [decoded.ip, decoded.hostName]),
         shareName: decoded.shareName,
+        currentHostName: netInfo.hostname,
+        preferredUsername: decoded.username || undefined,
         requireAccountOnly: true,
         portableShares,
         activeShares: shares,
       }) : null;
+      const finalUsername = decoded.username || resolved?.username || '';
+      const resolvedScope: ShareAccessScope | undefined =
+        decoded.accessScope || (decoded.strictSingleUser ? 'single_peer' : undefined);
+      if (
+        decoded.authMode === 'account' &&
+        (resolvedScope === 'single_peer' || resolvedScope === 'multi_peer')
+      ) {
+        setIsolatedCodeNotice({
+          scope: resolvedScope,
+          username: finalUsername || undefined,
+          intendedClientHost: decoded.intendedClientHost,
+        });
+      } else {
+        setIsolatedCodeNotice(null);
+      }
       setClientConfig((prev) => ({
         ...prev,
         targetHost: decoded.ip || decoded.hostName,
         targetHostName: decoded.hostName ? decoded.hostName.trim() : undefined,
         shareName: decoded.shareName,
         authMode: decoded.authMode,
-        username: decoded.username || resolved?.username || '',
+        username: finalUsername,
         password: decoded.password || resolved?.password || '',
       }));
     } else {
       setCodeParseState('invalid');
+      setIsolatedCodeNotice(null);
     }
   };
 
@@ -839,6 +963,8 @@ export const LegacySharingPanel: React.FC<LegacySharingPanelProps> = ({
         targetHost,
         hostCandidates: getHostCandidates(targetHost),
         shareName,
+        currentHostName: netInfo.hostname,
+        preferredUsername: clientConfigRef.current.username.trim() || undefined,
         requireAccountOnly: true,
         portableShares,
         activeShares: shares,
@@ -850,7 +976,7 @@ export const LegacySharingPanel: React.FC<LegacySharingPanelProps> = ({
         password: prev.password ? prev.password : resolved?.password || '',
       }));
     },
-    [getHostCandidates, portableShares, shares]
+    [getHostCandidates, netInfo.hostname, portableShares, shares]
   );
 
   const handleToggleAutoSwitch = (next: boolean) => {
@@ -1045,6 +1171,7 @@ export const LegacySharingPanel: React.FC<LegacySharingPanelProps> = ({
 
   const handleSelectPeerShare = (peer: DiscoveredPeer, shareName: string) => {
     setClientValidationError(null);
+    setIsolatedCodeNotice(null);
     setPeerSelectionNotice(null);
     setAutoSwitchedTo(null);
     setAutoSwitchedFrom(null);
@@ -1060,6 +1187,7 @@ export const LegacySharingPanel: React.FC<LegacySharingPanelProps> = ({
       targetHost,
       hostCandidates: getHostCandidates(targetHost, [peer.hostName]),
       shareName,
+      currentHostName: netInfo.hostname,
       requireAccountOnly: peer.authModeHint === 'account',
       portableShares,
       activeShares: shares,
@@ -1104,6 +1232,7 @@ export const LegacySharingPanel: React.FC<LegacySharingPanelProps> = ({
     }
 
     setClientValidationError(null);
+    setIsolatedCodeNotice(null);
     setRawCodeInput('');
     setCodeParseState('empty');
     setAutoSwitchedTo(null);
@@ -1120,6 +1249,7 @@ export const LegacySharingPanel: React.FC<LegacySharingPanelProps> = ({
       targetHost,
       hostCandidates: getHostCandidates(targetHost, [peer.hostName]),
       shareName: '',
+      currentHostName: netInfo.hostname,
       requireAccountOnly: peer.authModeHint === 'account',
       portableShares,
       activeShares: shares,
@@ -1382,15 +1512,16 @@ export const LegacySharingPanel: React.FC<LegacySharingPanelProps> = ({
   };
 
   const latestShare = shares[0] || null;
-  const activePortableEntry =
-    portableShares.length > 0
-      ? portableShares[Math.min(selectedPortableIdx, portableShares.length - 1)]
+  const activePortableChoice =
+    selectablePortableItems.length > 0
+      ? selectablePortableItems[Math.min(selectedPortableIdx, selectablePortableItems.length - 1)]
       : null;
+  const activePortableEntry = activePortableChoice?.entry || null;
   const isRemotePortable =
     Boolean(activePortableEntry && netInfo.hostname) &&
     (activePortableEntry?.sourceHostName || '').trim().toLowerCase() !== netInfo.hostname.trim().toLowerCase();
-  const currentEntryKey = activePortableEntry
-    ? `${activePortableEntry.sourceHostName}::${activePortableEntry.shareName}::${activePortableEntry.updatedAt}`
+  const currentEntryKey = activePortableChoice
+    ? `${activePortableChoice.key}::${activePortableChoice.entry.updatedAt}`
     : null;
   const isPortableApplied = Boolean(currentEntryKey && portableAppliedKey === currentEntryKey);
 
@@ -2296,7 +2427,7 @@ export const LegacySharingPanel: React.FC<LegacySharingPanelProps> = ({
             </div>
           )}
 
-          {activePortableEntry && !bannerDismissed && (
+          {activePortableEntry && activePortableChoice && !bannerDismissed && (
             <section
               aria-label={tx('USB 포터블 공유 데이터 감지 알림', 'USB Portable Share Data Detected')}
               className="border border-indigo-500/35 bg-indigo-500/5 dark:bg-indigo-500/10 rounded-xl p-5 flex flex-col md:flex-row md:items-center justify-between gap-4"
@@ -2312,6 +2443,11 @@ export const LegacySharingPanel: React.FC<LegacySharingPanelProps> = ({
                         ? tx('USB에서 다른 PC의 공유 데이터가 감지되었습니다', 'Share data from another PC detected on USB')
                         : tx('USB 포터블 저장소의 공유 데이터가 감지되었습니다', 'Share data detected in USB portable storage')}
                     </h3>
+                    {activePortableChoice.isHostMatch && (
+                      <span className="inline-flex items-center px-2 py-0.5 text-[11px] font-semibold bg-emerald-600/15 text-emerald-700 dark:text-emerald-300 border border-emerald-500/30 rounded">
+                        {tx('본 PC 자동 매칭', 'Matched for This PC')}
+                      </span>
+                    )}
                     {portableStatus?.fileName && (
                       <span className="tabular-nums text-xs text-slate-500 dark:text-slate-400">
                         · {portableStatus.fileName}
@@ -2321,10 +2457,22 @@ export const LegacySharingPanel: React.FC<LegacySharingPanelProps> = ({
                   <p className="tabular-nums text-xs text-slate-700 dark:text-slate-300 break-all">
                     {tx('원본 PC', 'Source PC')}: {activePortableEntry.sourceHostName || '-'} ·{' '}
                     {activePortableEntry.uncPath || `\\\\${activePortableEntry.sourceIp}\\${activePortableEntry.shareName}`}
+                    {activePortableEntry.authMode === 'account'
+                      ? ` · ${tx('계정', 'Account')}: ${activePortableChoice.effectiveUsername || '-'}`
+                      : ` · ${tx('무비밀번호', 'Passwordless')}`}
+                    {activePortableChoice.effectiveScope === 'single_peer'
+                      ? tx(' · 1:1 전용 격리', ' · 1:1 Isolated')
+                      : activePortableChoice.effectiveScope === 'multi_peer'
+                        ? tx(' · 팀원 개별 격리', ' · Team Peer Isolated')
+                        : ''}
+                    {activePortableChoice.effectiveIntendedHost
+                      ? ` · ${tx('대상 PC', 'Peer PC')}: ${activePortableChoice.effectiveIntendedHost}`
+                      : ''}
                   </p>
-                  {portableShares.length > 1 && (
+                  {selectablePortableItems.length > 1 && (
                     <div className="pt-1 flex flex-wrap items-center gap-2">
                       <select
+                        id="legacy-portable-share-select"
                         aria-label={tx('USB 저장 공유 항목 선택', 'Select USB saved share entry')}
                         value={selectedPortableIdx}
                         onChange={(e) => {
@@ -2333,11 +2481,19 @@ export const LegacySharingPanel: React.FC<LegacySharingPanelProps> = ({
                         }}
                         className="px-2.5 py-1 text-xs tabular-nums bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-md text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-indigo-500"
                       >
-                        {portableShares.map((entry, idx) => (
-                          <option key={`${entry.sourceHostName}-${entry.shareName}-${idx}`} value={idx}>
-                            {entry.sourceHostName || entry.sourceIp} · \\{entry.sourceIp}\{entry.shareName}
-                          </option>
-                        ))}
+                        {selectablePortableItems.map((choice, idx) => {
+                          const entry = choice.entry;
+                          const acctLabel =
+                            entry.authMode === 'account'
+                              ? `${choice.effectiveUsername || tx('보안 계정', 'Account')}${choice.effectiveIntendedHost ? ` → ${choice.effectiveIntendedHost}` : ''}`
+                              : tx('무비밀번호', 'Passwordless');
+                          return (
+                            <option key={`${choice.key}-${idx}`} value={idx}>
+                              {choice.isHostMatch ? `[${tx('본 PC 지정', 'Matched')}] ` : ''}
+                              {entry.sourceHostName || entry.sourceIp} · \\{entry.sourceIp}\{entry.shareName} ({acctLabel})
+                            </option>
+                          );
+                        })}
                       </select>
                     </div>
                   )}
@@ -2353,7 +2509,7 @@ export const LegacySharingPanel: React.FC<LegacySharingPanelProps> = ({
               <div className="flex items-center gap-2 shrink-0 self-end md:self-center">
                 <button
                   type="button"
-                  onClick={() => applyPortableEntry(activePortableEntry)}
+                  onClick={() => applyPortableChoice(activePortableChoice)}
                   className="px-4 py-2 text-xs font-semibold text-white bg-indigo-600 hover:bg-indigo-500 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
                 >
                   {isPortableApplied ? tx('다시 채우기', 'Refill') : tx('원클릭 자동 채우기', 'One-Click Auto-Fill')}
@@ -2411,18 +2567,33 @@ export const LegacySharingPanel: React.FC<LegacySharingPanelProps> = ({
                     className="w-full px-3.5 py-2.5 text-sm tabular-nums bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-indigo-500"
                   />
                   {codeParseState === 'valid' && (
-                    <p className="mt-1.5 text-xs text-emerald-600 dark:text-emerald-400 flex items-center gap-1.5">
-                      <Check className="w-3.5 h-3.5 shrink-0" />
-                      {tx('확인 완료', 'Verified')} · \\{clientConfig.targetHost}\{clientConfig.shareName} (
-                      {rawCodeInput.trim().startsWith('ABSHARE://')
-                        ? clientConfig.authMode === 'account'
-                          ? tx('보안 계정 포함', 'Includes Account Credentials')
-                          : tx('무비밀번호 모드', 'Passwordless Mode')
-                        : clientConfig.authMode === 'account'
-                          ? tx('보안 계정 모드', 'Account Mode')
-                          : tx('무비밀번호 모드', 'Passwordless Mode')}
-                      )
-                    </p>
+                    <div className="mt-1.5 space-y-1">
+                      <p className="text-xs text-emerald-600 dark:text-emerald-400 flex items-center gap-1.5">
+                        <Check className="w-3.5 h-3.5 shrink-0" />
+                        {tx('확인 완료', 'Verified')} · \\{clientConfig.targetHost}\{clientConfig.shareName} (
+                        {rawCodeInput.trim().startsWith('ABSHARE://')
+                          ? clientConfig.authMode === 'account'
+                            ? tx('보안 계정 포함', 'Includes Account Credentials')
+                            : tx('무비밀번호 모드', 'Passwordless Mode')
+                          : clientConfig.authMode === 'account'
+                            ? tx('보안 계정 모드', 'Account Mode')
+                            : tx('무비밀번호 모드', 'Passwordless Mode')}
+                        )
+                      </p>
+                      {isolatedCodeNotice && (
+                        <p id="legacy-isolated-code-notice" className="text-xs text-indigo-700 dark:text-indigo-300 tabular-nums">
+                          {isolatedCodeNotice.scope === 'single_peer'
+                            ? tx(
+                                `1:1 전용 격리 계정(${isolatedCodeNotice.username || '-'})${isolatedCodeNotice.intendedClientHost ? ` · 대상 PC: ${isolatedCodeNotice.intendedClientHost}` : ''} 자동 입력됨`,
+                                `Auto-filled 1:1 isolated peer account (${isolatedCodeNotice.username || '-'})${isolatedCodeNotice.intendedClientHost ? ` · Peer PC: ${isolatedCodeNotice.intendedClientHost}` : ''}`
+                              )
+                            : tx(
+                                `팀원 개별 격리 계정(${isolatedCodeNotice.username || '-'})${isolatedCodeNotice.intendedClientHost ? ` · 대상 PC: ${isolatedCodeNotice.intendedClientHost}` : ''} 자동 입력됨`,
+                                `Auto-filled team isolated peer account (${isolatedCodeNotice.username || '-'})${isolatedCodeNotice.intendedClientHost ? ` · Peer PC: ${isolatedCodeNotice.intendedClientHost}` : ''}`
+                              )}
+                        </p>
+                      )}
+                    </div>
                   )}
                   {codeParseState === 'invalid' && (
                     <p className="mt-1.5 text-xs text-amber-600 dark:text-amber-400 flex items-center gap-1.5">
