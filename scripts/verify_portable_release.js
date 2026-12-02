@@ -3472,9 +3472,9 @@ try {
     });
     assert.strictEqual(saveMultiRes.success, true, 'savePortableData must succeed in strictSingleUser audit');
     const loadedStrict = strictStore.loadPortableData();
-    const multiLoaded = loadedStrict.data.shares.find((s) => s.shareName === 'TeamMulti');
-    const stdLoaded = loadedStrict.data.shares.find((s) => s.shareName === 'StandardShare');
-    const singleLoaded = loadedStrict.data.shares.find((s) => s.shareName === 'PairOne');
+    const multiLoaded = loadedStrict.document.shares.find((s) => s.shareName === 'TeamMulti');
+    const stdLoaded = loadedStrict.document.shares.find((s) => s.shareName === 'StandardShare');
+    const singleLoaded = loadedStrict.document.shares.find((s) => s.shareName === 'PairOne');
     assert.strictEqual(multiLoaded.strictSingleUser, false, 'multi_peer share must normalize strictSingleUser=false');
     assert.strictEqual(stdLoaded.strictSingleUser, false, 'standard share must normalize strictSingleUser=false');
     assert.strictEqual(singleLoaded.strictSingleUser, true, 'single_peer share must normalize strictSingleUser=true');
@@ -3580,7 +3580,7 @@ try {
       password: 'OwnerOnlyPwd!99',
       allowedPeers: [
         { id: '1', username: 'ABPeer_A_1111', password: 'OwnerOnlyPwd!99', permission: 'full', intendedClientHost: 'PC-A' },
-        { id: '2', username: 'ABPeer_B_2222', password: '', permission: 'read', intendedClientHost: 'PC-B' },
+        { id: '2', username: 'ABPeer_B_2222', password: 'PeerPassB!456', permission: 'read', intendedClientHost: 'PC-B' },
       ],
     },
     'win11_24h2'
