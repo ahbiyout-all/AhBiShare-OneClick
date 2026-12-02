@@ -3433,18 +3433,20 @@ fn to_backup_summary(parsed: &Value, file_name: &str, file_path: &Path, size_byt
             r
         }
     };
+    let created_at = {
+        let ca = val_str(parsed, "createdAt");
+        if ca.is_empty() { now_iso_utc() } else { ca.to_string() }
+    };
+    let trigger = {
+        let t = val_str(parsed, "trigger");
+        if t.is_empty() { "manual".to_string() } else { t.to_string() }
+    };
     json!({
         "backupId": backup_id,
         "fileName": file_name,
         "filePath": file_path.to_string_lossy().to_string(),
-        "createdAt": {
-            let ca = val_str(parsed, "createdAt");
-            if ca.is_empty() { now_iso_utc() } else { ca.to_string() }
-        },
-        "trigger": {
-            let t = val_str(parsed, "trigger");
-            if t.is_empty() { "manual" } else { t }
-        },
+        "createdAt": created_at,
+        "trigger": trigger,
         "reason": reason,
         "createdByHostName": val_str(parsed, "createdByHostName"),
         "contentHash": val_str(parsed, "contentHash"),
