@@ -57,6 +57,8 @@ import {
   DriveRecoveryReadiness,
   OfflineDriveRecoveryPlan,
   RemoteShareListResult,
+  PeerAccountGrant,
+  ShareAccessScope,
 } from '@/types/share';
 import { formatLocaleTime, tx } from '@/i18n/localeState';
 import {
@@ -65,6 +67,7 @@ import {
   isValidIpv4Address,
   resolveClientAccountCredentials,
   validateFolderPath,
+  validateIsolatedFolderPath,
   validateShareName,
   validateTargetHost,
 } from '@/utils/connectionCode';
@@ -72,6 +75,7 @@ import { APP_VERSION } from '@/version';
 import {
   buildHostStepScripts,
   buildClientStepScripts,
+  buildRemovePeerUsersScript,
   buildRollbackScript,
   buildNetworkDiagnosticScript,
   buildLiveStateScript,
@@ -362,11 +366,29 @@ function getCachedPassword(hostName: string, shareName: string): string | undefi
   return runtimeSharePasswordCache.get(cacheKeyForShare(hostName, shareName));
 }
 
+function setCachedPeerPassword(hostName: string, shareName: string, peerUsername: string, password?: string): void {
+  if (!password || !peerUsername.trim()) return;
+  runtimeSharePasswordCache.set(cacheKeyForShare(hostName, `${shareName}::${peerUsername.trim()}`), password);
+}
+
+function getCachedPeerPassword(hostName: string, shareName: string, peerUsername: string): string | undefined {
+  if (!peerUsername.trim()) return undefined;
+  return runtimeSharePasswordCache.get(cacheKeyForShare(hostName, `${shareName}::${peerUsername.trim()}`));
+}
+
 function syncPasswordCacheFromPortable(doc: PortableShareDocument, fallbackHost = ''): void {
   if (!doc || !Array.isArray(doc.shares)) return;
   for (const entry of doc.shares) {
+    const hostKey = entry.sourceHostName || fallbackHost;
     if (entry.password) {
-      setCachedPassword(entry.sourceHostName || fallbackHost, entry.shareName, entry.password);
+      setCachedPassword(hostKey, entry.shareName, entry.password);
+    }
+    if (Array.isArray(entry.allowedPeers)) {
+      for (const peer of entry.allowedPeers) {
+        if (peer.password && peer.username) {
+          setCachedPeerPassword(hostKey, entry.shareName, peer.username, peer.password);
+        }
+      }
     }
   }
 }
@@ -629,8 +651,38 @@ function parseLastJsonObject<T>(raw: string): T | null {
   }
 }
 
-function stripPasswordFromCode(rawCode: string, share: Pick<ActiveShare, 'shareName' | 'authMode' | 'username' | 'createdAt'> & { hostName?: string; ip?: string }): string {
+function resolveScopeAndStrict(
+  rawScope?: ShareAccessScope,
+  strictSingleUser?: boolean
+): { accessScope?: ShareAccessScope; strictSingleUser?: boolean } {
+  const accessScope: ShareAccessScope | undefined =
+    rawScope === 'single_peer' || rawScope === 'multi_peer' || rawScope === 'standard'
+      ? rawScope
+      : strictSingleUser === true
+        ? 'single_peer'
+        : undefined;
+  const strict =
+    typeof strictSingleUser === 'boolean'
+      ? strictSingleUser
+      : accessScope === 'single_peer' || accessScope === 'multi_peer'
+        ? true
+        : undefined;
+  return { accessScope, strictSingleUser: strict };
+}
+
+function stripPasswordFromCode(
+  rawCode: string,
+  share: Pick<ActiveShare, 'shareName' | 'authMode' | 'username' | 'createdAt' | 'accessScope' | 'strictSingleUser' | 'intendedClientHost'> & {
+    hostName?: string;
+    ip?: string;
+  }
+): string {
   const decoded = decodeConnectionCode(rawCode);
+  const { accessScope, strictSingleUser } = resolveScopeAndStrict(
+    share.accessScope || decoded?.accessScope,
+    typeof share.strictSingleUser === 'boolean' ? share.strictSingleUser : decoded?.strictSingleUser
+  );
+  const intendedClientHost = (share.intendedClientHost || decoded?.intendedClientHost || '').trim() || undefined;
   return encodeConnectionCode({
     v: decoded?.v || 1,
     hostName: decoded?.hostName || share.hostName || '',
@@ -639,14 +691,25 @@ function stripPasswordFromCode(rawCode: string, share: Pick<ActiveShare, 'shareN
     authMode: share.authMode,
     username: share.authMode === 'account' ? (share.username || decoded?.username) : undefined,
     createdAt: decoded?.createdAt || share.createdAt || new Date().toISOString(),
+    ...(accessScope ? { accessScope } : {}),
+    ...(typeof strictSingleUser === 'boolean' ? { strictSingleUser } : {}),
+    ...(intendedClientHost ? { intendedClientHost } : {}),
   });
 }
 
 function rehydrateCodeWithPassword(
-  entry: Pick<PortableHostShareEntry, 'sourceHostName' | 'sourceIp' | 'shareName' | 'authMode' | 'username' | 'createdAt' | 'connectionCode'>,
+  entry: Pick<
+    PortableHostShareEntry,
+    'sourceHostName' | 'sourceIp' | 'shareName' | 'authMode' | 'username' | 'createdAt' | 'connectionCode' | 'accessScope' | 'strictSingleUser' | 'intendedClientHost'
+  >,
   password?: string
 ): string {
   const decoded = decodeConnectionCode(entry.connectionCode);
+  const { accessScope, strictSingleUser } = resolveScopeAndStrict(
+    entry.accessScope || decoded?.accessScope,
+    typeof entry.strictSingleUser === 'boolean' ? entry.strictSingleUser : decoded?.strictSingleUser
+  );
+  const intendedClientHost = (entry.intendedClientHost || decoded?.intendedClientHost || '').trim() || undefined;
   return encodeConnectionCode({
     v: decoded?.v || 1,
     hostName: decoded?.hostName || entry.sourceHostName,
@@ -656,6 +719,9 @@ function rehydrateCodeWithPassword(
     username: entry.authMode === 'account' ? (entry.username || decoded?.username) : undefined,
     password: entry.authMode === 'account' ? (password || decoded?.password) : undefined,
     createdAt: decoded?.createdAt || entry.createdAt || new Date().toISOString(),
+    ...(accessScope ? { accessScope } : {}),
+    ...(typeof strictSingleUser === 'boolean' ? { strictSingleUser } : {}),
+    ...(intendedClientHost ? { intendedClientHost } : {}),
   });
 }
 
@@ -734,6 +800,162 @@ async function decryptWebSimCredentials(enc?: PortableEncryptedCredentials): Pro
   }
 }
 
+async function prepareWebAllowedPeersForDisk(
+  rawPeers: PeerAccountGrant[] | undefined,
+  shareContext: {
+    sourceHostName: string;
+    sourceIp: string;
+    shareName: string;
+    createdAt: string;
+    authMode: AuthMode;
+    accessScope?: ShareAccessScope;
+    strictSingleUser?: boolean;
+    intendedClientHost?: string;
+  }
+): Promise<{ diskPeers?: PeerAccountGrant[]; runtimePeers?: PeerAccountGrant[] }> {
+  if (shareContext.authMode !== 'account' || !Array.isArray(rawPeers) || rawPeers.length === 0) return {};
+  const diskPeers: PeerAccountGrant[] = [];
+  const runtimePeers: PeerAccountGrant[] = [];
+  for (let i = 0; i < rawPeers.length; i += 1) {
+    const p = rawPeers[i];
+    const pDecoded = p.connectionCode ? decodeConnectionCode(p.connectionCode) : null;
+    const pUser = String(p.username || pDecoded?.username || '').trim();
+    if (!pUser) continue;
+    let pPass = shareContext.authMode === 'account' ? String(p.password || pDecoded?.password || '') : '';
+    let pEnc = shareContext.authMode === 'account' ? p.encryptedCredentials : undefined;
+    if (shareContext.authMode === 'account' && !pPass && pEnc) {
+      const dec = await decryptWebSimCredentials(pEnc);
+      if (dec.ok) pPass = dec.password;
+    }
+    if (shareContext.authMode === 'account' && !pPass && shareContext.sourceHostName) {
+      pPass = getCachedPeerPassword(shareContext.sourceHostName, shareContext.shareName, pUser) || '';
+    }
+    if (shareContext.authMode === 'account' && pPass) {
+      pEnc = (await encryptWebSimCredentials(pUser, pPass)) || pEnc;
+    } else if (shareContext.authMode !== 'account') {
+      pEnc = undefined;
+    }
+    const pIntended = String(p.intendedClientHost || pDecoded?.intendedClientHost || '').trim() || undefined;
+    const hasEndpoint = Boolean(p.connectionCode || shareContext.sourceHostName || shareContext.sourceIp);
+    const sanitizedCode = hasEndpoint
+      ? stripPasswordFromCode(p.connectionCode || '', {
+          shareName: shareContext.shareName,
+          authMode: shareContext.authMode,
+          username: pUser,
+          createdAt: p.createdAt || shareContext.createdAt,
+          hostName: shareContext.sourceHostName,
+          ip: shareContext.sourceIp,
+          accessScope: shareContext.accessScope,
+          strictSingleUser: shareContext.strictSingleUser,
+          intendedClientHost: pIntended || shareContext.intendedClientHost,
+        })
+      : undefined;
+    const fullCode = hasEndpoint
+      ? rehydrateCodeWithPassword(
+          {
+            sourceHostName: shareContext.sourceHostName,
+            sourceIp: shareContext.sourceIp,
+            shareName: shareContext.shareName,
+            authMode: shareContext.authMode,
+            username: pUser,
+            createdAt: p.createdAt || shareContext.createdAt,
+            connectionCode: p.connectionCode || '',
+            accessScope: shareContext.accessScope,
+            strictSingleUser: shareContext.strictSingleUser,
+            intendedClientHost: pIntended || shareContext.intendedClientHost,
+          },
+          pPass || undefined
+        )
+      : undefined;
+    diskPeers.push({
+      id: p.id || `peer-${i + 1}`,
+      username: pUser,
+      permission: p.permission === 'read' ? 'read' : 'full',
+      ...(pIntended ? { intendedClientHost: pIntended } : {}),
+      ...(p.createdAt ? { createdAt: p.createdAt } : {}),
+      ...(pEnc ? { encryptedCredentials: pEnc } : {}),
+      ...(sanitizedCode ? { connectionCode: sanitizedCode } : {}),
+    });
+    runtimePeers.push({
+      id: p.id || `peer-${i + 1}`,
+      username: pUser,
+      ...(pPass ? { password: pPass } : {}),
+      permission: p.permission === 'read' ? 'read' : 'full',
+      ...(pIntended ? { intendedClientHost: pIntended } : {}),
+      ...(p.createdAt ? { createdAt: p.createdAt } : {}),
+      ...(pEnc ? { encryptedCredentials: pEnc } : {}),
+      ...(fullCode ? { connectionCode: fullCode } : {}),
+    });
+  }
+  return {
+    diskPeers: diskPeers.length > 0 ? diskPeers : undefined,
+    runtimePeers: runtimePeers.length > 0 ? runtimePeers : undefined,
+  };
+}
+
+async function hydrateWebAllowedPeers(
+  rawPeers: PeerAccountGrant[] | undefined,
+  shareContext: {
+    sourceHostName: string;
+    sourceIp: string;
+    shareName: string;
+    createdAt: string;
+    authMode: AuthMode;
+    accessScope?: ShareAccessScope;
+    strictSingleUser?: boolean;
+    intendedClientHost?: string;
+  }
+): Promise<PeerAccountGrant[] | undefined> {
+  if (shareContext.authMode !== 'account' || !Array.isArray(rawPeers) || rawPeers.length === 0) return undefined;
+  const out: PeerAccountGrant[] = [];
+  for (let i = 0; i < rawPeers.length; i += 1) {
+    const raw = rawPeers[i];
+    let pUser = raw.username || '';
+    let pPass = shareContext.authMode === 'account' ? raw.password || '' : '';
+    let pDecFailed = false;
+    if (shareContext.authMode === 'account' && !pPass && raw.encryptedCredentials) {
+      const dec = await decryptWebSimCredentials(raw.encryptedCredentials);
+      if (dec.ok) {
+        pUser = pUser || dec.username;
+        pPass = dec.password;
+      } else {
+        pDecFailed = true;
+      }
+    }
+    const pIntended = (raw.intendedClientHost || '').trim() || undefined;
+    const hasEndpoint = Boolean(raw.connectionCode || shareContext.sourceHostName || shareContext.sourceIp);
+    const rehydratedCode = hasEndpoint
+      ? rehydrateCodeWithPassword(
+          {
+            sourceHostName: shareContext.sourceHostName,
+            sourceIp: shareContext.sourceIp,
+            shareName: shareContext.shareName,
+            authMode: shareContext.authMode,
+            username: pUser,
+            createdAt: raw.createdAt || shareContext.createdAt,
+            connectionCode: raw.connectionCode || '',
+            accessScope: shareContext.accessScope,
+            strictSingleUser: shareContext.strictSingleUser,
+            intendedClientHost: pIntended || shareContext.intendedClientHost,
+          },
+          pPass || undefined
+        )
+      : undefined;
+    out.push({
+      id: raw.id || `peer-${i + 1}`,
+      username: pUser,
+      ...(pPass ? { password: pPass } : {}),
+      permission: raw.permission === 'read' ? 'read' : 'full',
+      ...(pIntended ? { intendedClientHost: pIntended } : {}),
+      ...(raw.createdAt ? { createdAt: raw.createdAt } : {}),
+      ...(raw.encryptedCredentials ? { encryptedCredentials: raw.encryptedCredentials } : {}),
+      ...(rehydratedCode ? { connectionCode: rehydratedCode } : {}),
+      ...(pDecFailed ? { decryptionFailed: true } : {}),
+    });
+  }
+  return out.length > 0 ? out : undefined;
+}
+
 async function loadWebPreviewPortable(): Promise<PortableLoadResult> {
   const raw = typeof window !== 'undefined' ? window.localStorage.getItem(STORAGE_PORTABLE_SIM_KEY) : null;
   if (!raw) {
@@ -769,12 +991,42 @@ async function loadWebPreviewPortable(): Promise<PortableLoadResult> {
           decryptionFailed = true;
         }
       }
+      const isAccountMode = item.authMode === 'account';
+      const { accessScope, strictSingleUser } = isAccountMode
+        ? resolveScopeAndStrict(item.accessScope, item.strictSingleUser)
+        : { accessScope: undefined, strictSingleUser: undefined };
+      const cleanIntendedHost = isAccountMode ? item.intendedClientHost?.trim() || undefined : undefined;
+      const allowedPeers = isAccountMode
+        ? await hydrateWebAllowedPeers(item.allowedPeers, {
+            sourceHostName: item.sourceHostName,
+            sourceIp: item.sourceIp,
+            shareName: item.shareName,
+            createdAt: item.createdAt,
+            authMode: item.authMode,
+            accessScope,
+            strictSingleUser,
+            intendedClientHost: cleanIntendedHost,
+          })
+        : undefined;
       shares.push({
         ...item,
         username: username || undefined,
-        password: password || undefined,
+        password: isAccountMode ? password || undefined : undefined,
+        encryptedCredentials: isAccountMode ? item.encryptedCredentials : undefined,
+        accessScope,
+        strictSingleUser,
+        intendedClientHost: cleanIntendedHost,
+        allowedPeers,
         decryptionFailed: decryptionFailed || undefined,
-        connectionCode: rehydrateCodeWithPassword(item, password),
+        connectionCode: rehydrateCodeWithPassword(
+          {
+            ...item,
+            accessScope,
+            strictSingleUser,
+            intendedClientHost: cleanIntendedHost,
+          },
+          isAccountMode ? password : undefined
+        ),
       });
     }
     const doc: PortableShareDocument = {
@@ -834,6 +1086,17 @@ async function saveWebPreviewPortable(doc: PortableShareDocument): Promise<Porta
     } else if (item.authMode !== 'account') {
       enc = undefined;
     }
+    const { accessScope, strictSingleUser } = resolveScopeAndStrict(item.accessScope, item.strictSingleUser);
+    const { diskPeers, runtimePeers } = await prepareWebAllowedPeersForDisk(item.allowedPeers, {
+      sourceHostName: item.sourceHostName,
+      sourceIp: item.sourceIp,
+      shareName: item.shareName,
+      createdAt: item.createdAt,
+      authMode: item.authMode,
+      accessScope,
+      strictSingleUser,
+      intendedClientHost: item.intendedClientHost,
+    });
     const sanitizedCode = stripPasswordFromCode(item.connectionCode, {
       shareName: item.shareName,
       authMode: item.authMode,
@@ -841,6 +1104,9 @@ async function saveWebPreviewPortable(doc: PortableShareDocument): Promise<Porta
       createdAt: item.createdAt,
       hostName: item.sourceHostName,
       ip: item.sourceIp,
+      accessScope,
+      strictSingleUser,
+      intendedClientHost: item.intendedClientHost,
     });
     diskShares.push({
       sourceHostName: item.sourceHostName,
@@ -857,12 +1123,19 @@ async function saveWebPreviewPortable(doc: PortableShareDocument): Promise<Porta
       ...(typeof item.ttlMinutes === 'number' && item.ttlMinutes > 0 ? { ttlMinutes: item.ttlMinutes } : {}),
       ...(item.expiresAt ? { expiresAt: item.expiresAt } : {}),
       ...(typeof item.autoRevokeOnExpiry === 'boolean' ? { autoRevokeOnExpiry: item.autoRevokeOnExpiry } : {}),
+      ...(accessScope ? { accessScope } : {}),
+      ...(typeof strictSingleUser === 'boolean' ? { strictSingleUser } : {}),
+      ...(item.intendedClientHost ? { intendedClientHost: item.intendedClientHost } : {}),
+      ...(diskPeers ? { allowedPeers: diskPeers } : {}),
       connectionCode: sanitizedCode,
     });
     runtimeShares.push({
       ...item,
       password: plainPass || undefined,
       ...(enc ? { encryptedCredentials: enc } : {}),
+      ...(accessScope ? { accessScope } : {}),
+      ...(typeof strictSingleUser === 'boolean' ? { strictSingleUser } : {}),
+      ...(runtimePeers ? { allowedPeers: runtimePeers } : {}),
       updatedAt: item.updatedAt || nowIso,
       connectionCode: rehydrateCodeWithPassword(item, plainPass),
     });
@@ -938,6 +1211,18 @@ export function mergeHostSharesIntoPortable(
   const updatedCurrentEntries: PortableHostShareEntry[] = currentHostShares.map((sh) => {
     const prevPortable = prevSameHostMap.get(sh.shareName.trim().toLowerCase());
     const decodedToken = decodeConnectionCode(sh.connectionCode);
+    const { accessScope, strictSingleUser } = resolveScopeAndStrict(
+      sh.accessScope || prevPortable?.accessScope || decodedToken?.accessScope,
+      typeof sh.strictSingleUser === 'boolean'
+        ? sh.strictSingleUser
+        : typeof prevPortable?.strictSingleUser === 'boolean'
+          ? prevPortable.strictSingleUser
+          : decodedToken?.strictSingleUser
+    );
+    const intendedClientHost =
+      (sh.intendedClientHost || prevPortable?.intendedClientHost || decodedToken?.intendedClientHost || '').trim() ||
+      undefined;
+
     const resolvedPassword =
       sh.restoredPassword ||
       getCachedPassword(netInfo.hostname, sh.shareName) ||
@@ -949,6 +1234,59 @@ export function mergeHostSharesIntoPortable(
     }
 
     const resolvedUsername = sh.username || prevPortable?.username || decodedToken?.username || '';
+
+    const rawPeers = Array.isArray(sh.allowedPeers) && sh.allowedPeers.length > 0
+      ? sh.allowedPeers
+      : Array.isArray(prevPortable?.allowedPeers) && prevPortable.allowedPeers.length > 0
+        ? prevPortable.allowedPeers
+        : undefined;
+    const prevPeerMap = new Map<string, PeerAccountGrant>(
+      (prevPortable?.allowedPeers || []).map((p) => [p.username.trim().toLowerCase(), p])
+    );
+    const mergedPeers: PeerAccountGrant[] | undefined =
+      sh.authMode === 'account' && rawPeers
+        ? rawPeers.map((peer, idx) => {
+            const pUser = peer.username.trim();
+            const prevPeer = prevPeerMap.get(pUser.toLowerCase());
+            const pDecoded = peer.connectionCode ? decodeConnectionCode(peer.connectionCode) : null;
+            const pPass =
+              peer.password ||
+              getCachedPeerPassword(netInfo.hostname, sh.shareName, pUser) ||
+              prevPeer?.password ||
+              pDecoded?.password ||
+              (pUser.toLowerCase() === resolvedUsername.trim().toLowerCase() ? resolvedPassword : '') ||
+              '';
+            if (pPass && pUser) {
+              setCachedPeerPassword(netInfo.hostname, sh.shareName, pUser, pPass);
+            }
+            const pIntended =
+              (peer.intendedClientHost || prevPeer?.intendedClientHost || pDecoded?.intendedClientHost || intendedClientHost || '').trim() ||
+              undefined;
+            const pCode = encodeConnectionCode({
+              v: pDecoded?.v || 1,
+              hostName: netInfo.hostname,
+              ip: netInfo.primaryIp,
+              shareName: sh.shareName,
+              authMode: 'account',
+              username: pUser || undefined,
+              password: pPass || undefined,
+              createdAt: pDecoded?.createdAt || peer.createdAt || sh.createdAt || nowIso,
+              ...(accessScope ? { accessScope } : {}),
+              ...(typeof strictSingleUser === 'boolean' ? { strictSingleUser } : {}),
+              ...(pIntended ? { intendedClientHost: pIntended } : {}),
+            });
+            return {
+              id: peer.id || prevPeer?.id || `peer-${idx + 1}`,
+              username: pUser,
+              ...(pPass ? { password: pPass } : {}),
+              permission: peer.permission === 'read' ? 'read' : 'full',
+              ...(pIntended ? { intendedClientHost: pIntended } : {}),
+              ...(peer.createdAt || prevPeer?.createdAt ? { createdAt: peer.createdAt || prevPeer?.createdAt } : {}),
+              connectionCode: pCode,
+            };
+          })
+        : undefined;
+
     const fullCode = encodeConnectionCode({
       v: decodedToken?.v || 1,
       hostName: netInfo.hostname,
@@ -958,6 +1296,9 @@ export function mergeHostSharesIntoPortable(
       username: sh.authMode === 'account' ? resolvedUsername || undefined : undefined,
       password: sh.authMode === 'account' ? resolvedPassword || undefined : undefined,
       createdAt: decodedToken?.createdAt || sh.createdAt || nowIso,
+      ...(accessScope ? { accessScope } : {}),
+      ...(typeof strictSingleUser === 'boolean' ? { strictSingleUser } : {}),
+      ...(intendedClientHost ? { intendedClientHost } : {}),
     });
 
     return {
@@ -975,6 +1316,10 @@ export function mergeHostSharesIntoPortable(
       ...(typeof sh.ttlMinutes === 'number' && sh.ttlMinutes > 0 ? { ttlMinutes: sh.ttlMinutes } : {}),
       ...(sh.expiresAt ? { expiresAt: sh.expiresAt } : {}),
       ...(typeof sh.autoRevokeOnExpiry === 'boolean' ? { autoRevokeOnExpiry: sh.autoRevokeOnExpiry } : {}),
+      ...(accessScope ? { accessScope } : {}),
+      ...(typeof strictSingleUser === 'boolean' ? { strictSingleUser } : {}),
+      ...(intendedClientHost ? { intendedClientHost } : {}),
+      ...(mergedPeers ? { allowedPeers: mergedPeers } : {}),
       connectionCode: fullCode,
     };
   });
@@ -992,15 +1337,63 @@ export function sortPortableEntriesForClient(
   return [...remote, ...local];
 }
 
+function sanitizeAllowedPeersForLocalStorage(
+  peers: PeerAccountGrant[] | undefined,
+  share: Pick<ActiveShare, 'shareName' | 'authMode' | 'createdAt' | 'accessScope' | 'strictSingleUser' | 'intendedClientHost'>,
+  hostName: string,
+  ip: string
+): PeerAccountGrant[] | undefined {
+  if (share.authMode !== 'account' || !Array.isArray(peers) || peers.length === 0) return undefined;
+  return peers.map((p, idx) => ({
+    id: p.id || `peer-${idx + 1}`,
+    username: p.username,
+    permission: p.permission === 'read' ? 'read' : 'full',
+    ...(p.intendedClientHost ? { intendedClientHost: p.intendedClientHost } : {}),
+    ...(p.createdAt ? { createdAt: p.createdAt } : {}),
+    ...(p.encryptedCredentials ? { encryptedCredentials: p.encryptedCredentials } : {}),
+    ...(p.connectionCode
+      ? {
+          connectionCode: stripPasswordFromCode(p.connectionCode, {
+            shareName: share.shareName,
+            authMode: share.authMode,
+            username: p.username,
+            createdAt: p.createdAt || share.createdAt,
+            hostName,
+            ip,
+            accessScope: share.accessScope,
+            strictSingleUser: share.strictSingleUser,
+            intendedClientHost: p.intendedClientHost || share.intendedClientHost,
+          }),
+        }
+      : {}),
+  }));
+}
+
 function sanitizeLocalShareForStorage(share: ActiveShare, netInfo: LocalNetworkInfo): ActiveShare {
+  const isAccountMode = share.authMode === 'account';
+  const { accessScope, strictSingleUser } = isAccountMode
+    ? resolveScopeAndStrict(share.accessScope, share.strictSingleUser)
+    : { accessScope: undefined, strictSingleUser: undefined };
+  const intendedClientHost = isAccountMode ? share.intendedClientHost?.trim() || undefined : undefined;
+  const hostName = share.sourceHostName || netInfo.hostname;
+  const ip = share.sourceIp || netInfo.primaryIp;
   const cleanCode = stripPasswordFromCode(share.connectionCode, {
     shareName: share.shareName,
     authMode: share.authMode,
     username: share.username,
     createdAt: share.createdAt,
-    hostName: share.sourceHostName || netInfo.hostname,
-    ip: share.sourceIp || netInfo.primaryIp,
+    hostName,
+    ip,
+    accessScope,
+    strictSingleUser,
+    intendedClientHost,
   });
+  const allowedPeers = sanitizeAllowedPeersForLocalStorage(
+    share.allowedPeers,
+    { ...share, accessScope, strictSingleUser, intendedClientHost },
+    hostName,
+    ip
+  );
   return {
     shareName: share.shareName,
     folderPath: share.folderPath,
@@ -1010,16 +1403,25 @@ function sanitizeLocalShareForStorage(share: ActiveShare, netInfo: LocalNetworkI
     username: share.username,
     createdAt: share.createdAt,
     connectionCode: cleanCode,
-    sourceHostName: share.sourceHostName || netInfo.hostname,
-    sourceIp: share.sourceIp || netInfo.primaryIp,
+    sourceHostName: hostName,
+    sourceIp: ip,
     updatedAt: share.updatedAt,
     ...(typeof share.ttlMinutes === 'number' && share.ttlMinutes > 0 ? { ttlMinutes: share.ttlMinutes } : {}),
     ...(share.expiresAt ? { expiresAt: share.expiresAt } : {}),
     ...(typeof share.autoRevokeOnExpiry === 'boolean' ? { autoRevokeOnExpiry: share.autoRevokeOnExpiry } : {}),
+    ...(accessScope ? { accessScope } : {}),
+    ...(typeof strictSingleUser === 'boolean' ? { strictSingleUser } : {}),
+    ...(intendedClientHost ? { intendedClientHost } : {}),
+    ...(allowedPeers ? { allowedPeers } : {}),
   };
 }
 
 function sanitizeLocationShareForSim(entry: PortableHostShareEntry): PortableHostShareEntry {
+  const isAccountMode = entry.authMode === 'account';
+  const { accessScope, strictSingleUser } = isAccountMode
+    ? resolveScopeAndStrict(entry.accessScope, entry.strictSingleUser)
+    : { accessScope: undefined, strictSingleUser: undefined };
+  const intendedClientHost = isAccountMode ? entry.intendedClientHost?.trim() || undefined : undefined;
   const cleanCode = stripPasswordFromCode(entry.connectionCode, {
     shareName: entry.shareName,
     authMode: entry.authMode,
@@ -1027,7 +1429,16 @@ function sanitizeLocationShareForSim(entry: PortableHostShareEntry): PortableHos
     createdAt: entry.createdAt,
     hostName: entry.sourceHostName,
     ip: entry.sourceIp,
+    accessScope,
+    strictSingleUser,
+    intendedClientHost,
   });
+  const allowedPeers = sanitizeAllowedPeersForLocalStorage(
+    entry.allowedPeers,
+    { ...entry, accessScope, strictSingleUser, intendedClientHost },
+    entry.sourceHostName,
+    entry.sourceIp
+  );
   return {
     sourceHostName: entry.sourceHostName,
     sourceIp: entry.sourceIp,
@@ -1037,12 +1448,16 @@ function sanitizeLocationShareForSim(entry: PortableHostShareEntry): PortableHos
     authMode: entry.authMode,
     permission: entry.permission,
     ...(entry.username ? { username: entry.username } : {}),
-    ...(entry.encryptedCredentials ? { encryptedCredentials: entry.encryptedCredentials } : {}),
+    ...(isAccountMode && entry.encryptedCredentials ? { encryptedCredentials: entry.encryptedCredentials } : {}),
     createdAt: entry.createdAt,
     updatedAt: entry.updatedAt,
     ...(typeof entry.ttlMinutes === 'number' && entry.ttlMinutes > 0 ? { ttlMinutes: entry.ttlMinutes } : {}),
     ...(entry.expiresAt ? { expiresAt: entry.expiresAt } : {}),
     ...(typeof entry.autoRevokeOnExpiry === 'boolean' ? { autoRevokeOnExpiry: entry.autoRevokeOnExpiry } : {}),
+    ...(accessScope ? { accessScope } : {}),
+    ...(typeof strictSingleUser === 'boolean' ? { strictSingleUser } : {}),
+    ...(intendedClientHost ? { intendedClientHost } : {}),
+    ...(allowedPeers ? { allowedPeers } : {}),
     connectionCode: cleanCode,
   };
 }
@@ -1111,8 +1526,16 @@ export const shareBridge = {
     latestPortableStatus = res.status;
 
     for (const entry of res.document.shares) {
+      const entryHost = entry.sourceHostName || netInfo.hostname;
       if (entry.password) {
-        setCachedPassword(entry.sourceHostName || netInfo.hostname, entry.shareName, entry.password);
+        setCachedPassword(entryHost, entry.shareName, entry.password);
+      }
+      if (Array.isArray(entry.allowedPeers)) {
+        for (const peer of entry.allowedPeers) {
+          if (peer.password && peer.username) {
+            setCachedPeerPassword(entryHost, entry.shareName, peer.username, peer.password);
+          }
+        }
       }
     }
 
@@ -1141,6 +1564,10 @@ export const shareBridge = {
           ttlMinutes: entry.ttlMinutes,
           expiresAt: entry.expiresAt,
           autoRevokeOnExpiry: entry.autoRevokeOnExpiry,
+          ...(entry.accessScope ? { accessScope: entry.accessScope } : {}),
+          ...(typeof entry.strictSingleUser === 'boolean' ? { strictSingleUser: entry.strictSingleUser } : {}),
+          ...(entry.intendedClientHost ? { intendedClientHost: entry.intendedClientHost } : {}),
+          ...(entry.allowedPeers ? { allowedPeers: entry.allowedPeers } : {}),
           decryptionFailed: entry.decryptionFailed,
         };
         existingMap.set(key, sanitizeLocalShareForStorage(sanitizedLocal, netInfo));
@@ -1716,6 +2143,8 @@ export const shareBridge = {
         hostSet.has((ps.sourceIp || '').trim().toLowerCase())
       ) {
         if (ps.password) return ps.password;
+        const peerWithPwd = (ps.allowedPeers || []).find((p) => Boolean(p.password));
+        if (peerWithPwd?.password) return peerWithPwd.password;
       }
     }
     return undefined;
@@ -2340,7 +2769,37 @@ Write-Output 'SMB_SESSION_CLEANED'
     const shares = readStore<ActiveShare[]>(STORAGE_SHARES_KEY, []);
     return shares.map((s) => {
       const cachedPass = s.sourceHostName ? getCachedPassword(s.sourceHostName, s.shareName) : undefined;
-      if (!cachedPass) return s;
+      const { accessScope, strictSingleUser } = resolveScopeAndStrict(s.accessScope, s.strictSingleUser);
+      const rehydratedPeers = Array.isArray(s.allowedPeers)
+        ? s.allowedPeers.map((peer) => {
+            const peerCachedPass =
+              s.sourceHostName && peer.username
+                ? getCachedPeerPassword(s.sourceHostName, s.shareName, peer.username) || peer.password
+                : peer.password;
+            const pDecoded = peer.connectionCode ? decodeConnectionCode(peer.connectionCode) : null;
+            const pCode = encodeConnectionCode({
+              v: pDecoded?.v || 1,
+              hostName: pDecoded?.hostName || s.sourceHostName || '',
+              ip: pDecoded?.ip || s.sourceIp || '',
+              shareName: s.shareName,
+              authMode: s.authMode,
+              username: peer.username || pDecoded?.username,
+              password: peerCachedPass || pDecoded?.password,
+              createdAt: pDecoded?.createdAt || peer.createdAt || s.createdAt,
+              ...(accessScope ? { accessScope } : {}),
+              ...(typeof strictSingleUser === 'boolean' ? { strictSingleUser } : {}),
+              ...(peer.intendedClientHost || s.intendedClientHost
+                ? { intendedClientHost: peer.intendedClientHost || s.intendedClientHost }
+                : {}),
+            });
+            return {
+              ...peer,
+              ...(peerCachedPass ? { password: peerCachedPass } : {}),
+              connectionCode: pCode,
+            };
+          })
+        : undefined;
+      if (!cachedPass && !rehydratedPeers) return s;
       const decoded = decodeConnectionCode(s.connectionCode);
       const rehydrated = encodeConnectionCode({
         v: decoded?.v || 1,
@@ -2349,10 +2808,20 @@ Write-Output 'SMB_SESSION_CLEANED'
         shareName: s.shareName,
         authMode: s.authMode,
         username: s.username || decoded?.username,
-        password: cachedPass,
+        password: cachedPass || decoded?.password,
         createdAt: decoded?.createdAt || s.createdAt,
+        ...(accessScope ? { accessScope } : {}),
+        ...(typeof strictSingleUser === 'boolean' ? { strictSingleUser } : {}),
+        ...(s.intendedClientHost || decoded?.intendedClientHost
+          ? { intendedClientHost: s.intendedClientHost || decoded?.intendedClientHost }
+          : {}),
       });
-      return { ...s, restoredPassword: cachedPass, connectionCode: rehydrated };
+      return {
+        ...s,
+        ...(cachedPass ? { restoredPassword: cachedPass } : {}),
+        ...(rehydratedPeers ? { allowedPeers: rehydratedPeers } : {}),
+        connectionCode: rehydrated,
+      };
     });
   },
 
@@ -2390,6 +2859,31 @@ Write-Output 'SMB_SESSION_CLEANED'
           if (prev.uncPath === expectedUnc && prev.sourceIp === netInfo.primaryIp && prev.folderPath === nextFolderPath) {
             return prev;
           }
+          const { accessScope, strictSingleUser } = resolveScopeAndStrict(prev.accessScope, prev.strictSingleUser);
+          const updatedPeers = Array.isArray(prev.allowedPeers)
+            ? prev.allowedPeers.map((peer) => {
+                const pPass = peer.password || getCachedPeerPassword(netInfo.hostname, live.shareName, peer.username);
+                return {
+                  ...peer,
+                  ...(pPass ? { password: pPass } : {}),
+                  connectionCode: encodeConnectionCode({
+                    v: 1,
+                    hostName: netInfo.hostname,
+                    ip: netInfo.primaryIp,
+                    shareName: live.shareName,
+                    authMode: prev.authMode,
+                    username: peer.username,
+                    password: prev.authMode === 'account' ? pPass : undefined,
+                    createdAt: peer.createdAt || prev.createdAt,
+                    ...(accessScope ? { accessScope } : {}),
+                    ...(typeof strictSingleUser === 'boolean' ? { strictSingleUser } : {}),
+                    ...(peer.intendedClientHost || prev.intendedClientHost
+                      ? { intendedClientHost: peer.intendedClientHost || prev.intendedClientHost }
+                      : {}),
+                  }),
+                };
+              })
+            : undefined;
           return {
             ...prev,
             folderPath: nextFolderPath,
@@ -2398,6 +2892,7 @@ Write-Output 'SMB_SESSION_CLEANED'
             sourceIp: netInfo.primaryIp,
             updatedAt: new Date().toISOString(),
             restoredPassword: cachedPass,
+            ...(updatedPeers ? { allowedPeers: updatedPeers } : {}),
             connectionCode: encodeConnectionCode({
               v: 1,
               hostName: netInfo.hostname,
@@ -2407,6 +2902,9 @@ Write-Output 'SMB_SESSION_CLEANED'
               username: prev.username,
               password: prev.authMode === 'account' ? cachedPass : undefined,
               createdAt: prev.createdAt,
+              ...(accessScope ? { accessScope } : {}),
+              ...(typeof strictSingleUser === 'boolean' ? { strictSingleUser } : {}),
+              ...(prev.intendedClientHost ? { intendedClientHost: prev.intendedClientHost } : {}),
             }),
           };
         }
@@ -2504,7 +3002,52 @@ Write-Output 'SMB_SESSION_CLEANED'
     netInfo: LocalNetworkInfo,
     onProgress: (steps: PipelineStep[]) => void
   ): Promise<{ success: boolean; share?: ActiveShare; steps: PipelineStep[]; portableStatus?: PortableStorageStatus }> {
-    const definitions = buildHostStepScripts(config, netInfo.osEra);
+    const cleanShareName = config.shareName.trim() || 'AhBiShared';
+    const cleanShareLower = cleanShareName.toLowerCase();
+    const { accessScope, strictSingleUser } =
+      config.authMode === 'account'
+        ? resolveScopeAndStrict(config.accessScope || 'standard', config.strictSingleUser)
+        : { accessScope: undefined, strictSingleUser: undefined };
+    const effectiveIntendedHost = (config.intendedClientHost || '').trim() || undefined;
+
+    const existingBefore = this.getSavedShares();
+    const previousSameShare = existingBefore.find((s) => s.shareName.toLowerCase() === cleanShareLower);
+    const otherSharesUsernames = new Set<string>();
+    for (const s of existingBefore) {
+      if (s.shareName.toLowerCase() === cleanShareLower) continue;
+      if (s.username) otherSharesUsernames.add(s.username.trim().toLowerCase());
+      for (const p of s.allowedPeers || []) {
+        if (p.username) otherSharesUsernames.add(p.username.trim().toLowerCase());
+      }
+    }
+
+    const activeAccountUsernames = new Set<string>();
+    if (config.authMode === 'account') {
+      if (accessScope === 'multi_peer' && Array.isArray(config.allowedPeers) && config.allowedPeers.length > 0) {
+        for (const p of config.allowedPeers) {
+          if (p.username.trim()) activeAccountUsernames.add(p.username.trim().toLowerCase());
+        }
+      } else if (config.username.trim()) {
+        activeAccountUsernames.add(config.username.trim().toLowerCase());
+      }
+    }
+    const revokedPeerUsers: string[] = [];
+    if (previousSameShare) {
+      const prevNames = [
+        previousSameShare.username || '',
+        ...(previousSameShare.allowedPeers || []).map((p) => p.username),
+      ];
+      for (const prevName of prevNames) {
+        const cleanPrev = prevName.trim();
+        if (!cleanPrev || !/^ABPeer_[A-Za-z0-9_]+$/i.test(cleanPrev)) continue;
+        const lowerPrev = cleanPrev.toLowerCase();
+        if (!activeAccountUsernames.has(lowerPrev) && !otherSharesUsernames.has(lowerPrev)) {
+          revokedPeerUsers.push(cleanPrev);
+        }
+      }
+    }
+
+    const definitions = buildHostStepScripts(config, netInfo.osEra, { revokedPeerUsers });
     const steps: PipelineStep[] = definitions.map((d) => ({
       id: d.id,
       title: d.title,
@@ -2558,22 +3101,73 @@ Write-Output 'SMB_SESSION_CLEANED'
       onProgress([...steps]);
     }
 
-    const cleanShareName = config.shareName.trim() || 'AhBiShared';
-    const accountPass = config.authMode === 'account' ? config.password : undefined;
-    if (accountPass) {
-      setCachedPassword(netInfo.hostname, cleanShareName, accountPass);
+    const nowCreatedAt = formatLocaleTime();
+    const nowIso = new Date().toISOString();
+
+    let builtPeers: PeerAccountGrant[] | undefined;
+    let primaryUser = config.authMode === 'account' ? config.username.trim() : '';
+    let primaryPass = config.authMode === 'account' ? config.password : undefined;
+    let primaryPermission = config.permission;
+
+    if (config.authMode === 'account' && accessScope === 'multi_peer' && Array.isArray(config.allowedPeers) && config.allowedPeers.length > 0) {
+      builtPeers = config.allowedPeers
+        .filter((p) => Boolean(p.username.trim()))
+        .map((p, idx) => {
+          const pUser = p.username.trim();
+          const pPass = p.password || config.password || '';
+          const pIntended = (p.intendedClientHost || effectiveIntendedHost || '').trim() || undefined;
+          if (pPass) {
+            setCachedPeerPassword(netInfo.hostname, cleanShareName, pUser, pPass);
+          }
+          const pCode = encodeConnectionCode({
+            v: 1,
+            hostName: netInfo.hostname,
+            ip: netInfo.primaryIp,
+            shareName: cleanShareName,
+            authMode: 'account',
+            username: pUser,
+            password: pPass || undefined,
+            createdAt: p.createdAt || nowIso,
+            accessScope: 'multi_peer',
+            strictSingleUser: true,
+            ...(pIntended ? { intendedClientHost: pIntended } : {}),
+          });
+          return {
+            id: p.id || `peer-${idx + 1}`,
+            username: pUser,
+            password: pPass || undefined,
+            permission: p.permission === 'read' ? 'read' : 'full',
+            ...(pIntended ? { intendedClientHost: pIntended } : {}),
+            createdAt: p.createdAt || nowIso,
+            connectionCode: pCode,
+          };
+        });
+      if (builtPeers.length > 0) {
+        primaryUser = builtPeers[0].username;
+        primaryPass = builtPeers[0].password;
+        primaryPermission = builtPeers[0].permission;
+      }
     }
 
-    const code = encodeConnectionCode({
-      v: 1,
-      hostName: netInfo.hostname,
-      ip: netInfo.primaryIp,
-      shareName: cleanShareName,
-      authMode: config.authMode,
-      username: config.authMode === 'account' ? config.username.trim() : undefined,
-      password: accountPass,
-      createdAt: new Date().toISOString(),
-    });
+    if (primaryPass) {
+      setCachedPassword(netInfo.hostname, cleanShareName, primaryPass);
+    }
+
+    const code =
+      builtPeers?.[0]?.connectionCode ||
+      encodeConnectionCode({
+        v: 1,
+        hostName: netInfo.hostname,
+        ip: netInfo.primaryIp,
+        shareName: cleanShareName,
+        authMode: config.authMode,
+        username: config.authMode === 'account' ? primaryUser || undefined : undefined,
+        password: primaryPass,
+        createdAt: nowIso,
+        ...(accessScope ? { accessScope } : {}),
+        ...(typeof strictSingleUser === 'boolean' ? { strictSingleUser } : {}),
+        ...(effectiveIntendedHost ? { intendedClientHost: effectiveIntendedHost } : {}),
+      });
 
     const ttlMinutes = typeof config.ttlMinutes === 'number' && config.ttlMinutes > 0 ? config.ttlMinutes : undefined;
     const expiresAt = ttlMinutes ? new Date(Date.now() + ttlMinutes * 60_000).toISOString() : undefined;
@@ -2585,15 +3179,19 @@ Write-Output 'SMB_SESSION_CLEANED'
       folderPath: /^[A-Za-z]:$/.test(normalizedFolder) ? `${normalizedFolder}\\` : normalizedFolder,
       uncPath: `\\\\${netInfo.primaryIp}\\${cleanShareName}`,
       authMode: config.authMode,
-      permission: config.permission,
-      username: config.authMode === 'account' ? config.username.trim() : undefined,
-      createdAt: formatLocaleTime(),
+      permission: primaryPermission,
+      username: config.authMode === 'account' ? primaryUser || undefined : undefined,
+      createdAt: nowCreatedAt,
       connectionCode: code,
       sourceHostName: netInfo.hostname,
       sourceIp: netInfo.primaryIp,
-      updatedAt: new Date().toISOString(),
+      updatedAt: nowIso,
       ...(ttlMinutes ? { ttlMinutes, expiresAt, autoRevokeOnExpiry } : {}),
-      restoredPassword: accountPass,
+      ...(accessScope ? { accessScope } : {}),
+      ...(typeof strictSingleUser === 'boolean' ? { strictSingleUser } : {}),
+      ...(effectiveIntendedHost ? { intendedClientHost: effectiveIntendedHost } : {}),
+      ...(builtPeers ? { allowedPeers: builtPeers } : {}),
+      restoredPassword: primaryPass,
     };
 
     const existing = this.getSavedShares();
@@ -2610,6 +3208,11 @@ Write-Output 'SMB_SESSION_CLEANED'
   },
 
   async removeHostShare(shareName: string, netInfo?: LocalNetworkInfo): Promise<ActiveShare[]> {
+    const targetLower = shareName.toLowerCase();
+    const beforeShares = this.getSavedShares();
+    const removedShare = beforeShares.find((s) => s.shareName.toLowerCase() === targetLower);
+    const updated = beforeShares.filter((s) => s.shareName.toLowerCase() !== targetLower);
+
     if (window.ahbiShareElectron?.runPowerShell) {
       const safe = shareName.replace(/'/g, "''");
       const psErrPrefix = tx('공유 해제 실패', 'Failed to remove share').replace(/'/g, "''");
@@ -2634,11 +3237,51 @@ Write-Output 'SMB_SESSION_CLEANED'
       if (!res.success) {
         throw new Error(res.error || tx(`'${shareName}' 공유 해제 실패`, `Failed to remove share '${shareName}'`));
       }
+
+      if (removedShare) {
+        const remainingUsers = new Set<string>();
+        for (const rem of updated) {
+          if (rem.username) remainingUsers.add(rem.username.trim().toLowerCase());
+          for (const p of rem.allowedPeers || []) {
+            if (p.username) remainingUsers.add(p.username.trim().toLowerCase());
+          }
+        }
+        const unusedPeers = [
+          removedShare.username || '',
+          ...(removedShare.allowedPeers || []).map((p) => p.username),
+        ]
+          .map((u) => u.trim())
+          .filter((u) => /^ABPeer_[A-Za-z0-9_]+$/i.test(u) && !remainingUsers.has(u.toLowerCase()));
+        if (unusedPeers.length > 0) {
+          const normRemovedFolder = removedShare.folderPath.trim().replace(/[\\/]+$/, '').toLowerCase();
+          const hasOtherIsolatedOnSameFolder = updated.some(
+            (rem) =>
+              rem.folderPath.trim().replace(/[\\/]+$/, '').toLowerCase() === normRemovedFolder &&
+              rem.authMode === 'account' &&
+              (rem.accessScope === 'single_peer' || rem.accessScope === 'multi_peer' || Boolean(rem.strictSingleUser))
+          );
+          try {
+            await window.ahbiShareElectron.runPowerShell(
+              buildRemovePeerUsersScript(unusedPeers, removedShare.folderPath, {
+                excludeUsers: Array.from(remainingUsers),
+                restoreInheritance: !hasOtherIsolatedOnSameFolder,
+              })
+            );
+          } catch {}
+        }
+      }
     }
-    const targetLower = shareName.toLowerCase();
-    const updated = this.getSavedShares().filter((s) => s.shareName.toLowerCase() !== targetLower);
     if (netInfo) {
       runtimeSharePasswordCache.delete(cacheKeyForShare(netInfo.hostname, shareName));
+      if (removedShare?.allowedPeers) {
+        for (const peer of removedShare.allowedPeers) {
+          if (peer.username) {
+            runtimeSharePasswordCache.delete(
+              cacheKeyForShare(netInfo.hostname, `${shareName}::${peer.username.trim()}`)
+            );
+          }
+        }
+      }
       writeStore(
         STORAGE_SHARES_KEY,
         updated.map((s) => sanitizeLocalShareForStorage(s, netInfo))
@@ -4435,29 +5078,89 @@ Write-Output 'SMB_SESSION_CLEANED'
 
     const hostPreset: LocationHostPreset | undefined =
       includeHost && params.hostConfig
-        ? {
-            folderPath: params.hostConfig.folderPath,
-            shareName: params.hostConfig.shareName,
-            authMode: params.hostConfig.authMode,
-            permission: params.hostConfig.permission,
-            username: params.hostConfig.username,
-            password: params.hostConfig.authMode === 'account' ? params.hostConfig.password : '',
-            ttlMinutes: params.hostConfig.ttlMinutes,
-            autoRevokeOnExpiry: params.hostConfig.autoRevokeOnExpiry,
-          }
+        ? (() => {
+            const isAccountMode = params.hostConfig.authMode === 'account';
+            const { accessScope, strictSingleUser } = isAccountMode
+              ? resolveScopeAndStrict(params.hostConfig.accessScope, params.hostConfig.strictSingleUser)
+              : { accessScope: undefined, strictSingleUser: undefined };
+            const intendedClientHost = isAccountMode ? params.hostConfig.intendedClientHost?.trim() || undefined : undefined;
+            const allowedPeers =
+              isAccountMode &&
+              (accessScope === 'single_peer' || accessScope === 'multi_peer') &&
+              Array.isArray(params.hostConfig.allowedPeers)
+                ? params.hostConfig.allowedPeers
+                : undefined;
+            return {
+              folderPath: params.hostConfig.folderPath,
+              shareName: params.hostConfig.shareName,
+              authMode: params.hostConfig.authMode,
+              permission: params.hostConfig.permission,
+              username: params.hostConfig.username,
+              password: isAccountMode ? params.hostConfig.password : '',
+              ttlMinutes: params.hostConfig.ttlMinutes,
+              autoRevokeOnExpiry: params.hostConfig.autoRevokeOnExpiry,
+              ...(accessScope ? { accessScope } : {}),
+              ...(typeof strictSingleUser === 'boolean' ? { strictSingleUser } : {}),
+              ...(intendedClientHost ? { intendedClientHost } : {}),
+              ...(allowedPeers ? { allowedPeers } : {}),
+            };
+          })()
         : undefined;
 
     const savedShares: PortableHostShareEntry[] = includeHost
       ? (params.activeShares || []).map((sh) => {
+          const isAccountMode = sh.authMode === 'account';
           const decoded = decodeConnectionCode(sh.connectionCode);
-          const pwd =
-            sh.restoredPassword ||
-            decoded?.password ||
-            getCachedPassword(sh.sourceHostName || params.netInfo.hostname, sh.shareName) ||
-            '';
+          const { accessScope, strictSingleUser } = isAccountMode
+            ? resolveScopeAndStrict(sh.accessScope, sh.strictSingleUser)
+            : { accessScope: undefined, strictSingleUser: undefined };
+          const intendedClientHost = isAccountMode ? sh.intendedClientHost?.trim() || undefined : undefined;
+          const shHost = sh.sourceHostName || params.netInfo.hostname;
+          const shIp = sh.sourceIp || params.netInfo.primaryIp;
+          const pwd = isAccountMode
+            ? sh.restoredPassword || decoded?.password || getCachedPassword(shHost, sh.shareName) || ''
+            : '';
+          const rehydratedPeers =
+            isAccountMode &&
+            (accessScope === 'single_peer' || accessScope === 'multi_peer') &&
+            Array.isArray(sh.allowedPeers) &&
+            sh.allowedPeers.length > 0
+              ? sh.allowedPeers.map((p, idx) => {
+                  const pDecoded = p.connectionCode ? decodeConnectionCode(p.connectionCode) : null;
+                  const pUser = (p.username || pDecoded?.username || '').trim();
+                  const pPass =
+                    p.password ||
+                    pDecoded?.password ||
+                    (pUser ? getCachedPeerPassword(shHost, sh.shareName, pUser) : '') ||
+                    (sh.allowedPeers!.length === 1 ? pwd : '');
+                  const pIntended = (p.intendedClientHost || pDecoded?.intendedClientHost || intendedClientHost || '').trim() || undefined;
+                  return {
+                    ...p,
+                    id: p.id || `peer-${idx + 1}`,
+                    username: pUser,
+                    ...(pPass ? { password: pPass } : {}),
+                    ...(pIntended ? { intendedClientHost: pIntended } : {}),
+                    connectionCode: rehydrateCodeWithPassword(
+                      {
+                        sourceHostName: shHost,
+                        sourceIp: shIp,
+                        shareName: sh.shareName,
+                        authMode: sh.authMode,
+                        username: pUser,
+                        createdAt: p.createdAt || sh.createdAt,
+                        connectionCode: p.connectionCode || '',
+                        accessScope,
+                        strictSingleUser,
+                        intendedClientHost: pIntended,
+                      },
+                      pPass || undefined
+                    ),
+                  };
+                })
+              : undefined;
           return {
-            sourceHostName: sh.sourceHostName || params.netInfo.hostname,
-            sourceIp: sh.sourceIp || params.netInfo.primaryIp,
+            sourceHostName: shHost,
+            sourceIp: shIp,
             shareName: sh.shareName,
             folderPath: sh.folderPath,
             uncPath: sh.uncPath,
@@ -4470,15 +5173,22 @@ Write-Output 'SMB_SESSION_CLEANED'
             ...(typeof sh.ttlMinutes === 'number' && sh.ttlMinutes > 0 ? { ttlMinutes: sh.ttlMinutes } : {}),
             ...(sh.expiresAt ? { expiresAt: sh.expiresAt } : {}),
             ...(typeof sh.autoRevokeOnExpiry === 'boolean' ? { autoRevokeOnExpiry: sh.autoRevokeOnExpiry } : {}),
+            ...(accessScope ? { accessScope } : {}),
+            ...(typeof strictSingleUser === 'boolean' ? { strictSingleUser } : {}),
+            ...(intendedClientHost ? { intendedClientHost } : {}),
+            ...(rehydratedPeers ? { allowedPeers: rehydratedPeers } : {}),
             connectionCode: rehydrateCodeWithPassword(
               {
-                sourceHostName: sh.sourceHostName || params.netInfo.hostname,
-                sourceIp: sh.sourceIp || params.netInfo.primaryIp,
+                sourceHostName: shHost,
+                sourceIp: shIp,
                 shareName: sh.shareName,
                 authMode: sh.authMode,
                 username: sh.username,
                 createdAt: sh.createdAt,
                 connectionCode: sh.connectionCode,
+                accessScope,
+                strictSingleUser,
+                intendedClientHost,
               },
               pwd || undefined
             ),
@@ -4600,10 +5310,18 @@ Write-Output 'SMB_SESSION_CLEANED'
       runtimeLocationHostPasswordCache.set(profile.profileId, profile.hostPreset.password);
     }
     for (const sh of profile.savedShares || []) {
+      const shHost = sh.sourceHostName || 'LOCATION';
       if (sh.authMode === 'account' && sh.password) {
-        setCachedPassword(sh.sourceHostName || 'LOCATION', sh.shareName, sh.password);
+        setCachedPassword(shHost, sh.shareName, sh.password);
       } else {
-        runtimeSharePasswordCache.delete(cacheKeyForShare(sh.sourceHostName || 'LOCATION', sh.shareName));
+        runtimeSharePasswordCache.delete(cacheKeyForShare(shHost, sh.shareName));
+      }
+      if (sh.authMode === 'account' && Array.isArray(sh.allowedPeers)) {
+        for (const p of sh.allowedPeers) {
+          if (p.password && p.username) {
+            setCachedPeerPassword(shHost, sh.shareName, p.username, p.password);
+          }
+        }
       }
     }
     for (const ct of profile.clientTargets || []) {
@@ -4635,23 +5353,72 @@ Write-Output 'SMB_SESSION_CLEANED'
     const normalizedHostPreset: LocationHostPreset | undefined = edited.hostPreset
       ? (() => {
           const authMode = edited.hostPreset.authMode === 'account' ? 'account' : 'guest';
-          const username = authMode === 'account' ? edited.hostPreset.username.trim() || 'AhBiShare' : '';
-          const password = authMode === 'account' ? edited.hostPreset.password || '' : '';
+          const permission: 'full' | 'read' = edited.hostPreset.permission === 'read' ? 'read' : 'full';
           const ttlMinutes =
             typeof edited.hostPreset.ttlMinutes === 'number' && edited.hostPreset.ttlMinutes > 0
               ? Math.round(edited.hostPreset.ttlMinutes)
               : undefined;
+          const { accessScope, strictSingleUser } =
+            authMode === 'account'
+              ? resolveScopeAndStrict(edited.hostPreset.accessScope, edited.hostPreset.strictSingleUser)
+              : { accessScope: undefined, strictSingleUser: undefined };
+          const intendedClientHost =
+            authMode === 'account' && (accessScope === 'single_peer' || accessScope === 'multi_peer')
+              ? edited.hostPreset.intendedClientHost?.trim() || undefined
+              : undefined;
+          let username = authMode === 'account' ? edited.hostPreset.username.trim() || 'AhBiShare' : '';
+          let password = authMode === 'account' ? edited.hostPreset.password || '' : '';
+          let encryptedCredentials =
+            authMode === 'account' && !password ? edited.hostPreset.encryptedCredentials : undefined;
+          let normalizedPeers: PeerAccountGrant[] | undefined;
+          if (authMode === 'account' && accessScope === 'multi_peer') {
+            const rawPeers = Array.isArray(edited.hostPreset.allowedPeers) ? edited.hostPreset.allowedPeers : [];
+            const cleanedPeers = rawPeers
+              .filter((p) => Boolean((p.username || '').trim()))
+              .map((p, idx) => {
+                const pPass = p.password || '';
+                const pIntended = (p.intendedClientHost || '').trim() || undefined;
+                return {
+                  id: p.id || `peer-${idx + 1}`,
+                  username: p.username.trim(),
+                  ...(pPass ? { password: pPass } : {}),
+                  ...(!pPass && p.encryptedCredentials ? { encryptedCredentials: p.encryptedCredentials } : {}),
+                  permission: (p.permission === 'read' ? 'read' : 'full') as 'full' | 'read',
+                  ...(pIntended ? { intendedClientHost: pIntended } : {}),
+                  ...(p.createdAt ? { createdAt: p.createdAt } : {}),
+                };
+              });
+            if (cleanedPeers.length > 0) {
+              normalizedPeers = cleanedPeers;
+              username = cleanedPeers[0].username;
+              password = cleanedPeers[0].password || '';
+              encryptedCredentials = !password ? cleanedPeers[0].encryptedCredentials : undefined;
+            }
+          } else if (authMode === 'account' && accessScope === 'single_peer') {
+            normalizedPeers = [
+              {
+                id: edited.hostPreset.allowedPeers?.[0]?.id || 'single-peer',
+                username,
+                ...(password ? { password } : {}),
+                ...(!password && encryptedCredentials ? { encryptedCredentials } : {}),
+                permission,
+                ...(intendedClientHost ? { intendedClientHost } : {}),
+              },
+            ];
+          }
           return {
             folderPath: normalizeFolder(edited.hostPreset.folderPath),
             shareName: edited.hostPreset.shareName.trim() || 'AhBiShared',
             authMode,
-            permission: edited.hostPreset.permission === 'read' ? 'read' : 'full',
+            permission: normalizedPeers?.[0]?.permission || permission,
             username,
             password,
-            ...(authMode === 'account' && !password && edited.hostPreset.encryptedCredentials
-              ? { encryptedCredentials: edited.hostPreset.encryptedCredentials }
-              : {}),
+            ...(encryptedCredentials ? { encryptedCredentials } : {}),
             ...(ttlMinutes ? { ttlMinutes, autoRevokeOnExpiry: Boolean(edited.hostPreset.autoRevokeOnExpiry) } : {}),
+            ...(accessScope ? { accessScope } : {}),
+            ...(typeof strictSingleUser === 'boolean' ? { strictSingleUser } : {}),
+            ...(intendedClientHost ? { intendedClientHost } : {}),
+            ...(normalizedPeers ? { allowedPeers: normalizedPeers } : {}),
           };
         })()
       : undefined;
@@ -4665,21 +5432,106 @@ Write-Output 'SMB_SESSION_CLEANED'
         const sourceHostName = (sh.sourceHostName || edited.networkHint?.hostname || '').trim();
         const sourceIp = (sh.sourceIp || edited.networkHint?.primaryIp || '').trim();
         const uncHost = sourceIp || sourceHostName || 'localhost';
-        const username = authMode === 'account' ? (sh.username || 'AhBiShare').trim() : undefined;
-        const password = authMode === 'account' ? sh.password || undefined : undefined;
+        const permission: 'full' | 'read' = sh.permission === 'read' ? 'read' : 'full';
         const ttlMinutes =
           typeof sh.ttlMinutes === 'number' && sh.ttlMinutes > 0 ? Math.round(sh.ttlMinutes) : undefined;
         const createdAt = sh.createdAt || formatLocaleTime();
-        const freshCode = encodeConnectionCode({
-          v: 1,
-          hostName: sourceHostName,
-          ip: sourceIp,
-          shareName,
-          authMode,
-          ...(username ? { username } : {}),
-          ...(password ? { password } : {}),
-          createdAt,
-        });
+        const { accessScope, strictSingleUser } =
+          authMode === 'account'
+            ? resolveScopeAndStrict(sh.accessScope, sh.strictSingleUser)
+            : { accessScope: undefined, strictSingleUser: undefined };
+        const intendedClientHost =
+          authMode === 'account' && (accessScope === 'single_peer' || accessScope === 'multi_peer')
+            ? sh.intendedClientHost?.trim() || undefined
+            : undefined;
+        let username = authMode === 'account' ? (sh.username || 'AhBiShare').trim() : undefined;
+        let password = authMode === 'account' ? sh.password || undefined : undefined;
+        let encryptedCredentials =
+          authMode === 'account' && !password ? sh.encryptedCredentials : undefined;
+        let normalizedPeers: PeerAccountGrant[] | undefined;
+
+        if (authMode === 'account' && accessScope === 'multi_peer') {
+          const rawPeers = Array.isArray(sh.allowedPeers) ? sh.allowedPeers : [];
+          const cleaned = rawPeers
+            .filter((p) => Boolean((p.username || '').trim()))
+            .map((p, idx) => {
+              const pUser = p.username.trim();
+              const pPass = p.password || undefined;
+              const pIntended = (p.intendedClientHost || '').trim() || undefined;
+              const pCreatedAt = p.createdAt || createdAt;
+              const pPerm: 'full' | 'read' = p.permission === 'read' ? 'read' : 'full';
+              return {
+                id: p.id || `peer-${idx + 1}`,
+                username: pUser,
+                ...(pPass ? { password: pPass } : {}),
+                ...(!pPass && p.encryptedCredentials ? { encryptedCredentials: p.encryptedCredentials } : {}),
+                permission: pPerm,
+                ...(pIntended ? { intendedClientHost: pIntended } : {}),
+                createdAt: pCreatedAt,
+                connectionCode: encodeConnectionCode({
+                  v: 1,
+                  hostName: sourceHostName,
+                  ip: sourceIp,
+                  shareName,
+                  authMode: 'account',
+                  username: pUser,
+                  ...(pPass ? { password: pPass } : {}),
+                  createdAt: pCreatedAt,
+                  accessScope: 'multi_peer',
+                  strictSingleUser: true,
+                  ...(pIntended ? { intendedClientHost: pIntended } : {}),
+                }),
+              };
+            });
+          if (cleaned.length > 0) {
+            normalizedPeers = cleaned;
+            username = cleaned[0].username;
+            password = cleaned[0].password;
+            encryptedCredentials = !password ? cleaned[0].encryptedCredentials : undefined;
+          }
+        } else if (authMode === 'account' && accessScope === 'single_peer' && username) {
+          const singleCode = encodeConnectionCode({
+            v: 1,
+            hostName: sourceHostName,
+            ip: sourceIp,
+            shareName,
+            authMode: 'account',
+            username,
+            ...(password ? { password } : {}),
+            createdAt,
+            accessScope: 'single_peer',
+            strictSingleUser: true,
+            ...(intendedClientHost ? { intendedClientHost } : {}),
+          });
+          normalizedPeers = [
+            {
+              id: sh.allowedPeers?.[0]?.id || 'single-peer',
+              username,
+              ...(password ? { password } : {}),
+              ...(!password && encryptedCredentials ? { encryptedCredentials } : {}),
+              permission,
+              ...(intendedClientHost ? { intendedClientHost } : {}),
+              createdAt,
+              connectionCode: singleCode,
+            },
+          ];
+        }
+
+        const freshCode =
+          normalizedPeers?.[0]?.connectionCode ||
+          encodeConnectionCode({
+            v: 1,
+            hostName: sourceHostName,
+            ip: sourceIp,
+            shareName,
+            authMode,
+            ...(username ? { username } : {}),
+            ...(password ? { password } : {}),
+            createdAt,
+            ...(accessScope ? { accessScope } : {}),
+            ...(typeof strictSingleUser === 'boolean' ? { strictSingleUser } : {}),
+            ...(intendedClientHost ? { intendedClientHost } : {}),
+          });
         return {
           sourceHostName,
           sourceIp,
@@ -4687,12 +5539,10 @@ Write-Output 'SMB_SESSION_CLEANED'
           folderPath,
           uncPath: `\\\\${uncHost}\\${shareName}`,
           authMode,
-          permission: sh.permission === 'read' ? 'read' : 'full',
+          permission: normalizedPeers?.[0]?.permission || permission,
           ...(username ? { username } : {}),
           ...(password ? { password } : {}),
-          ...(authMode === 'account' && !password && sh.encryptedCredentials
-            ? { encryptedCredentials: sh.encryptedCredentials }
-            : {}),
+          ...(encryptedCredentials ? { encryptedCredentials } : {}),
           createdAt,
           updatedAt: nowIso,
           ...(ttlMinutes
@@ -4702,6 +5552,10 @@ Write-Output 'SMB_SESSION_CLEANED'
                 autoRevokeOnExpiry: Boolean(sh.autoRevokeOnExpiry),
               }
             : {}),
+          ...(accessScope ? { accessScope } : {}),
+          ...(typeof strictSingleUser === 'boolean' ? { strictSingleUser } : {}),
+          ...(intendedClientHost ? { intendedClientHost } : {}),
+          ...(normalizedPeers ? { allowedPeers: normalizedPeers } : {}),
           connectionCode: freshCode,
         };
       });
@@ -4789,15 +5643,40 @@ Write-Output 'SMB_SESSION_CLEANED'
       } else if (hp.authMode !== 'account') {
         hpEnc = undefined;
       }
+      const isHpAccount = hp.authMode === 'account';
+      const { accessScope: hpScope, strictSingleUser: hpStrict } = isHpAccount
+        ? resolveScopeAndStrict(hp.accessScope, hp.strictSingleUser)
+        : { accessScope: undefined, strictSingleUser: undefined };
+      const hpIntended = isHpAccount ? hp.intendedClientHost?.trim() || undefined : undefined;
+      const { diskPeers: hpDiskPeers, runtimePeers: hpRuntimePeers } = isHpAccount
+        ? await prepareWebAllowedPeersForDisk(hp.allowedPeers, {
+            sourceHostName: '',
+            sourceIp: '',
+            shareName: hp.shareName || 'AhBiShared',
+            createdAt: '',
+            authMode: hp.authMode,
+            accessScope: hpScope,
+            strictSingleUser: hpStrict,
+            intendedClientHost: hpIntended,
+          })
+        : { diskPeers: undefined, runtimePeers: undefined };
       diskHostPreset = {
         ...hp,
         password: '',
-        ...(hpEnc ? { encryptedCredentials: hpEnc } : {}),
+        ...(hpEnc ? { encryptedCredentials: hpEnc } : { encryptedCredentials: undefined }),
+        accessScope: hpScope,
+        strictSingleUser: hpStrict,
+        intendedClientHost: hpIntended,
+        allowedPeers: hpDiskPeers,
       };
       runtimeHostPreset = {
         ...hp,
         password: hpPass,
-        ...(hpEnc ? { encryptedCredentials: hpEnc } : {}),
+        ...(hpEnc ? { encryptedCredentials: hpEnc } : { encryptedCredentials: undefined }),
+        accessScope: hpScope,
+        strictSingleUser: hpStrict,
+        intendedClientHost: hpIntended,
+        allowedPeers: hpRuntimePeers,
       };
     }
 
@@ -4832,18 +5711,48 @@ Write-Output 'SMB_SESSION_CLEANED'
       } else if (sh.authMode !== 'account') {
         shEnc = undefined;
       }
+      const isShAccount = sh.authMode === 'account';
+      const { accessScope: shScope, strictSingleUser: shStrict } = isShAccount
+        ? resolveScopeAndStrict(sh.accessScope, sh.strictSingleUser)
+        : { accessScope: undefined, strictSingleUser: undefined };
+      const shIntended = isShAccount ? sh.intendedClientHost?.trim() || undefined : undefined;
+      const { diskPeers, runtimePeers } = isShAccount
+        ? await prepareWebAllowedPeersForDisk(sh.allowedPeers, {
+            sourceHostName: sh.sourceHostName,
+            sourceIp: sh.sourceIp,
+            shareName: sh.shareName,
+            createdAt: sh.createdAt,
+            authMode: sh.authMode,
+            accessScope: shScope,
+            strictSingleUser: shStrict,
+            intendedClientHost: shIntended,
+          })
+        : { diskPeers: undefined, runtimePeers: undefined };
       const cleanDiskShare = sanitizeLocationShareForSim({
         ...sh,
         ...(shUser ? { username: shUser } : {}),
         ...(shEnc ? { encryptedCredentials: shEnc } : { encryptedCredentials: undefined }),
+        accessScope: shScope,
+        strictSingleUser: shStrict,
+        intendedClientHost: shIntended,
+        allowedPeers: diskPeers,
       });
       diskShares.push(cleanDiskShare);
       runtimeShares.push({
         ...sh,
         ...(shUser ? { username: shUser } : {}),
-        ...(shPass ? { password: shPass } : {}),
-        ...(shEnc ? { encryptedCredentials: shEnc } : {}),
-        connectionCode: shPass ? rehydrateCodeWithPassword({ ...sh, username: shUser }, shPass) : sh.connectionCode,
+        ...(isShAccount && shPass ? { password: shPass } : { password: undefined }),
+        ...(shEnc ? { encryptedCredentials: shEnc } : { encryptedCredentials: undefined }),
+        accessScope: shScope,
+        strictSingleUser: shStrict,
+        intendedClientHost: shIntended,
+        allowedPeers: runtimePeers,
+        connectionCode: shPass
+          ? rehydrateCodeWithPassword(
+              { ...sh, username: shUser, accessScope: shScope, strictSingleUser: shStrict, intendedClientHost: shIntended },
+              shPass
+            )
+          : sh.connectionCode,
       });
     }
 
@@ -4963,10 +5872,32 @@ Write-Output 'SMB_SESSION_CLEANED'
       if (hp.authMode === 'account' && !hpPass) {
         hpPass = runtimeLocationHostPasswordCache.get(found.profileId) || '';
       }
+      const isHpAccount = hp.authMode === 'account';
+      const { accessScope: hpScope, strictSingleUser: hpStrict } = isHpAccount
+        ? resolveScopeAndStrict(hp.accessScope, hp.strictSingleUser)
+        : { accessScope: undefined, strictSingleUser: undefined };
+      const hpIntended = isHpAccount ? hp.intendedClientHost?.trim() || undefined : undefined;
+      const hydratedHpPeers = isHpAccount
+        ? await hydrateWebAllowedPeers(hp.allowedPeers, {
+            sourceHostName: '',
+            sourceIp: '',
+            shareName: hp.shareName || 'AhBiShared',
+            createdAt: '',
+            authMode: hp.authMode,
+            accessScope: hpScope,
+            strictSingleUser: hpStrict,
+            intendedClientHost: hpIntended,
+          })
+        : undefined;
       hydratedHostPreset = {
         ...hp,
         username: hpUser,
-        password: hp.authMode === 'account' ? hpPass : '',
+        password: isHpAccount ? hpPass : '',
+        encryptedCredentials: isHpAccount ? hp.encryptedCredentials : undefined,
+        accessScope: hpScope,
+        strictSingleUser: hpStrict,
+        intendedClientHost: hpIntended,
+        allowedPeers: hydratedHpPeers,
       };
     }
 
@@ -4994,11 +5925,38 @@ Write-Output 'SMB_SESSION_CLEANED'
           getCachedPassword('LOCATION', s.shareName) ||
           '';
       }
+      const isShAccount = s.authMode === 'account';
+      const { accessScope: shScope, strictSingleUser: shStrict } = isShAccount
+        ? resolveScopeAndStrict(s.accessScope, s.strictSingleUser)
+        : { accessScope: undefined, strictSingleUser: undefined };
+      const shIntended = isShAccount ? s.intendedClientHost?.trim() || undefined : undefined;
+      const hydratedPeers = isShAccount
+        ? await hydrateWebAllowedPeers(s.allowedPeers, {
+            sourceHostName: s.sourceHostName,
+            sourceIp: s.sourceIp,
+            shareName: s.shareName,
+            createdAt: s.createdAt,
+            authMode: s.authMode,
+            accessScope: shScope,
+            strictSingleUser: shStrict,
+            intendedClientHost: shIntended,
+          })
+        : undefined;
       hydratedShares.push({
         ...s,
         ...(shUser ? { username: shUser } : {}),
-        ...(s.authMode === 'account' && shPass ? { password: shPass } : {}),
-        connectionCode: shPass ? rehydrateCodeWithPassword({ ...s, username: shUser }, shPass) : s.connectionCode,
+        ...(isShAccount && shPass ? { password: shPass } : { password: undefined }),
+        encryptedCredentials: isShAccount ? s.encryptedCredentials : undefined,
+        accessScope: shScope,
+        strictSingleUser: shStrict,
+        intendedClientHost: shIntended,
+        allowedPeers: hydratedPeers,
+        connectionCode: shPass
+          ? rehydrateCodeWithPassword(
+              { ...s, username: shUser, accessScope: shScope, strictSingleUser: shStrict, intendedClientHost: shIntended },
+              shPass
+            )
+          : s.connectionCode,
       });
     }
 
@@ -5078,7 +6036,35 @@ Write-Output 'SMB_SESSION_CLEANED'
       ...profile,
       schemaVersion: 1 as const,
       kind: 'ahbishare-location-profile',
-      ...(profile.hostPreset ? { hostPreset: { ...profile.hostPreset, password: '' } } : {}),
+      ...(profile.hostPreset
+        ? {
+            hostPreset: {
+              ...profile.hostPreset,
+              password: '',
+              ...(Array.isArray(profile.hostPreset.allowedPeers)
+                ? {
+                    allowedPeers: profile.hostPreset.allowedPeers.map((peer) => ({
+                      ...peer,
+                      password: '',
+                      ...(peer.connectionCode
+                        ? {
+                            connectionCode: stripPasswordFromCode(peer.connectionCode, {
+                              shareName: profile.hostPreset!.shareName,
+                              authMode: profile.hostPreset!.authMode,
+                              username: peer.username,
+                              createdAt: peer.createdAt || '',
+                              accessScope: profile.hostPreset!.accessScope,
+                              strictSingleUser: profile.hostPreset!.strictSingleUser,
+                              intendedClientHost: peer.intendedClientHost,
+                            }),
+                          }
+                        : {}),
+                    })),
+                  }
+                : {}),
+            },
+          }
+        : {}),
       savedShares: profile.savedShares.map((s) => sanitizeLocationShareForSim(s)),
       clientTargets: profile.clientTargets.map((ct) => ({
         targetHost: ct.targetHost,
@@ -5408,8 +6394,13 @@ Write-Output 'SMB_SESSION_CLEANED'
     for (let i = 0; i < shares.length; i++) {
       const sh = shares[i];
       const checks: LocationPreflightSubCheck[] = [];
+      const shIsIsolated =
+        sh.authMode === 'account' &&
+        (sh.accessScope === 'single_peer' || sh.accessScope === 'multi_peer' || Boolean(sh.strictSingleUser));
       const shareNameErr = validateShareName(sh.shareName || '');
-      const folderPathErr = validateFolderPath(sh.folderPath || '');
+      const folderPathErr = shIsIsolated
+        ? validateIsolatedFolderPath(sh.folderPath || '')
+        : validateFolderPath(sh.folderPath || '');
 
       if (shareNameErr || folderPathErr) {
         checks.push({
@@ -5579,16 +6570,39 @@ Write-Output 'SMB_SESSION_CLEANED'
         getCachedPassword('LOCATION', sh.shareName) ||
         '';
       if (sh.authMode === 'account') {
-        const hasCreds = Boolean((sh.username || '').trim() && resolvedSharePwd);
+        const peerList = Array.isArray(sh.allowedPeers) ? sh.allowedPeers : [];
+        const hasValidPeers =
+          peerList.length > 0 &&
+          peerList.every((peer) => {
+            const pUser = (peer.username || '').trim();
+            const pCodePwd = peer.connectionCode ? decodeConnectionCode(peer.connectionCode)?.password || '' : '';
+            const pPwd =
+              peer.password ||
+              pCodePwd ||
+              getCachedPeerPassword(sh.sourceHostName || netInfo.hostname, sh.shareName, pUser) ||
+              getCachedPeerPassword(netInfo.hostname, sh.shareName, pUser) ||
+              getCachedPeerPassword('LOCATION', sh.shareName, pUser) ||
+              (peerList.length === 1 ? resolvedSharePwd : '');
+            return Boolean(pUser && pPwd);
+          });
+        const isMultiPeer = sh.accessScope === 'multi_peer' || peerList.length > 1;
+        const hasCreds = isMultiPeer
+          ? hasValidPeers
+          : Boolean((sh.username || '').trim() && (resolvedSharePwd || hasValidPeers));
         checks.push({
           key: 'credentials',
           label: tx('보안 계정 자격증명', 'Secure Account Credentials'),
           status: hasCreds ? 'pass' : 'fail',
           detail: hasCreds
-            ? tx(
-                `계정 '${sh.username || 'AhBiShare'}' 및 복호화된 비밀번호 준비됨 (${sh.permission === 'full' ? '읽기/쓰기' : '읽기 전용'}).`,
-                `Account '${sh.username || 'AhBiShare'}' and decrypted password ready (${sh.permission === 'full' ? 'Read/Write' : 'Read-Only'}).`
-              )
+            ? isMultiPeer
+              ? tx(
+                  `팀원 ${peerList.length}명 개별 격리 계정 및 복호화된 비밀번호 준비됨.`,
+                  `All ${peerList.length} isolated peer accounts and decrypted passwords are ready.`
+                )
+              : tx(
+                  `계정 '${sh.username || peerList[0]?.username || 'AhBiShare'}' 및 복호화된 비밀번호 준비됨 (${sh.permission === 'full' ? '읽기/쓰기' : '읽기 전용'}).`,
+                  `Account '${sh.username || peerList[0]?.username || 'AhBiShare'}' and decrypted password ready (${sh.permission === 'full' ? 'Read/Write' : 'Read-Only'}).`
+                )
             : tx(
                 '보안 계정 모드의 비밀번호를 복원할 수 없습니다. 프로필 [내용 수정]에서 비밀번호를 입력하세요.',
                 'Cannot restore password for Secure Account mode. Enter a password in profile [Edit Details].'
@@ -5902,7 +6916,30 @@ Write-Output 'SMB_SESSION_CLEANED'
         getCachedPassword(netInfo.hostname, sh.shareName) ||
         getCachedPassword('LOCATION', sh.shareName) ||
         '';
-      if (sh.authMode === 'account' && !resolvedSharePwd) {
+      const resolvedPeers = Array.isArray(sh.allowedPeers)
+        ? sh.allowedPeers.map((peer) => {
+            const pUser = (peer.username || '').trim();
+            const pCodePwd = peer.connectionCode ? decodeConnectionCode(peer.connectionCode)?.password || '' : '';
+            const pPwd =
+              peer.password ||
+              pCodePwd ||
+              getCachedPeerPassword(sh.sourceHostName || netInfo.hostname, sh.shareName, pUser) ||
+              getCachedPeerPassword(netInfo.hostname, sh.shareName, pUser) ||
+              getCachedPeerPassword('LOCATION', sh.shareName, pUser) ||
+              ((sh.allowedPeers?.length || 0) === 1 ? resolvedSharePwd : '');
+            return {
+              ...peer,
+              ...(pPwd ? { password: pPwd } : {}),
+            };
+          })
+        : undefined;
+      const effectiveSharePwd = resolvedSharePwd || resolvedPeers?.[0]?.password || '';
+      const hasMultiPeerCreds =
+        sh.accessScope === 'multi_peer' &&
+        Array.isArray(resolvedPeers) &&
+        resolvedPeers.length > 0 &&
+        resolvedPeers.every((p) => Boolean(p.username?.trim() && p.password));
+      if (sh.authMode === 'account' && !effectiveSharePwd && !hasMultiPeerCreds) {
         failedShares++;
         details.push({
           kind: 'share',
@@ -5920,10 +6957,14 @@ Write-Output 'SMB_SESSION_CLEANED'
         shareName: sh.shareName,
         authMode: sh.authMode,
         permission: sh.permission,
-        username: sh.username || 'AhBiShare',
-        password: resolvedSharePwd,
+        username: sh.username || resolvedPeers?.[0]?.username || 'AhBiShare',
+        password: effectiveSharePwd,
         ttlMinutes: sh.ttlMinutes,
         autoRevokeOnExpiry: sh.autoRevokeOnExpiry,
+        ...(sh.accessScope ? { accessScope: sh.accessScope } : {}),
+        ...(typeof sh.strictSingleUser === 'boolean' ? { strictSingleUser: sh.strictSingleUser } : {}),
+        ...(sh.intendedClientHost ? { intendedClientHost: sh.intendedClientHost } : {}),
+        ...(resolvedPeers ? { allowedPeers: resolvedPeers } : {}),
       };
       try {
         const res = await this.runHostOneClick(hostCfg, netInfo, (steps) => callbacks?.onHostSteps?.(steps));

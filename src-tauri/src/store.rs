@@ -235,6 +235,21 @@ fn val_str<'a>(obj: &'a Value, key: &str) -> &'a str {
     obj.get(key).and_then(|v| v.as_str()).unwrap_or("")
 }
 
+fn normalize_access_scope_opt(raw_scope: Option<&str>, strict_single: Option<bool>) -> Option<&'static str> {
+    match raw_scope.unwrap_or("") {
+        "single_peer" => Some("single_peer"),
+        "multi_peer" => Some("multi_peer"),
+        "standard" => Some("standard"),
+        _ => {
+            if strict_single == Some(true) {
+                Some("single_peer")
+            } else {
+                None
+            }
+        }
+    }
+}
+
 fn build_sanitized_connection_code(
     entry: &Value,
     plain_username: &str,
@@ -284,6 +299,32 @@ fn build_sanitized_connection_code(
                 now_iso_utc()
             }
         });
+    let raw_scope = entry
+        .get("accessScope")
+        .and_then(|v| v.as_str())
+        .or_else(|| decoded.as_ref().and_then(|d| d.get("accessScope")).and_then(|v| v.as_str()));
+    let strict_opt = entry
+        .get("strictSingleUser")
+        .and_then(|v| v.as_bool())
+        .or_else(|| decoded.as_ref().and_then(|d| d.get("strictSingleUser")).and_then(|v| v.as_bool()));
+    let access_scope = normalize_access_scope_opt(raw_scope, strict_opt);
+    let strict_single = strict_opt.or_else(|| match access_scope {
+        Some("single_peer") | Some("multi_peer") => Some(true),
+        _ => None,
+    });
+    let intended_client_host = entry
+        .get("intendedClientHost")
+        .and_then(|v| v.as_str())
+        .map(|s| s.trim())
+        .filter(|s| !s.is_empty())
+        .or_else(|| {
+            decoded
+                .as_ref()
+                .and_then(|d| d.get("intendedClientHost"))
+                .and_then(|v| v.as_str())
+                .map(|s| s.trim())
+                .filter(|s| !s.is_empty())
+        });
 
     let mut map = Map::new();
     map.insert("v".into(), json!(v_num));
@@ -302,6 +343,15 @@ fn build_sanitized_connection_code(
         map.insert("username".into(), json!(plain_username));
     }
     map.insert("createdAt".into(), json!(created_at));
+    if let Some(sc) = access_scope {
+        map.insert("accessScope".into(), json!(sc));
+    }
+    if let Some(st) = strict_single {
+        map.insert("strictSingleUser".into(), json!(st));
+    }
+    if let Some(ich) = intended_client_host {
+        map.insert("intendedClientHost".into(), json!(ich));
+    }
     encode_token_payload(&Value::Object(map))
 }
 
@@ -355,6 +405,32 @@ fn build_rehydrated_connection_code(entry: &Value, username: &str, password: &st
                 now_iso_utc()
             }
         });
+    let raw_scope = entry
+        .get("accessScope")
+        .and_then(|v| v.as_str())
+        .or_else(|| decoded.as_ref().and_then(|d| d.get("accessScope")).and_then(|v| v.as_str()));
+    let strict_opt = entry
+        .get("strictSingleUser")
+        .and_then(|v| v.as_bool())
+        .or_else(|| decoded.as_ref().and_then(|d| d.get("strictSingleUser")).and_then(|v| v.as_bool()));
+    let access_scope = normalize_access_scope_opt(raw_scope, strict_opt);
+    let strict_single = strict_opt.or_else(|| match access_scope {
+        Some("single_peer") | Some("multi_peer") => Some(true),
+        _ => None,
+    });
+    let intended_client_host = entry
+        .get("intendedClientHost")
+        .and_then(|v| v.as_str())
+        .map(|s| s.trim())
+        .filter(|s| !s.is_empty())
+        .or_else(|| {
+            decoded
+                .as_ref()
+                .and_then(|d| d.get("intendedClientHost"))
+                .and_then(|v| v.as_str())
+                .map(|s| s.trim())
+                .filter(|s| !s.is_empty())
+        });
 
     let mut map = Map::new();
     map.insert("v".into(), json!(v_num));
@@ -369,6 +445,15 @@ fn build_rehydrated_connection_code(entry: &Value, username: &str, password: &st
         map.insert("password".into(), json!(password));
     }
     map.insert("createdAt".into(), json!(created_at));
+    if let Some(sc) = access_scope {
+        map.insert("accessScope".into(), json!(sc));
+    }
+    if let Some(st) = strict_single {
+        map.insert("strictSingleUser".into(), json!(st));
+    }
+    if let Some(ich) = intended_client_host {
+        map.insert("intendedClientHost".into(), json!(ich));
+    }
     encode_token_payload(&Value::Object(map))
 }
 
@@ -1471,6 +1556,276 @@ fn sanitize_troubleshoot_tickets(raw_list: Option<&Value>, locale: &str) -> Opti
     }
 }
 
+struct ShareIsolationContext<'a> {
+    source_host: &'a str,
+    source_ip: &'a str,
+    share_name: &'a str,
+    created_at: &'a str,
+    auth_mode: &'a str,
+    access_scope: Option<&'static str>,
+    strict_single_user: Option<bool>,
+    intended_client_host: &'a str,
+}
+
+fn prepare_allowed_peers_for_disk(
+    raw_peers: Option<&Value>,
+    ctx: &ShareIsolationContext<'_>,
+) -> Option<Value> {
+    if ctx.auth_mode != "account" {
+        return None;
+    }
+    let arr = raw_peers?.as_array()?;
+    if arr.is_empty() {
+        return None;
+    }
+    let mut out = Vec::new();
+    for (idx, p) in arr.iter().enumerate() {
+        let Some(p_obj) = p.as_object() else { continue };
+        let p_code_raw = p_obj.get("connectionCode").and_then(|v| v.as_str()).unwrap_or("");
+        let p_decoded = decode_token_payload(p_code_raw);
+        let p_user = p_obj
+            .get("username")
+            .and_then(|v| v.as_str())
+            .map(|s| s.trim())
+            .filter(|s| !s.is_empty())
+            .or_else(|| {
+                p_decoded
+                    .as_ref()
+                    .and_then(|d| d.get("username"))
+                    .and_then(|v| v.as_str())
+                    .map(|s| s.trim())
+            })
+            .unwrap_or("");
+        if p_user.is_empty() {
+            continue;
+        }
+        let p_pass = p_obj
+            .get("password")
+            .and_then(|v| v.as_str())
+            .filter(|s| !s.is_empty())
+            .or_else(|| {
+                p_decoded
+                    .as_ref()
+                    .and_then(|d| d.get("password"))
+                    .and_then(|v| v.as_str())
+            })
+            .unwrap_or("");
+        let p_enc = resolve_encrypted_credentials_for_disk(
+            ctx.auth_mode,
+            p_user,
+            p_pass,
+            p_obj.get("encryptedCredentials"),
+        );
+        let p_intended = p_obj
+            .get("intendedClientHost")
+            .and_then(|v| v.as_str())
+            .map(|s| s.trim())
+            .filter(|s| !s.is_empty())
+            .or_else(|| {
+                p_decoded
+                    .as_ref()
+                    .and_then(|d| d.get("intendedClientHost"))
+                    .and_then(|v| v.as_str())
+                    .map(|s| s.trim())
+            })
+            .unwrap_or("");
+        let has_endpoint =
+            !p_code_raw.is_empty() || !ctx.source_host.is_empty() || !ctx.source_ip.is_empty();
+        let mut peer_map = Map::new();
+        peer_map.insert(
+            "id".into(),
+            json!(p_obj
+                .get("id")
+                .and_then(|v| v.as_str())
+                .filter(|s| !s.is_empty())
+                .map(|s| s.to_string())
+                .unwrap_or_else(|| format!("peer-{}", idx + 1))),
+        );
+        peer_map.insert("username".into(), json!(p_user));
+        peer_map.insert(
+            "permission".into(),
+            json!(if p_obj.get("permission").and_then(|v| v.as_str()) == Some("read") {
+                "read"
+            } else {
+                "full"
+            }),
+        );
+        if !p_intended.is_empty() {
+            peer_map.insert("intendedClientHost".into(), json!(p_intended));
+        }
+        if let Some(ca) = p_obj.get("createdAt").and_then(|v| v.as_str()).filter(|s| !s.is_empty()) {
+            peer_map.insert("createdAt".into(), json!(ca));
+        }
+        if let Some(enc) = p_enc {
+            peer_map.insert("encryptedCredentials".into(), enc);
+        }
+        if has_endpoint {
+            let mut code_ctx = Map::new();
+            code_ctx.insert("sourceHostName".into(), json!(ctx.source_host));
+            code_ctx.insert("sourceIp".into(), json!(ctx.source_ip));
+            code_ctx.insert("shareName".into(), json!(ctx.share_name));
+            code_ctx.insert("createdAt".into(), json!(ctx.created_at));
+            code_ctx.insert("authMode".into(), json!(ctx.auth_mode));
+            if let Some(sc) = ctx.access_scope {
+                code_ctx.insert("accessScope".into(), json!(sc));
+            }
+            if let Some(st) = ctx.strict_single_user {
+                code_ctx.insert("strictSingleUser".into(), json!(st));
+            }
+            let effective_intended = if !p_intended.is_empty() {
+                p_intended
+            } else {
+                ctx.intended_client_host
+            };
+            if !effective_intended.is_empty() {
+                code_ctx.insert("intendedClientHost".into(), json!(effective_intended));
+            }
+            if !p_code_raw.is_empty() {
+                code_ctx.insert("connectionCode".into(), json!(p_code_raw));
+            }
+            peer_map.insert(
+                "connectionCode".into(),
+                json!(build_sanitized_connection_code(
+                    &Value::Object(code_ctx),
+                    p_user,
+                    ctx.auth_mode
+                )),
+            );
+        }
+        out.push(Value::Object(peer_map));
+    }
+    if out.is_empty() {
+        None
+    } else {
+        Some(Value::Array(out))
+    }
+}
+
+fn hydrate_allowed_peers(
+    raw_peers: Option<&Value>,
+    ctx: &ShareIsolationContext<'_>,
+) -> Option<Value> {
+    if ctx.auth_mode != "account" {
+        return None;
+    }
+    let arr = raw_peers?.as_array()?;
+    if arr.is_empty() {
+        return None;
+    }
+    let mut out = Vec::new();
+    for (idx, raw) in arr.iter().enumerate() {
+        let Some(p_obj) = raw.as_object() else { continue };
+        let mut p_user = p_obj
+            .get("username")
+            .and_then(|v| v.as_str())
+            .map(|s| s.trim())
+            .unwrap_or("")
+            .to_string();
+        let mut p_pass = String::new();
+        let mut p_dec_failed = false;
+
+        if ctx.auth_mode == "account" {
+            if let Some(enc) = p_obj.get("encryptedCredentials") {
+                let (ok, dec_u, dec_p) = decrypt_credentials(enc);
+                if ok {
+                    if p_user.is_empty() {
+                        p_user = dec_u;
+                    }
+                    p_pass = dec_p;
+                } else {
+                    p_dec_failed = true;
+                }
+            } else if let Some(raw_p) = p_obj.get("password").and_then(|v| v.as_str()).filter(|s| !s.is_empty()) {
+                p_pass = raw_p.to_string();
+            }
+        }
+
+        let p_intended = p_obj
+            .get("intendedClientHost")
+            .and_then(|v| v.as_str())
+            .map(|s| s.trim())
+            .filter(|s| !s.is_empty())
+            .unwrap_or("");
+        let p_code_raw = p_obj.get("connectionCode").and_then(|v| v.as_str()).unwrap_or("");
+        let has_endpoint =
+            !p_code_raw.is_empty() || !ctx.source_host.is_empty() || !ctx.source_ip.is_empty();
+
+        let mut peer_map = Map::new();
+        peer_map.insert(
+            "id".into(),
+            json!(p_obj
+                .get("id")
+                .and_then(|v| v.as_str())
+                .filter(|s| !s.is_empty())
+                .map(|s| s.to_string())
+                .unwrap_or_else(|| format!("peer-{}", idx + 1))),
+        );
+        peer_map.insert("username".into(), json!(p_user));
+        if !p_pass.is_empty() {
+            peer_map.insert("password".into(), json!(p_pass));
+        }
+        peer_map.insert(
+            "permission".into(),
+            json!(if p_obj.get("permission").and_then(|v| v.as_str()) == Some("read") {
+                "read"
+            } else {
+                "full"
+            }),
+        );
+        if !p_intended.is_empty() {
+            peer_map.insert("intendedClientHost".into(), json!(p_intended));
+        }
+        if let Some(ca) = p_obj.get("createdAt").and_then(|v| v.as_str()).filter(|s| !s.is_empty()) {
+            peer_map.insert("createdAt".into(), json!(ca));
+        }
+        if let Some(enc) = p_obj.get("encryptedCredentials").filter(|v| !v.is_null()) {
+            peer_map.insert("encryptedCredentials".into(), enc.clone());
+        }
+        if has_endpoint {
+            let mut code_ctx = Map::new();
+            code_ctx.insert("sourceHostName".into(), json!(ctx.source_host));
+            code_ctx.insert("sourceIp".into(), json!(ctx.source_ip));
+            code_ctx.insert("shareName".into(), json!(ctx.share_name));
+            code_ctx.insert("createdAt".into(), json!(ctx.created_at));
+            code_ctx.insert("authMode".into(), json!(ctx.auth_mode));
+            if let Some(sc) = ctx.access_scope {
+                code_ctx.insert("accessScope".into(), json!(sc));
+            }
+            if let Some(st) = ctx.strict_single_user {
+                code_ctx.insert("strictSingleUser".into(), json!(st));
+            }
+            let effective_intended = if !p_intended.is_empty() {
+                p_intended
+            } else {
+                ctx.intended_client_host
+            };
+            if !effective_intended.is_empty() {
+                code_ctx.insert("intendedClientHost".into(), json!(effective_intended));
+            }
+            if !p_code_raw.is_empty() {
+                code_ctx.insert("connectionCode".into(), json!(p_code_raw));
+            }
+            peer_map.insert(
+                "connectionCode".into(),
+                json!(build_rehydrated_connection_code(
+                    &Value::Object(code_ctx),
+                    &p_user,
+                    &p_pass
+                )),
+            );
+        }
+        if p_dec_failed {
+            peer_map.insert("decryptionFailed".into(), json!(true));
+        }
+        out.push(Value::Object(peer_map));
+    }
+    if out.is_empty() {
+        None
+    } else {
+        Some(Value::Array(out))
+    }
+}
+
 pub fn prepare_disk_document(doc: &Value, locale: &str) -> Value {
     let now_iso = now_iso_utc();
     let mut serialized_shares = Vec::new();
@@ -1550,6 +1905,63 @@ pub fn prepare_disk_document(doc: &Value, locale: &str) -> Value {
                 }
             };
 
+            let raw_scope = if auth_mode == "account" {
+                item.get("accessScope")
+                    .and_then(|v| v.as_str())
+                    .or_else(|| decoded.as_ref().and_then(|d| d.get("accessScope")).and_then(|v| v.as_str()))
+            } else {
+                None
+            };
+            let strict_opt = if auth_mode == "account" {
+                item.get("strictSingleUser")
+                    .and_then(|v| v.as_bool())
+                    .or_else(|| decoded.as_ref().and_then(|d| d.get("strictSingleUser")).and_then(|v| v.as_bool()))
+            } else {
+                None
+            };
+            let access_scope = if auth_mode == "account" {
+                normalize_access_scope_opt(raw_scope, strict_opt)
+            } else {
+                None
+            };
+            let strict_single = if auth_mode == "account" {
+                strict_opt.or_else(|| match access_scope {
+                    Some("single_peer") | Some("multi_peer") => Some(true),
+                    _ => None,
+                })
+            } else {
+                None
+            };
+            let intended_client_host = if auth_mode == "account" {
+                item.get("intendedClientHost")
+                    .and_then(|v| v.as_str())
+                    .map(|s| s.trim())
+                    .filter(|s| !s.is_empty())
+                    .or_else(|| {
+                        decoded
+                            .as_ref()
+                            .and_then(|d| d.get("intendedClientHost"))
+                            .and_then(|v| v.as_str())
+                            .map(|s| s.trim())
+                            .filter(|s| !s.is_empty())
+                    })
+                    .unwrap_or("")
+            } else {
+                ""
+            };
+            let created_at_str = val_str(item, "createdAt");
+            let peer_ctx = ShareIsolationContext {
+                source_host: &source_host,
+                source_ip: &source_ip,
+                share_name,
+                created_at: created_at_str,
+                auth_mode,
+                access_scope,
+                strict_single_user: strict_single,
+                intended_client_host,
+            };
+            let allowed_peers = prepare_allowed_peers_for_disk(item.get("allowedPeers"), &peer_ctx);
+
             let mut entry = Map::new();
             entry.insert("sourceHostName".into(), json!(source_host));
             entry.insert("sourceIp".into(), json!(source_ip));
@@ -1571,7 +1983,7 @@ pub fn prepare_disk_document(doc: &Value, locale: &str) -> Value {
             if let Some(enc) = enc_creds {
                 entry.insert("encryptedCredentials".into(), enc);
             }
-            entry.insert("createdAt".into(), json!(val_str(item, "createdAt")));
+            entry.insert("createdAt".into(), json!(created_at_str));
             let updated_at = {
                 let u = val_str(item, "updatedAt");
                 if !u.is_empty() { u } else { &now_iso }
@@ -1586,6 +1998,18 @@ pub fn prepare_disk_document(doc: &Value, locale: &str) -> Value {
             }
             if let Some(ar) = item.get("autoRevokeOnExpiry").and_then(|v| v.as_bool()) {
                 entry.insert("autoRevokeOnExpiry".into(), json!(ar));
+            }
+            if let Some(sc) = access_scope {
+                entry.insert("accessScope".into(), json!(sc));
+            }
+            if let Some(st) = strict_single {
+                entry.insert("strictSingleUser".into(), json!(st));
+            }
+            if !intended_client_host.is_empty() {
+                entry.insert("intendedClientHost".into(), json!(intended_client_host));
+            }
+            if let Some(ap) = allowed_peers {
+                entry.insert("allowedPeers".into(), ap);
             }
             entry.insert(
                 "connectionCode".into(),
@@ -1668,9 +2092,69 @@ pub fn hydrate_runtime_document(disk_doc: &Value, locale: &str) -> Value {
                 }
             }
 
+            let source_host = val_str(raw, "sourceHostName");
+            let source_ip = val_str(raw, "sourceIp");
+            let created_at_str = val_str(raw, "createdAt");
+            let decoded = decode_token_payload(val_str(raw, "connectionCode"));
+            let raw_scope = if auth_mode == "account" {
+                raw.get("accessScope")
+                    .and_then(|v| v.as_str())
+                    .or_else(|| decoded.as_ref().and_then(|d| d.get("accessScope")).and_then(|v| v.as_str()))
+            } else {
+                None
+            };
+            let strict_opt = if auth_mode == "account" {
+                raw.get("strictSingleUser")
+                    .and_then(|v| v.as_bool())
+                    .or_else(|| decoded.as_ref().and_then(|d| d.get("strictSingleUser")).and_then(|v| v.as_bool()))
+            } else {
+                None
+            };
+            let access_scope = if auth_mode == "account" {
+                normalize_access_scope_opt(raw_scope, strict_opt)
+            } else {
+                None
+            };
+            let strict_single = if auth_mode == "account" {
+                strict_opt.or_else(|| match access_scope {
+                    Some("single_peer") | Some("multi_peer") => Some(true),
+                    _ => None,
+                })
+            } else {
+                None
+            };
+            let intended_client_host = if auth_mode == "account" {
+                raw.get("intendedClientHost")
+                    .and_then(|v| v.as_str())
+                    .map(|s| s.trim())
+                    .filter(|s| !s.is_empty())
+                    .or_else(|| {
+                        decoded
+                            .as_ref()
+                            .and_then(|d| d.get("intendedClientHost"))
+                            .and_then(|v| v.as_str())
+                            .map(|s| s.trim())
+                            .filter(|s| !s.is_empty())
+                    })
+                    .unwrap_or("")
+            } else {
+                ""
+            };
+            let peer_ctx = ShareIsolationContext {
+                source_host,
+                source_ip,
+                share_name,
+                created_at: created_at_str,
+                auth_mode,
+                access_scope,
+                strict_single_user: strict_single,
+                intended_client_host,
+            };
+            let allowed_peers = hydrate_allowed_peers(raw.get("allowedPeers"), &peer_ctx);
+
             let mut entry = Map::new();
-            entry.insert("sourceHostName".into(), json!(val_str(raw, "sourceHostName")));
-            entry.insert("sourceIp".into(), json!(val_str(raw, "sourceIp")));
+            entry.insert("sourceHostName".into(), json!(source_host));
+            entry.insert("sourceIp".into(), json!(source_ip));
             entry.insert("shareName".into(), json!(share_name));
             entry.insert("folderPath".into(), json!(val_str(raw, "folderPath")));
             entry.insert("uncPath".into(), json!(val_str(raw, "uncPath")));
@@ -1689,10 +2173,12 @@ pub fn hydrate_runtime_document(disk_doc: &Value, locale: &str) -> Value {
             if !password.is_empty() {
                 entry.insert("password".into(), json!(password));
             }
-            if let Some(enc) = raw.get("encryptedCredentials").filter(|v| !v.is_null()) {
-                entry.insert("encryptedCredentials".into(), enc.clone());
+            if auth_mode == "account" {
+                if let Some(enc) = raw.get("encryptedCredentials").filter(|v| !v.is_null()) {
+                    entry.insert("encryptedCredentials".into(), enc.clone());
+                }
             }
-            entry.insert("createdAt".into(), json!(val_str(raw, "createdAt")));
+            entry.insert("createdAt".into(), json!(created_at_str));
             let updated_at = {
                 let u = val_str(raw, "updatedAt");
                 if !u.is_empty() { u } else { doc_updated }
@@ -1707,6 +2193,18 @@ pub fn hydrate_runtime_document(disk_doc: &Value, locale: &str) -> Value {
             }
             if let Some(ar) = raw.get("autoRevokeOnExpiry").and_then(|v| v.as_bool()) {
                 entry.insert("autoRevokeOnExpiry".into(), json!(ar));
+            }
+            if let Some(sc) = access_scope {
+                entry.insert("accessScope".into(), json!(sc));
+            }
+            if let Some(st) = strict_single {
+                entry.insert("strictSingleUser".into(), json!(st));
+            }
+            if !intended_client_host.is_empty() {
+                entry.insert("intendedClientHost".into(), json!(intended_client_host));
+            }
+            if let Some(ap) = allowed_peers {
+                entry.insert("allowedPeers".into(), ap);
             }
             entry.insert(
                 "connectionCode".into(),
@@ -1929,6 +2427,55 @@ fn prepare_location_host_preset_for_disk(preset: Option<&Value>) -> Option<Value
         obj.get("encryptedCredentials"),
     );
 
+    let share_name = obj
+        .get("shareName")
+        .and_then(|v| v.as_str())
+        .filter(|s| !s.is_empty())
+        .unwrap_or("AhBiShared");
+    let raw_scope = if auth_mode == "account" {
+        obj.get("accessScope").and_then(|v| v.as_str())
+    } else {
+        None
+    };
+    let strict_opt = if auth_mode == "account" {
+        obj.get("strictSingleUser").and_then(|v| v.as_bool())
+    } else {
+        None
+    };
+    let access_scope = if auth_mode == "account" {
+        normalize_access_scope_opt(raw_scope, strict_opt)
+    } else {
+        None
+    };
+    let strict_single = if auth_mode == "account" {
+        strict_opt.or_else(|| match access_scope {
+            Some("single_peer") | Some("multi_peer") => Some(true),
+            _ => None,
+        })
+    } else {
+        None
+    };
+    let intended_client_host = if auth_mode == "account" {
+        obj.get("intendedClientHost")
+            .and_then(|v| v.as_str())
+            .map(|s| s.trim())
+            .filter(|s| !s.is_empty())
+            .unwrap_or("")
+    } else {
+        ""
+    };
+    let peer_ctx = ShareIsolationContext {
+        source_host: "",
+        source_ip: "",
+        share_name,
+        created_at: "",
+        auth_mode,
+        access_scope,
+        strict_single_user: strict_single,
+        intended_client_host,
+    };
+    let allowed_peers = prepare_allowed_peers_for_disk(obj.get("allowedPeers"), &peer_ctx);
+
     let mut out = Map::new();
     out.insert(
         "folderPath".into(),
@@ -1938,14 +2485,7 @@ fn prepare_location_host_preset_for_disk(preset: Option<&Value>) -> Option<Value
             .filter(|s| !s.is_empty())
             .unwrap_or(r"C:\AhBiShared")),
     );
-    out.insert(
-        "shareName".into(),
-        json!(obj
-            .get("shareName")
-            .and_then(|v| v.as_str())
-            .filter(|s| !s.is_empty())
-            .unwrap_or("AhBiShared")),
-    );
+    out.insert("shareName".into(), json!(share_name));
     out.insert("authMode".into(), json!(auth_mode));
     out.insert(
         "permission".into(),
@@ -1964,6 +2504,18 @@ fn prepare_location_host_preset_for_disk(preset: Option<&Value>) -> Option<Value
     }
     if let Some(ar) = obj.get("autoRevokeOnExpiry").and_then(|v| v.as_bool()) {
         out.insert("autoRevokeOnExpiry".into(), json!(ar));
+    }
+    if let Some(sc) = access_scope {
+        out.insert("accessScope".into(), json!(sc));
+    }
+    if let Some(st) = strict_single {
+        out.insert("strictSingleUser".into(), json!(st));
+    }
+    if !intended_client_host.is_empty() {
+        out.insert("intendedClientHost".into(), json!(intended_client_host));
+    }
+    if let Some(ap) = allowed_peers {
+        out.insert("allowedPeers".into(), ap);
     }
     Some(Value::Object(out))
 }
@@ -1999,6 +2551,55 @@ fn hydrate_location_host_preset(raw_preset: Option<&Value>) -> Option<Value> {
         }
     }
 
+    let share_name = obj
+        .get("shareName")
+        .and_then(|v| v.as_str())
+        .filter(|s| !s.is_empty())
+        .unwrap_or("AhBiShared");
+    let raw_scope = if auth_mode == "account" {
+        obj.get("accessScope").and_then(|v| v.as_str())
+    } else {
+        None
+    };
+    let strict_opt = if auth_mode == "account" {
+        obj.get("strictSingleUser").and_then(|v| v.as_bool())
+    } else {
+        None
+    };
+    let access_scope = if auth_mode == "account" {
+        normalize_access_scope_opt(raw_scope, strict_opt)
+    } else {
+        None
+    };
+    let strict_single = if auth_mode == "account" {
+        strict_opt.or_else(|| match access_scope {
+            Some("single_peer") | Some("multi_peer") => Some(true),
+            _ => None,
+        })
+    } else {
+        None
+    };
+    let intended_client_host = if auth_mode == "account" {
+        obj.get("intendedClientHost")
+            .and_then(|v| v.as_str())
+            .map(|s| s.trim())
+            .filter(|s| !s.is_empty())
+            .unwrap_or("")
+    } else {
+        ""
+    };
+    let peer_ctx = ShareIsolationContext {
+        source_host: "",
+        source_ip: "",
+        share_name,
+        created_at: "",
+        auth_mode,
+        access_scope,
+        strict_single_user: strict_single,
+        intended_client_host,
+    };
+    let allowed_peers = hydrate_allowed_peers(obj.get("allowedPeers"), &peer_ctx);
+
     let mut out = Map::new();
     out.insert(
         "folderPath".into(),
@@ -2008,14 +2609,7 @@ fn hydrate_location_host_preset(raw_preset: Option<&Value>) -> Option<Value> {
             .filter(|s| !s.is_empty())
             .unwrap_or(r"C:\AhBiShared")),
     );
-    out.insert(
-        "shareName".into(),
-        json!(obj
-            .get("shareName")
-            .and_then(|v| v.as_str())
-            .filter(|s| !s.is_empty())
-            .unwrap_or("AhBiShared")),
-    );
+    out.insert("shareName".into(), json!(share_name));
     out.insert("authMode".into(), json!(auth_mode));
     out.insert(
         "permission".into(),
@@ -2027,14 +2621,28 @@ fn hydrate_location_host_preset(raw_preset: Option<&Value>) -> Option<Value> {
     );
     out.insert("username".into(), json!(username));
     out.insert("password".into(), json!(password));
-    if let Some(enc) = obj.get("encryptedCredentials").filter(|v| !v.is_null()) {
-        out.insert("encryptedCredentials".into(), enc.clone());
+    if auth_mode == "account" {
+        if let Some(enc) = obj.get("encryptedCredentials").filter(|v| !v.is_null()) {
+            out.insert("encryptedCredentials".into(), enc.clone());
+        }
     }
     if let Some(ttl) = obj.get("ttlMinutes").and_then(|v| v.as_f64()) {
         out.insert("ttlMinutes".into(), json!(ttl));
     }
     if let Some(ar) = obj.get("autoRevokeOnExpiry").and_then(|v| v.as_bool()) {
         out.insert("autoRevokeOnExpiry".into(), json!(ar));
+    }
+    if let Some(sc) = access_scope {
+        out.insert("accessScope".into(), json!(sc));
+    }
+    if let Some(st) = strict_single {
+        out.insert("strictSingleUser".into(), json!(st));
+    }
+    if !intended_client_host.is_empty() {
+        out.insert("intendedClientHost".into(), json!(intended_client_host));
+    }
+    if let Some(ap) = allowed_peers {
+        out.insert("allowedPeers".into(), ap);
     }
     if decryption_failed {
         out.insert("decryptionFailed".into(), json!(true));

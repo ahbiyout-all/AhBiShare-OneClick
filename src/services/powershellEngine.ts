@@ -1,4 +1,4 @@
-import { HostConfig, ClientTargetConfig, LegacyRollbackSnapshot, PolicyPatchMode, WindowsNetworkEra } from '@/types/share';
+import { HostConfig, ClientTargetConfig, LegacyRollbackSnapshot, PolicyPatchMode, ShareAccessScope, WindowsNetworkEra } from '@/types/share';
 import { tx } from '@/i18n/localeState';
 
 function escapePsSingle(val: string): string {
@@ -142,7 +142,118 @@ function Set-AhBiGuestNetworkLogonPolicy([bool]$allowGuest) {
 }
 `.trim();
 
-export function buildHostStepScripts(config: HostConfig, osEra?: WindowsNetworkEra): Array<{ id: string; title: string; detail: string; script: string }> {
+const PS_SAFE_ACL_HELPER = `
+function Test-AhBiSafeAclPath([string]$pathVal) {
+  if (-not $pathVal) { return $false }
+  $normCheck = $pathVal.TrimEnd('\\')
+  if (
+    ($pathVal -match '^[A-Za-z]:\\\\?$') -or
+    ($normCheck -match '^[A-Za-z]:\\\\Windows(\\\\|$)') -or
+    ($normCheck -match '^[A-Za-z]:\\\\Program Files( \\(x86\\))?(\\\\|$)') -or
+    ($normCheck -match '^[A-Za-z]:\\\\ProgramData(\\\\|$)') -or
+    ($normCheck -match '^[A-Za-z]:\\\\Users$')
+  ) { return $false }
+  return $true
+}
+function Remove-AhBiPeerAclAndRestoreInheritance([string]$targetFolder, [string[]]$extraCandidates, [string[]]$excludeUsers, [bool]$restoreInheritance) {
+  if (-not (Test-AhBiSafeAclPath $targetFolder)) { return }
+  if (-not (Test-Path -LiteralPath $targetFolder -PathType Container)) { return }
+  $icTarget = if ($targetFolder -match '^[A-Za-z]:\\\\$') { ($targetFolder.Substring(0, 2) + '\\.') } else { $targetFolder.TrimEnd('\\') }
+  $excludeLower = @()
+  foreach ($ex in @($excludeUsers)) { if ($ex) { $excludeLower += "$ex".Trim().ToLowerInvariant() } }
+  $stalePeers = @()
+  foreach ($cand in @($extraCandidates)) {
+    $c = "$cand".Trim()
+    if ($c -and ($c -match '^ABPeer_[A-Za-z0-9_]+$') -and ($excludeLower -notcontains $c.ToLowerInvariant())) {
+      if ($stalePeers -notcontains $c) { $stalePeers += $c }
+    }
+  }
+  $hadAclPeer = $false
+  $isProtected = $false
+  try {
+    $aclObj = Get-Acl -LiteralPath $targetFolder -ErrorAction SilentlyContinue
+    if ($aclObj) {
+      $isProtected = [bool]$aclObj.AreAccessRulesProtected
+      if ($aclObj.Access) {
+        foreach ($ace in $aclObj.Access) {
+          $idStr = "$($ace.IdentityReference)"
+          $shortId = ($idStr -replace '^.*\\\\', '')
+          if ($shortId -match '^ABPeer_[A-Za-z0-9_]+$' -and ($excludeLower -notcontains $shortId.ToLowerInvariant())) {
+            $hadAclPeer = $true
+            if ($stalePeers -notcontains $shortId) { $stalePeers += $shortId }
+          }
+        }
+      }
+    }
+  } catch {}
+  try { [Console]::OutputEncoding = [System.Text.Encoding]::Default } catch {}
+  foreach ($stale in $stalePeers) {
+    (& icacls.exe $icTarget /remove:g $stale /T /C /Q 2>&1) | Out-Null
+  }
+  if ($restoreInheritance -and $isProtected -and ($hadAclPeer -or $stalePeers.Count -gt 0)) {
+    (& icacls.exe $icTarget /inheritance:e /T /C /Q 2>&1) | Out-Null
+  }
+  try { [Console]::OutputEncoding = New-Object System.Text.UTF8Encoding($false) } catch {}
+}
+`.trim();
+
+export function buildRemovePeerUsersScript(
+  usernames: string[],
+  folderPath?: string,
+  options?: { excludeUsers?: string[]; restoreInheritance?: boolean }
+): string {
+  const safePeers = Array.from(
+    new Set(
+      (usernames || [])
+        .map((u) => String(u || '').trim())
+        .filter((u) => /^ABPeer_[A-Za-z0-9_]+$/i.test(u))
+    )
+  );
+  if (safePeers.length === 0) {
+    return 'Write-Output "NO_PEER_USERS_TO_REMOVE"';
+  }
+  const literalList = safePeers.map((u) => `'${escapePsSingle(u)}'`).join(', ');
+  const normalizedFolder = folderPath ? normalizeWindowsFolderPath(folderPath) : '';
+  const excludeList = Array.from(
+    new Set((options?.excludeUsers || []).map((u) => String(u || '').trim()).filter(Boolean))
+  );
+  const excludeArray = excludeList.length > 0 ? `@(${excludeList.map((u) => `'${escapePsSingle(u)}'`).join(', ')})` : '@()';
+  const restoreFlag = options?.restoreInheritance === false ? '$false' : '$true';
+  return `
+    ${PS_SAFE_ACL_HELPER}
+    $toRemove = @(${literalList})
+    $targetFolder = '${escapePsSingle(normalizedFolder)}'
+    if ($targetFolder) {
+      Remove-AhBiPeerAclAndRestoreInheritance $targetFolder $toRemove ${excludeArray} ${restoreFlag}
+    }
+    foreach ($u in $toRemove) {
+      try {
+        if (Get-Command Remove-LocalUser -ErrorAction SilentlyContinue) {
+          $lu = Get-LocalUser -Name $u -ErrorAction SilentlyContinue
+          if ($lu) { Remove-LocalUser -Name $u -ErrorAction SilentlyContinue | Out-Null }
+        } else {
+          & net.exe user $u /delete 2>$null | Out-Null
+        }
+      } catch {}
+    }
+    Write-Output ("Removed isolated peer accounts: " + ($toRemove -join ', '))
+  `.trim();
+}
+
+interface EffectivePeerSpec {
+  username: string;
+  password: string;
+  permission: 'full' | 'read';
+  ntfsGrant: string;
+  shareAccess: 'Full' | 'Read';
+  netGrant: 'FULL' | 'READ';
+}
+
+export function buildHostStepScripts(
+  config: HostConfig,
+  osEra?: WindowsNetworkEra,
+  options?: { revokedPeerUsers?: string[] }
+): Array<{ id: string; title: string; detail: string; script: string }> {
   const normalizedFolder = normalizeWindowsFolderPath(config.folderPath);
   const folder = escapePsSingle(normalizedFolder);
   const icaclsFolder = escapePsSingle(formatIcaclsTarget(normalizedFolder));
@@ -150,7 +261,78 @@ export function buildHostStepScripts(config: HostConfig, osEra?: WindowsNetworkE
   const shareAccess = config.permission === 'full' ? 'Full' : 'Read';
   const ntfsGrant = config.permission === 'full' ? '(OI)(CI)F' : '(OI)(CI)RX';
   const username = escapePsSingle(config.username.trim() || 'AhBiShare');
-  const password = escapePsSingle(config.password || 'AhBi!2026Share');
+
+  const accessScope: ShareAccessScope =
+    config.authMode === 'account'
+      ? config.accessScope || (config.strictSingleUser ? 'single_peer' : 'standard')
+      : 'standard';
+  const isIsolatedScope = config.authMode === 'account' && (accessScope === 'single_peer' || accessScope === 'multi_peer');
+
+  const effectivePeers: EffectivePeerSpec[] = [];
+  if (config.authMode === 'account') {
+    const seenPeers = new Set<string>();
+    const rawList =
+      accessScope === 'multi_peer' && Array.isArray(config.allowedPeers) && config.allowedPeers.length > 0
+        ? config.allowedPeers
+        : [
+            {
+              id: 'primary',
+              username: config.username.trim() || 'AhBiShare',
+              password: config.password || 'AhBi!2026Share',
+              permission: config.permission,
+            },
+          ];
+    for (const item of rawList) {
+      const uname = String(item.username || '').trim();
+      if (!uname) continue;
+      const lower = uname.toLowerCase();
+      if (seenPeers.has(lower)) continue;
+      seenPeers.add(lower);
+      const perm = item.permission === 'read' ? 'read' : 'full';
+      effectivePeers.push({
+        username: uname,
+        password: String(item.password || config.password || 'AhBi!2026Share'),
+        permission: perm,
+        ntfsGrant: perm === 'read' ? '(OI)(CI)RX' : '(OI)(CI)F',
+        shareAccess: perm === 'read' ? 'Read' : 'Full',
+        netGrant: perm === 'read' ? 'READ' : 'FULL',
+      });
+    }
+    if (effectivePeers.length === 0) {
+      const perm = config.permission === 'read' ? 'read' : 'full';
+      effectivePeers.push({
+        username: config.username.trim() || 'AhBiShare',
+        password: config.password || 'AhBi!2026Share',
+        permission: perm,
+        ntfsGrant: perm === 'read' ? '(OI)(CI)RX' : '(OI)(CI)F',
+        shareAccess: perm === 'read' ? 'Read' : 'Full',
+        netGrant: perm === 'read' ? 'READ' : 'FULL',
+      });
+    }
+  }
+
+  const activePeerLowerSet = new Set(effectivePeers.map((p) => p.username.toLowerCase()));
+  const revokedAbPeers = Array.from(
+    new Set(
+      (options?.revokedPeerUsers || [])
+        .map((u) => String(u || '').trim())
+        .filter((u) => /^ABPeer_[A-Za-z0-9_]+$/i.test(u) && !activePeerLowerSet.has(u.toLowerCase()))
+    )
+  );
+  const revokedPeersPsArray =
+    revokedAbPeers.length > 0
+      ? `@(${revokedAbPeers.map((u) => `'${escapePsSingle(u)}'`).join(', ')})`
+      : '@()';
+
+  const peerSpecsPsBlock = effectivePeers
+    .map(
+      (p) =>
+        `New-Object PSObject -Property @{ Username = '${escapePsSingle(p.username)}'; Password = '${escapePsSingle(
+          p.password
+        )}'; NtfsGrant = '${p.ntfsGrant}'; ShareAccess = '${p.shareAccess}'; NetGrant = '${p.netGrant}' }`
+    )
+    .join(',\n              ');
+  const peerNamesSummary = effectivePeers.map((p) => p.username).join(', ') || (config.username || 'AhBiShare');
 
   return [
     {
@@ -222,17 +404,26 @@ export function buildHostStepScripts(config: HostConfig, osEra?: WindowsNetworkE
         ? (osEra === 'win11_24h2' || osEra === 'win11_25_26h2'
             ? tx('Win11 24H2~26H2 호환 게스트 정책 및 SMB 서명 완화', 'Win11 24H2-26H2 Compatible Guest Policy & Relaxed SMB Signing')
             : tx('간편 무비밀번호(Guest/익명) 정책 적용', 'Apply Passwordless Guest / Anonymous Sharing Policy'))
-        : tx('전용 보안 공유 계정 구성 및 암호 보호 활성화', 'Configure Dedicated Secure Share Account & Password Protection'),
+        : accessScope === 'multi_peer'
+          ? tx(`팀원 ${effectivePeers.length}명 개별 계정 구성 및 보안 강화`, `Configure ${effectivePeers.length} Isolated Team Peer Accounts`)
+          : accessScope === 'single_peer'
+            ? tx('1:1 전용 격리 계정 구성 및 보안 강화', 'Configure 1:1 Isolated Peer Account & Hardening')
+            : tx('전용 보안 공유 계정 구성 및 암호 보호 활성화', 'Configure Dedicated Secure Share Account & Password Protection'),
       detail:
         config.authMode === 'guest'
           ? tx(
               'LSA 익명 허용, SMB 서명 완화, Guest 활성화 후 LanmanServer를 즉시 반영합니다 (재부팅 불필요).',
               'Enables LSA anonymous access, relaxes SMB signing, activates Guest, and refreshes LanmanServer immediately (no reboot required).'
             )
-          : tx(
-              `전용 계정(${config.username || 'AhBiShare'}) 생성·갱신 및 익명/게스트 접근 차단을 적용합니다.`,
-              `Creates/updates dedicated account (${config.username || 'AhBiShare'}) and restricts anonymous/guest access.`
-            ),
+          : accessScope === 'multi_peer'
+            ? tx(
+                `허용된 팀원 계정(${peerNamesSummary}) 생성·갱신 및 미사용 임시 계정 회수·익명 차단을 적용합니다.`,
+                `Creates/updates isolated peer accounts (${peerNamesSummary}), revokes removed temporary peer IDs, and restricts anonymous/guest access.`
+              )
+            : tx(
+                `전용 계정(${peerNamesSummary}) 생성·갱신 및 익명/게스트 접근 차단을 적용합니다.`,
+                `Creates/updates dedicated account (${peerNamesSummary}) and restricts anonymous/guest access.`
+              ),
       script:
         config.authMode === 'guest'
           ? `
@@ -340,35 +531,93 @@ export function buildHostStepScripts(config: HostConfig, osEra?: WindowsNetworkE
               throw ("${escapePsSingle(tx('Guest 빈 암호 활성화 실패 (코드 ', 'Failed to enable blank-password Guest (code '))}" + $nuCode + "${escapePsSingle(tx(', MinimumPasswordLength 정책 확인 필요): ', ', check MinimumPasswordLength policy): '))}" + $nuErrOut)
             }
             Set-AhBiGuestNetworkLogonPolicy $true
+            ${PS_SAFE_ACL_HELPER}
+            $p_folder = '${folder}'
+            $p_icacls = '${icaclsFolder}'
+            $revokedPeers = ${revokedPeersPsArray}
+            if ($revokedPeers.Count -gt 0 -and (Test-AhBiSafeAclPath $p_folder) -and (Test-Path -LiteralPath $p_folder -PathType Container)) {
+              try { [Console]::OutputEncoding = [System.Text.Encoding]::Default } catch {}
+              foreach ($revUser in $revokedPeers) {
+                if ($revUser -and ($revUser -match '^ABPeer_[A-Za-z0-9_]+$')) {
+                  (& icacls.exe $p_icacls /remove:g $revUser /T /C /Q 2>&1) | Out-Null
+                }
+              }
+              try { [Console]::OutputEncoding = New-Object System.Text.UTF8Encoding($false) } catch {}
+            }
+            foreach ($revUser in $revokedPeers) {
+              if ($revUser -and ($revUser -match '^ABPeer_[A-Za-z0-9_]+$')) {
+                try {
+                  if (Get-Command Remove-LocalUser -ErrorAction SilentlyContinue) {
+                    $lu = Get-LocalUser -Name $revUser -ErrorAction SilentlyContinue
+                    if ($lu) { Remove-LocalUser -Name $revUser -ErrorAction SilentlyContinue | Out-Null }
+                  } else {
+                    & net.exe user $revUser /delete 2>$null | Out-Null
+                  }
+                } catch {}
+              }
+            }
             Restart-Service -Name LanmanServer -Force -ErrorAction SilentlyContinue | Out-Null
             Write-Output "Passwordless guest sharing (Classic forceguest=0) & network logon rights enabled"
           `.trim()
           : `
             ${PS_GUEST_RIGHTS_HELPER}
-            $p_user = '${username}'
-            $p_pass = '${password}'
+            ${PS_SAFE_ACL_HELPER}
             $p_share = '${shareName}'
-            if (Get-Command Get-LocalUser -ErrorAction SilentlyContinue) {
-              $secPass = ConvertTo-SecureString -String $p_pass -AsPlainText -Force
-              $existing = Get-LocalUser -Name $p_user -ErrorAction SilentlyContinue
-              if ($existing) {
-                Set-LocalUser -Name $p_user -Password $secPass -PasswordNeverExpires $true -UserMayNotChangePassword $true -ErrorAction Stop
-                Enable-LocalUser -Name $p_user -ErrorAction SilentlyContinue
+            $p_folder = '${folder}'
+            $p_icacls = '${icaclsFolder}'
+            $peerSpecs = @(
+              ${peerSpecsPsBlock}
+            )
+            $revokedPeers = ${revokedPeersPsArray}
+            $createdOrUpdated = @()
+            foreach ($peer in $peerSpecs) {
+              $uName = $peer.Username
+              $uPass = $peer.Password
+              if (-not $uName) { continue }
+              if (Get-Command Get-LocalUser -ErrorAction SilentlyContinue) {
+                $secPass = ConvertTo-SecureString -String $uPass -AsPlainText -Force
+                $existing = Get-LocalUser -Name $uName -ErrorAction SilentlyContinue
+                if ($existing) {
+                  Set-LocalUser -Name $uName -Password $secPass -PasswordNeverExpires $true -UserMayNotChangePassword $true -ErrorAction Stop
+                  Enable-LocalUser -Name $uName -ErrorAction SilentlyContinue
+                } else {
+                  New-LocalUser -Name $uName -Password $secPass -FullName 'AhBiShare User' -Description 'AhBiShare OneClick Managed Account' -PasswordNeverExpires -UserMayNotChangePassword -ErrorAction Stop | Out-Null
+                }
               } else {
-                New-LocalUser -Name $p_user -Password $secPass -FullName 'AhBiShare User' -Description 'AhBiShare OneClick Managed Account' -PasswordNeverExpires -UserMayNotChangePassword -ErrorAction Stop | Out-Null
+                & net.exe user $uName 2>$null | Out-Null
+                $userExists = ($LASTEXITCODE -eq 0)
+                try { [Console]::OutputEncoding = [System.Text.Encoding]::Default } catch {}
+                if ($userExists) {
+                  $script:__nuOut = (& net.exe user $uName $uPass /active:yes /expires:never /passwordchg:no 2>&1) -join ' '
+                } else {
+                  $script:__nuOut = (& net.exe user $uName $uPass /add /active:yes /expires:never /passwordchg:no 2>&1) -join ' '
+                }
+                $nuCode = $LASTEXITCODE
+                try { [Console]::OutputEncoding = New-Object System.Text.UTF8Encoding($false) } catch {}
+                if ($nuCode -ne 0) { throw ("${escapePsSingle(tx('로컬 공유 계정 생성/갱신 실패 (', 'Failed to create/update local share account ('))}" + $uName + "): " + $script:__nuOut) }
               }
-            } else {
-              & net.exe user $p_user 2>$null | Out-Null
-              $userExists = ($LASTEXITCODE -eq 0)
+              $createdOrUpdated += $uName
+            }
+            if ($revokedPeers.Count -gt 0 -and (Test-AhBiSafeAclPath $p_folder) -and (Test-Path -LiteralPath $p_folder -PathType Container)) {
               try { [Console]::OutputEncoding = [System.Text.Encoding]::Default } catch {}
-              if ($userExists) {
-                $script:__nuOut = (& net.exe user $p_user $p_pass /active:yes /expires:never /passwordchg:no 2>&1) -join ' '
-              } else {
-                $script:__nuOut = (& net.exe user $p_user $p_pass /add /active:yes /expires:never /passwordchg:no 2>&1) -join ' '
+              foreach ($revUser in $revokedPeers) {
+                if ($revUser -and ($revUser -match '^ABPeer_[A-Za-z0-9_]+$')) {
+                  (& icacls.exe $p_icacls /remove:g $revUser /T /C /Q 2>&1) | Out-Null
+                }
               }
-              $nuCode = $LASTEXITCODE
               try { [Console]::OutputEncoding = New-Object System.Text.UTF8Encoding($false) } catch {}
-              if ($nuCode -ne 0) { throw ("${escapePsSingle(tx('로컬 공유 계정 생성/갱신 실패 (', 'Failed to create/update local share account ('))}" + $p_user + "): " + $script:__nuOut) }
+            }
+            foreach ($revUser in $revokedPeers) {
+              if ($revUser -and ($revUser -match '^ABPeer_[A-Za-z0-9_]+$')) {
+                try {
+                  if (Get-Command Remove-LocalUser -ErrorAction SilentlyContinue) {
+                    $lu = Get-LocalUser -Name $revUser -ErrorAction SilentlyContinue
+                    if ($lu) { Remove-LocalUser -Name $revUser -ErrorAction SilentlyContinue | Out-Null }
+                  } else {
+                    & net.exe user $revUser /delete 2>$null | Out-Null
+                  }
+                } catch {}
+              }
             }
             $hasOtherGuestShare = $false
             try {
@@ -400,7 +649,7 @@ export function buildHostStepScripts(config: HostConfig, osEra?: WindowsNetworkE
               reg add "HKLM\\SYSTEM\\CurrentControlSet\\Control\\Lsa" /v LimitBlankPasswordUse /t REG_DWORD /d 0 /f | Out-Null
               Set-AhBiGuestNetworkLogonPolicy $true
               Restart-Service -Name LanmanServer -Force -ErrorAction SilentlyContinue | Out-Null
-              Write-Output ("Dedicated secure account ready: " + $p_user + " (existing guest share compatibility preserved)")
+              Write-Output ("Dedicated secure account(s) ready: " + ($createdOrUpdated -join ', ') + " (existing guest share compatibility preserved)")
             } else {
               reg add "HKLM\\SYSTEM\\CurrentControlSet\\Control\\Lsa" /v everyoneincludesanonymous /t REG_DWORD /d 0 /f | Out-Null
               if ($LASTEXITCODE -ne 0) { throw "Failed to harden LSA policy (Admin required)" }
@@ -416,24 +665,34 @@ export function buildHostStepScripts(config: HostConfig, osEra?: WindowsNetworkE
               }
               Set-AhBiGuestNetworkLogonPolicy $false
               Restart-Service -Name LanmanServer -Force -ErrorAction SilentlyContinue | Out-Null
-              Write-Output ("Dedicated secure account ready: " + $p_user)
+              Write-Output ("Dedicated secure account(s) ready: " + ($createdOrUpdated -join ', '))
             }
           `.trim(),
     },
     {
       id: 'h_ntfs',
-      title: tx('공유 폴더 생성 및 NTFS 파일 시스템 권한 주입', 'Create Share Folder & Apply NTFS File System ACLs'),
-      detail: tx(
-        `대상 폴더(${normalizedFolder}) 존재 확인 후 ACL을 설정합니다.`,
-        `Verifies or creates target folder (${normalizedFolder}) and applies NTFS ACLs.`
-      ),
+      title: isIsolatedScope
+        ? tx('공유 폴더 NTFS 상속 제거 및 지정 사용자만 격리 허용', 'Strip NTFS Inheritance & Isolate ACL to Designated Peer(s)')
+        : tx('공유 폴더 생성 및 NTFS 파일 시스템 권한 주입', 'Create Share Folder & Apply NTFS File System ACLs'),
+      detail: isIsolatedScope
+        ? tx(
+            `대상 폴더(${normalizedFolder})에서 Everyone·Users 상속을 제거하고 지정 계정(${peerNamesSummary})과 관리자·SYSTEM만 허용합니다.`,
+            `Strips Everyone/Users inheritance on (${normalizedFolder}) and grants access only to (${peerNamesSummary}), Administrators, and SYSTEM.`
+          )
+        : tx(
+            `대상 폴더(${normalizedFolder}) 존재 확인 후 ACL을 설정합니다.`,
+            `Verifies or creates target folder (${normalizedFolder}) and applies NTFS ACLs.`
+          ),
       script:
         config.authMode === 'guest'
           ? `
+            ${PS_SAFE_ACL_HELPER}
             $p_folder = '${folder}'
             $p_icacls = '${icaclsFolder}'
+            $revokedPeers = ${revokedPeersPsArray}
             if ($p_folder -match '^[A-Za-z]:\\\\$') { throw "Cannot apply recursive NTFS ACL to a raw drive root." }
             if (!(Test-Path -LiteralPath $p_folder)) { New-Item -Path $p_folder -ItemType Directory -Force -ErrorAction Stop | Out-Null }
+            Remove-AhBiPeerAclAndRestoreInheritance $p_folder $revokedPeers @() $true
             try { [Console]::OutputEncoding = [System.Text.Encoding]::Default } catch {}
             $script:__out = (& icacls.exe $p_icacls /grant "*S-1-1-0:${ntfsGrant}" /T /C /Q 2>&1) -join ' '
             $icaclsExit = $LASTEXITCODE
@@ -445,12 +704,77 @@ export function buildHostStepScripts(config: HostConfig, osEra?: WindowsNetworkE
             try { [Console]::OutputEncoding = New-Object System.Text.UTF8Encoding($false) } catch {}
             Write-Output ("NTFS Everyone/Guests/Anonymous ACL applied to " + $p_folder)
           `.trim()
-          : `
+          : isIsolatedScope
+            ? `
+            $p_folder = '${folder}'
+            $p_icacls = '${icaclsFolder}'
+            $peerSpecs = @(
+              ${peerSpecsPsBlock}
+            )
+            $revokedPeers = ${revokedPeersPsArray}
+            $normCheck = $p_folder.TrimEnd('\\')
+            if (
+              ($p_folder -match '^[A-Za-z]:\\\\?$') -or
+              ($normCheck -match '^[A-Za-z]:\\\\Windows(\\\\|$)') -or
+              ($normCheck -match '^[A-Za-z]:\\\\Program Files( \\(x86\\))?(\\\\|$)') -or
+              ($normCheck -match '^[A-Za-z]:\\\\ProgramData(\\\\|$)') -or
+              ($normCheck -match '^[A-Za-z]:\\\\Users$')
+            ) {
+              throw "${escapePsSingle(tx('Windows 시스템 보호 경로 또는 드라이브 루트에는 1:1/팀원 격리 ACL을 적용할 수 없습니다.', 'Cannot strip NTFS inheritance on a drive root or Windows protected system path.'))}"
+            }
+            if (!(Test-Path -LiteralPath $p_folder)) { New-Item -Path $p_folder -ItemType Directory -Force -ErrorAction Stop | Out-Null }
+            $activeNamesLower = @()
+            foreach ($p in $peerSpecs) { if ($p.Username) { $activeNamesLower += $p.Username.ToLowerInvariant() } }
+            $stalePeerIds = @()
+            foreach ($rv in $revokedPeers) {
+              if ($rv -and ($activeNamesLower -notcontains $rv.ToLowerInvariant())) { $stalePeerIds += $rv }
+            }
+            try {
+              $curAcl = Get-Acl -LiteralPath $p_folder -ErrorAction SilentlyContinue
+              if ($curAcl -and $curAcl.Access) {
+                foreach ($ace in $curAcl.Access) {
+                  $idStr = "$($ace.IdentityReference)"
+                  $shortId = ($idStr -replace '^.*\\\\', '')
+                  if ($shortId -match '^ABPeer_[A-Za-z0-9_]+$' -and ($activeNamesLower -notcontains $shortId.ToLowerInvariant())) {
+                    if ($stalePeerIds -notcontains $shortId) { $stalePeerIds += $shortId }
+                  }
+                }
+              }
+            } catch {}
+            try { [Console]::OutputEncoding = [System.Text.Encoding]::Default } catch {}
+            $script:__inhOut = (& icacls.exe $p_icacls /inheritance:r /grant "*S-1-5-32-544:(OI)(CI)F" /grant "*S-1-5-18:(OI)(CI)F" /T /C /Q 2>&1) -join ' '
+            $inhExit = $LASTEXITCODE
+            try { [Console]::OutputEncoding = New-Object System.Text.UTF8Encoding($false) } catch {}
+            if ($inhExit -ne 0) { throw ("${escapePsSingle(tx('icacls 상속 제거 및 관리자 ACL 설정 실패: ', 'Failed to strip NTFS inheritance / grant Administrators: '))}" + $script:__inhOut) }
+            foreach ($peer in $peerSpecs) {
+              $uName = $peer.Username
+              $uGrant = $peer.NtfsGrant
+              if (-not $uName) { continue }
+              try { [Console]::OutputEncoding = [System.Text.Encoding]::Default } catch {}
+              $script:__pOut = (& icacls.exe $p_icacls /grant "$($uName):$uGrant" /T /C /Q 2>&1) -join ' '
+              $pExit = $LASTEXITCODE
+              try { [Console]::OutputEncoding = New-Object System.Text.UTF8Encoding($false) } catch {}
+              if ($pExit -ne 0) { throw ("${escapePsSingle(tx('icacls 피어 계정 ACL 설정 실패 (', 'Failed to apply icacls peer ACL ('))}" + $uName + "): " + $script:__pOut) }
+            }
+            try { [Console]::OutputEncoding = [System.Text.Encoding]::Default } catch {}
+            foreach ($broadSid in @('*S-1-1-0', '*S-1-5-32-545', '*S-1-5-11', '*S-1-5-32-546', '*S-1-5-7')) {
+              (& icacls.exe $p_icacls /remove:g $broadSid /T /C /Q 2>&1) | Out-Null
+            }
+            foreach ($stale in $stalePeerIds) {
+              (& icacls.exe $p_icacls /remove:g $stale /T /C /Q 2>&1) | Out-Null
+            }
+            try { [Console]::OutputEncoding = New-Object System.Text.UTF8Encoding($false) } catch {}
+            Write-Output ("Isolated NTFS ACL applied (no inheritance/Everyone/Users) for: " + ($activeNamesLower -join ', '))
+          `.trim()
+            : `
+            ${PS_SAFE_ACL_HELPER}
             $p_folder = '${folder}'
             $p_icacls = '${icaclsFolder}'
             $p_user = '${username}'
+            $revokedPeers = ${revokedPeersPsArray}
             if ($p_folder -match '^[A-Za-z]:\\\\$') { throw "Cannot apply recursive NTFS ACL to a raw drive root." }
             if (!(Test-Path -LiteralPath $p_folder)) { New-Item -Path $p_folder -ItemType Directory -Force -ErrorAction Stop | Out-Null }
+            Remove-AhBiPeerAclAndRestoreInheritance $p_folder $revokedPeers @($p_user) $true
             try { [Console]::OutputEncoding = [System.Text.Encoding]::Default } catch {}
             $script:__out = (& icacls.exe $p_icacls /grant "$($p_user):${ntfsGrant}" /T /C /Q 2>&1) -join ' '
             $icaclsExit = $LASTEXITCODE
@@ -461,11 +785,18 @@ export function buildHostStepScripts(config: HostConfig, osEra?: WindowsNetworkE
     },
     {
       id: 'h_share',
-      title: tx('SMB 네트워크 공유 등록 및 검증', 'Register & Verify SMB Network Share'),
-      detail: tx(
-        `공유 이름(${config.shareName.trim() || 'AhBiShared'}) 등록 및 접속 가능 상태를 검증합니다.`,
-        `Registers share name (${config.shareName.trim() || 'AhBiShared'}) and verifies availability.`
-      ),
+      title: isIsolatedScope
+        ? tx('격리형 SMB 네트워크 공유 등록 및 검증', 'Register & Verify Isolated SMB Network Share')
+        : tx('SMB 네트워크 공유 등록 및 검증', 'Register & Verify SMB Network Share'),
+      detail: isIsolatedScope
+        ? tx(
+            `공유 이름(${config.shareName.trim() || 'AhBiShared'})에 지정 계정(${peerNamesSummary})과 관리자만 허용해 등록합니다.`,
+            `Registers share (${config.shareName.trim() || 'AhBiShared'}) granting SMB access strictly to (${peerNamesSummary}) and Administrators.`
+          )
+        : tx(
+            `공유 이름(${config.shareName.trim() || 'AhBiShared'}) 등록 및 접속 가능 상태를 검증합니다.`,
+            `Registers share name (${config.shareName.trim() || 'AhBiShared'}) and verifies availability.`
+          ),
       script:
         config.authMode === 'guest'
           ? `
@@ -512,20 +843,50 @@ export function buildHostStepScripts(config: HostConfig, osEra?: WindowsNetworkE
           : `
             $p_share = '${shareName}'
             $p_folder = '${folder}'
-            $p_user = '${username}'
+            $peerSpecs = @(
+              ${peerSpecsPsBlock}
+            )
+            $adminNt = 'Administrators'
+            try {
+              $adminNt = (New-Object System.Security.Principal.SecurityIdentifier('S-1-5-32-544')).Translate([System.Security.Principal.NTAccount]).Value
+            } catch {}
             if (Get-Command New-SmbShare -ErrorAction SilentlyContinue) {
               $old = Get-SmbShare -Name $p_share -ErrorAction SilentlyContinue
               if ($old) { Remove-SmbShare -Name $p_share -Force -ErrorAction SilentlyContinue }
-              ${
-                shareAccess === 'Read'
-                  ? "New-SmbShare -Name $p_share -Path $p_folder -FullAccess 'Administrators' -ReadAccess $p_user -ErrorAction Stop | Out-Null"
-                  : "New-SmbShare -Name $p_share -Path $p_folder -FullAccess $p_user,'Administrators' -ErrorAction Stop | Out-Null"
+              $fullAccessList = @($adminNt)
+              $readAccessList = @()
+              foreach ($peer in $peerSpecs) {
+                if (-not $peer.Username) { continue }
+                if ($peer.ShareAccess -eq 'Read') {
+                  $readAccessList += $peer.Username
+                } else {
+                  $fullAccessList += $peer.Username
+                }
+              }
+              if ($readAccessList.Count -gt 0) {
+                New-SmbShare -Name $p_share -Path $p_folder -FullAccess $fullAccessList -ReadAccess $readAccessList -ErrorAction Stop | Out-Null
+              } else {
+                New-SmbShare -Name $p_share -Path $p_folder -FullAccess $fullAccessList -ErrorAction Stop | Out-Null
+              }
+              if (Get-Command Revoke-SmbShareAccess -ErrorAction SilentlyContinue) {
+                foreach ($broadSid in @('S-1-1-0', 'S-1-5-32-545', 'S-1-5-11', 'S-1-5-32-546', 'S-1-5-7')) {
+                  try {
+                    $bNt = (New-Object System.Security.Principal.SecurityIdentifier($broadSid)).Translate([System.Security.Principal.NTAccount]).Value
+                    if ($bNt) { Revoke-SmbShareAccess -Name $p_share -AccountName $bNt -Force -ErrorAction SilentlyContinue | Out-Null }
+                  } catch {}
+                }
               }
             } else {
               & net.exe share $p_share /delete /y 2>$null | Out-Null
-              $grantLevel = '${shareAccess === 'Read' ? 'READ' : 'FULL'}'
+              $adminShort = ($adminNt -replace '^.*\\\\', '')
+              if (-not $adminShort) { $adminShort = 'Administrators' }
+              $netArgs = @("$p_share=$p_folder", "/GRANT:$adminShort,FULL")
+              foreach ($peer in $peerSpecs) {
+                if (-not $peer.Username) { continue }
+                $netArgs += "/GRANT:$($peer.Username),$($peer.NetGrant)"
+              }
               try { [Console]::OutputEncoding = [System.Text.Encoding]::Default } catch {}
-              $script:__netShareOut = (& net.exe share "$p_share=$p_folder" "/GRANT:$p_user,$grantLevel" "/GRANT:Administrators,FULL" 2>&1) -join ' '
+              $script:__netShareOut = (& net.exe share $netArgs 2>&1) -join ' '
               $netShareCode = $LASTEXITCODE
               try { [Console]::OutputEncoding = New-Object System.Text.UTF8Encoding($false) } catch {}
               if ($netShareCode -ne 0) { throw ("${escapePsSingle(tx('net share 보안 등록 실패 (', 'Failed to register secure net share ('))}" + $p_share + "): " + $script:__netShareOut) }
@@ -1103,17 +1464,27 @@ export function buildRollbackScript(scope: 'host' | 'client'): string {
   if (scope === 'host') {
     return `
       ${PS_GUEST_RIGHTS_HELPER}
-      if (Get-Command Get-SmbShare -ErrorAction SilentlyContinue) {
-        Get-SmbShare -ErrorAction SilentlyContinue | Where-Object {
-          $_.Special -eq $false -and $_.Name -notmatch '^.*\\$$' -and (@('IPC$','ADMIN$','C$','D$') -notcontains $_.Name)
-        } | Remove-SmbShare -Force -ErrorAction SilentlyContinue
-      } else {
-        Get-WmiObject Win32_Share -Filter "Type=0" -ErrorAction SilentlyContinue | Where-Object {
-          $_.Name -notmatch '^.*\\$$' -and (@('IPC$','ADMIN$','C$','D$') -notcontains $_.Name)
-        } | ForEach-Object {
-          & net.exe share $_.Name /delete /y 2>$null | Out-Null
+      ${PS_SAFE_ACL_HELPER}
+      $rollbackSharePaths = @()
+      try {
+        if (Get-Command Get-SmbShare -ErrorAction SilentlyContinue) {
+          Get-SmbShare -ErrorAction SilentlyContinue | Where-Object {
+            $_.Special -eq $false -and $_.Name -notmatch '^.*\\$$' -and (@('IPC$','ADMIN$','C$','D$') -notcontains $_.Name)
+          } | ForEach-Object {
+            if ($_.Path -and ($rollbackSharePaths -notcontains $_.Path)) { $rollbackSharePaths += $_.Path }
+          }
+          Get-SmbShare -ErrorAction SilentlyContinue | Where-Object {
+            $_.Special -eq $false -and $_.Name -notmatch '^.*\\$$' -and (@('IPC$','ADMIN$','C$','D$') -notcontains $_.Name)
+          } | Remove-SmbShare -Force -ErrorAction SilentlyContinue
+        } else {
+          Get-WmiObject Win32_Share -Filter "Type=0" -ErrorAction SilentlyContinue | Where-Object {
+            $_.Name -notmatch '^.*\\$$' -and (@('IPC$','ADMIN$','C$','D$') -notcontains $_.Name)
+          } | ForEach-Object {
+            if ($_.Path -and ($rollbackSharePaths -notcontains $_.Path)) { $rollbackSharePaths += $_.Path }
+            & net.exe share $_.Name /delete /y 2>$null | Out-Null
+          }
         }
-      }
+      } catch {}
       reg add "HKLM\\SYSTEM\\CurrentControlSet\\Control\\Lsa" /v everyoneincludesanonymous /t REG_DWORD /d 0 /f | Out-Null
       reg add "HKLM\\SYSTEM\\CurrentControlSet\\Control\\Lsa" /v restrictanonymous /t REG_DWORD /d 1 /f | Out-Null
       reg add "HKLM\\SYSTEM\\CurrentControlSet\\Control\\Lsa" /v LimitBlankPasswordUse /t REG_DWORD /d 1 /f | Out-Null
@@ -1135,6 +1506,28 @@ export function buildRollbackScript(scope: 'host' | 'client'): string {
       try {
         if (Get-Command Set-SmbServerConfiguration -ErrorAction SilentlyContinue) {
           Set-SmbServerConfiguration -RequireSecuritySignature $true -Confirm:$false -ErrorAction SilentlyContinue | Out-Null
+        }
+      } catch {}
+      try {
+        $managedPeerNames = @()
+        if (Get-Command Get-LocalUser -ErrorAction SilentlyContinue) {
+          Get-LocalUser -ErrorAction SilentlyContinue | Where-Object {
+            $_.Name -like 'ABPeer_*' -and $_.Description -eq 'AhBiShare OneClick Managed Account'
+          } | ForEach-Object { $managedPeerNames += $_.Name }
+        } else {
+          Get-WmiObject Win32_UserAccount -Filter "LocalAccount=True" -ErrorAction SilentlyContinue | Where-Object {
+            $_.Name -like 'ABPeer_*' -and $_.Description -eq 'AhBiShare OneClick Managed Account'
+          } | ForEach-Object { $managedPeerNames += $_.Name }
+        }
+        foreach ($sp in $rollbackSharePaths) {
+          Remove-AhBiPeerAclAndRestoreInheritance $sp $managedPeerNames @() $true
+        }
+        foreach ($mp in $managedPeerNames) {
+          if (Get-Command Remove-LocalUser -ErrorAction SilentlyContinue) {
+            Remove-LocalUser -Name $mp -ErrorAction SilentlyContinue | Out-Null
+          } else {
+            & net.exe user $mp /delete 2>$null | Out-Null
+          }
         }
       } catch {}
       netsh advfirewall firewall delete rule name="AhBiShare-SMB-445" 2>$null | Out-Null

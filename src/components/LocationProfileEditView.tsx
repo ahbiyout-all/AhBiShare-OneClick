@@ -21,13 +21,18 @@ import {
   LocationClientTargetEntry,
   LocationHostPreset,
   LocationProfileFile,
+  PeerAccountGrant,
   PolicyPatchMode,
   PortableHostShareEntry,
+  ShareAccessScope,
   SharePermission,
 } from '@/types/share';
 import {
+  generateSecureSharePassword,
+  generateUniquePeerUsername,
   validateAccountUsername,
   validateFolderPath,
+  validateIsolatedFolderPath,
   validateShareName,
   validateTargetHost,
 } from '@/utils/connectionCode';
@@ -80,6 +85,18 @@ function nextAvailableDriveLetter(existing: LocationClientTargetEntry[]): string
   return DRIVE_LETTERS.find((dl) => !used.has(dl)) || 'Z:';
 }
 
+function resolveEditScope(
+  authMode: AuthMode,
+  accessScope?: ShareAccessScope,
+  strictSingleUser?: boolean
+): ShareAccessScope {
+  if (authMode !== 'account') return 'standard';
+  if (accessScope === 'single_peer' || accessScope === 'multi_peer' || accessScope === 'standard') {
+    return accessScope;
+  }
+  return strictSingleUser ? 'single_peer' : 'standard';
+}
+
 export const LocationProfileEditView: React.FC<LocationProfileEditViewProps> = ({
   profile,
   isCurrentlyActive,
@@ -103,7 +120,10 @@ export const LocationProfileEditView: React.FC<LocationProfileEditViewProps> = (
   );
 
   const [savedShares, setSavedShares] = useState<PortableHostShareEntry[]>(() =>
-    (profile.savedShares || []).map((s) => ({ ...s }))
+    (profile.savedShares || []).map((s) => ({
+      ...s,
+      ...(Array.isArray(s.allowedPeers) ? { allowedPeers: s.allowedPeers.map((p) => ({ ...p })) } : {}),
+    }))
   );
   const [clientTargets, setClientTargets] = useState<LocationClientTargetEntry[]>(() =>
     (profile.clientTargets || []).map((c) => ({ ...c }))
@@ -111,7 +131,12 @@ export const LocationProfileEditView: React.FC<LocationProfileEditViewProps> = (
   const [hasHostPreset, setHasHostPreset] = useState<boolean>(Boolean(profile.hostPreset));
   const [hostPreset, setHostPreset] = useState<LocationHostPreset>(() =>
     profile.hostPreset
-      ? { ...profile.hostPreset }
+      ? {
+          ...profile.hostPreset,
+          ...(Array.isArray(profile.hostPreset.allowedPeers)
+            ? { allowedPeers: profile.hostPreset.allowedPeers.map((p) => ({ ...p })) }
+            : {}),
+        }
       : {
           folderPath: 'C:\\AhBiShared',
           shareName: 'AhBiShared',
@@ -189,6 +214,11 @@ export const LocationProfileEditView: React.FC<LocationProfileEditViewProps> = (
       const additions: PortableHostShareEntry[] = [];
       for (const sh of activeShares) {
         if (existingNames.has(sh.shareName.trim().toLowerCase())) continue;
+        const shScope = resolveEditScope(sh.authMode, sh.accessScope, sh.strictSingleUser);
+        const clonedPeers =
+          sh.authMode === 'account' && Array.isArray(sh.allowedPeers)
+            ? sh.allowedPeers.map((p) => ({ ...p }))
+            : undefined;
         additions.push({
           sourceHostName: sh.sourceHostName || netInfo.hostname,
           sourceIp: sh.sourceIp || netInfo.primaryIp,
@@ -199,6 +229,14 @@ export const LocationProfileEditView: React.FC<LocationProfileEditViewProps> = (
           permission: sh.permission,
           ...(sh.username ? { username: sh.username } : {}),
           ...(sh.restoredPassword ? { password: sh.restoredPassword } : {}),
+          ...(sh.authMode === 'account'
+            ? {
+                accessScope: shScope,
+                strictSingleUser: shScope === 'single_peer',
+                ...(sh.intendedClientHost ? { intendedClientHost: sh.intendedClientHost } : {}),
+                ...(clonedPeers ? { allowedPeers: clonedPeers } : {}),
+              }
+            : {}),
           createdAt: sh.createdAt,
           updatedAt: sh.updatedAt || new Date().toISOString(),
           ...(typeof sh.ttlMinutes === 'number' && sh.ttlMinutes > 0
@@ -214,7 +252,134 @@ export const LocationProfileEditView: React.FC<LocationProfileEditViewProps> = (
 
   const handleUpdateShare = (idx: number, patch: Partial<PortableHostShareEntry>) => {
     setSavedShares((prev) =>
-      prev.map((item, i) => (i === idx ? { ...item, ...patch } : item))
+      prev.map((item, i) => {
+        if (i !== idx) return item;
+        const merged: PortableHostShareEntry = { ...item, ...patch };
+        if (merged.authMode === 'account') {
+          const scope = resolveEditScope(merged.authMode, merged.accessScope, merged.strictSingleUser);
+          if (scope === 'single_peer') {
+            const existingPeer = merged.allowedPeers?.[0];
+            const nextPass = merged.password || '';
+            const nextEnc = !nextPass ? merged.encryptedCredentials : undefined;
+            merged.allowedPeers = [
+              {
+                id: existingPeer?.id || 'single-peer',
+                username: merged.username || '',
+                ...(nextPass ? { password: nextPass } : {}),
+                ...(nextEnc ? { encryptedCredentials: nextEnc } : {}),
+                permission: merged.permission,
+                ...(merged.intendedClientHost?.trim()
+                  ? { intendedClientHost: merged.intendedClientHost.trim() }
+                  : {}),
+              },
+            ];
+          }
+        }
+        return merged;
+      })
+    );
+    setValidationError(null);
+  };
+
+  const handleUpdateShareScope = (idx: number, nextScope: ShareAccessScope) => {
+    setSavedShares((prev) =>
+      prev.map((item, i) => {
+        if (i !== idx) return item;
+        if (nextScope === 'single_peer') {
+          const curUser = (item.username || '').trim();
+          const nextUser =
+            !curUser || curUser.toLowerCase() === 'ahbishare'
+              ? generateUniquePeerUsername(item.intendedClientHost || item.shareName || 'Peer')
+              : curUser;
+          const nextPass =
+            item.password || (item.encryptedCredentials ? '' : generateSecureSharePassword(12));
+          const nextEnc = !nextPass ? item.encryptedCredentials : undefined;
+          return {
+            ...item,
+            accessScope: 'single_peer',
+            strictSingleUser: true,
+            username: nextUser,
+            password: nextPass,
+            ...(nextEnc ? { encryptedCredentials: nextEnc } : { encryptedCredentials: undefined }),
+            allowedPeers: [
+              {
+                id: item.allowedPeers?.[0]?.id || 'single-peer',
+                username: nextUser,
+                ...(nextPass ? { password: nextPass } : {}),
+                ...(nextEnc ? { encryptedCredentials: nextEnc } : {}),
+                permission: item.permission,
+                ...(item.intendedClientHost?.trim()
+                  ? { intendedClientHost: item.intendedClientHost.trim() }
+                  : {}),
+              },
+            ],
+          };
+        }
+        if (nextScope === 'multi_peer') {
+          const existingPeers =
+            Array.isArray(item.allowedPeers) && item.allowedPeers.length > 0
+              ? item.allowedPeers.map((p) => ({ ...p }))
+              : [
+                  {
+                    id: `peer-${Date.now()}-1`,
+                    username:
+                      (item.username || '').trim() &&
+                      (item.username || '').trim().toLowerCase() !== 'ahbishare'
+                        ? (item.username || '').trim()
+                        : generateUniquePeerUsername('Team1'),
+                    ...(item.password
+                      ? { password: item.password }
+                      : item.encryptedCredentials
+                        ? { encryptedCredentials: item.encryptedCredentials }
+                        : { password: generateSecureSharePassword(12) }),
+                    permission: item.permission,
+                    ...(item.intendedClientHost?.trim()
+                      ? { intendedClientHost: item.intendedClientHost.trim() }
+                      : {}),
+                  },
+                ];
+          const primary = existingPeers[0];
+          return {
+            ...item,
+            accessScope: 'multi_peer',
+            strictSingleUser: false,
+            username: primary.username,
+            password: primary.password || '',
+            encryptedCredentials: !primary.password ? primary.encryptedCredentials : undefined,
+            permission: primary.permission,
+            allowedPeers: existingPeers,
+          };
+        }
+        return {
+          ...item,
+          accessScope: 'standard',
+          strictSingleUser: false,
+          intendedClientHost: undefined,
+          allowedPeers: undefined,
+        };
+      })
+    );
+    setValidationError(null);
+  };
+
+  const handleUpdateSharePeers = (idx: number, nextPeers: PeerAccountGrant[]) => {
+    setSavedShares((prev) =>
+      prev.map((item, i) => {
+        if (i !== idx) return item;
+        const primary = nextPeers[0];
+        return {
+          ...item,
+          allowedPeers: nextPeers,
+          ...(primary
+            ? {
+                username: primary.username,
+                password: primary.password || '',
+                encryptedCredentials: !primary.password ? primary.encryptedCredentials : undefined,
+                permission: primary.permission,
+              }
+            : {}),
+        };
+      })
     );
     setValidationError(null);
   };
@@ -283,19 +448,155 @@ export const LocationProfileEditView: React.FC<LocationProfileEditViewProps> = (
   const handleCopyFirstShareToPreset = () => {
     const first = savedShares[0];
     if (!first) return;
+    const scope = resolveEditScope(first.authMode, first.accessScope, first.strictSingleUser);
     setHasHostPreset(true);
     setHostPreset({
       folderPath: first.folderPath || 'C:\\AhBiShared',
       shareName: first.shareName || 'AhBiShared',
       authMode: first.authMode,
       permission: first.permission,
-      username: first.username || 'AhBiShare',
-      password: first.password || '',
-      ...(first.encryptedCredentials && !first.password
+      username: first.authMode === 'account' ? first.username || 'AhBiShare' : 'AhBiShare',
+      password: first.authMode === 'account' ? first.password || '' : '',
+      ...(first.authMode === 'account' && first.encryptedCredentials && !first.password
         ? { encryptedCredentials: first.encryptedCredentials }
+        : {}),
+      ...(first.authMode === 'account'
+        ? {
+            accessScope: scope,
+            strictSingleUser: scope === 'single_peer',
+            ...(first.intendedClientHost ? { intendedClientHost: first.intendedClientHost } : {}),
+            ...(Array.isArray(first.allowedPeers)
+              ? { allowedPeers: first.allowedPeers.map((p) => ({ ...p })) }
+              : {}),
+          }
         : {}),
       ttlMinutes: first.ttlMinutes,
       autoRevokeOnExpiry: first.autoRevokeOnExpiry,
+    });
+    setValidationError(null);
+  };
+
+  const updateHostPresetState = (patch: Partial<LocationHostPreset>) => {
+    setHostPreset((prev) => {
+      const merged: LocationHostPreset = { ...prev, ...patch };
+      if (merged.authMode === 'account') {
+        const scope = resolveEditScope(merged.authMode, merged.accessScope, merged.strictSingleUser);
+        if (scope === 'single_peer') {
+          const existingPeer = merged.allowedPeers?.[0];
+          const nextPass = merged.password || '';
+          const nextEnc = !nextPass ? merged.encryptedCredentials : undefined;
+          merged.allowedPeers = [
+            {
+              id: existingPeer?.id || 'single-peer',
+              username: merged.username || '',
+              ...(nextPass ? { password: nextPass } : {}),
+              ...(nextEnc ? { encryptedCredentials: nextEnc } : {}),
+              permission: merged.permission,
+              ...(merged.intendedClientHost?.trim()
+                ? { intendedClientHost: merged.intendedClientHost.trim() }
+                : {}),
+            },
+          ];
+        }
+      }
+      return merged;
+    });
+    setValidationError(null);
+  };
+
+  const handleUpdatePresetScope = (nextScope: ShareAccessScope) => {
+    setHostPreset((prev) => {
+      if (nextScope === 'single_peer') {
+        const curUser = (prev.username || '').trim();
+        const nextUser =
+          !curUser || curUser.toLowerCase() === 'ahbishare'
+            ? generateUniquePeerUsername(prev.intendedClientHost || prev.shareName || 'Peer')
+            : curUser;
+        const nextPass =
+          prev.password || (prev.encryptedCredentials ? '' : generateSecureSharePassword(12));
+        const nextEnc = !nextPass ? prev.encryptedCredentials : undefined;
+        return {
+          ...prev,
+          accessScope: 'single_peer',
+          strictSingleUser: true,
+          username: nextUser,
+          password: nextPass,
+          ...(nextEnc ? { encryptedCredentials: nextEnc } : { encryptedCredentials: undefined }),
+          allowedPeers: [
+            {
+              id: prev.allowedPeers?.[0]?.id || 'single-peer',
+              username: nextUser,
+              ...(nextPass ? { password: nextPass } : {}),
+              ...(nextEnc ? { encryptedCredentials: nextEnc } : {}),
+              permission: prev.permission,
+              ...(prev.intendedClientHost?.trim()
+                ? { intendedClientHost: prev.intendedClientHost.trim() }
+                : {}),
+            },
+          ],
+        };
+      }
+      if (nextScope === 'multi_peer') {
+        const existingPeers =
+          Array.isArray(prev.allowedPeers) && prev.allowedPeers.length > 0
+            ? prev.allowedPeers.map((p) => ({ ...p }))
+            : [
+                {
+                  id: `peer-${Date.now()}-1`,
+                  username:
+                    (prev.username || '').trim() &&
+                    (prev.username || '').trim().toLowerCase() !== 'ahbishare'
+                      ? (prev.username || '').trim()
+                      : generateUniquePeerUsername('Team1'),
+                  ...(prev.password
+                    ? { password: prev.password }
+                    : prev.encryptedCredentials
+                      ? { encryptedCredentials: prev.encryptedCredentials }
+                      : { password: generateSecureSharePassword(12) }),
+                  permission: prev.permission,
+                  ...(prev.intendedClientHost?.trim()
+                    ? { intendedClientHost: prev.intendedClientHost.trim() }
+                    : {}),
+                },
+              ];
+        const primary = existingPeers[0];
+        return {
+          ...prev,
+          accessScope: 'multi_peer',
+          strictSingleUser: false,
+          username: primary.username,
+          password: primary.password || '',
+          encryptedCredentials: !primary.password ? primary.encryptedCredentials : undefined,
+          permission: primary.permission,
+          allowedPeers: existingPeers,
+        };
+      }
+      return {
+        ...prev,
+        accessScope: 'standard',
+        strictSingleUser: false,
+        intendedClientHost: undefined,
+        allowedPeers: undefined,
+      };
+    });
+    setValidationError(null);
+  };
+
+  const handleUpdatePresetPeers = (nextPeers: PeerAccountGrant[]) => {
+    setHostPreset((prev) => {
+      const primary = nextPeers[0];
+      return {
+        ...prev,
+        allowedPeers: nextPeers,
+        ...(primary
+          ? {
+              username: primary.username,
+              password: primary.password || '',
+              encryptedCredentials: !primary.password ? primary.encryptedCredentials : undefined,
+              permission: primary.permission,
+            }
+          : {}),
+      };
     });
     setValidationError(null);
   };
@@ -320,7 +621,12 @@ export const LocationProfileEditView: React.FC<LocationProfileEditViewProps> = (
         );
         return;
       }
-      const folderPathErr = validateFolderPath(normalizedFolder);
+      const shScope = resolveEditScope(sh.authMode, sh.accessScope, sh.strictSingleUser);
+      const isIsolatedShare =
+        sh.authMode === 'account' && (shScope === 'single_peer' || shScope === 'multi_peer');
+      const folderPathErr = isIsolatedShare
+        ? validateIsolatedFolderPath(normalizedFolder)
+        : validateFolderPath(normalizedFolder);
       if (folderPathErr) {
         setActiveTab('shares');
         setValidationError(
@@ -329,27 +635,79 @@ export const LocationProfileEditView: React.FC<LocationProfileEditViewProps> = (
         return;
       }
       if (sh.authMode === 'account') {
-        const shareUserErr = validateAccountUsername(sh.username || '');
-        if (shareUserErr) {
-          setActiveTab('shares');
-          setValidationError(
-            tx(
-              `호스트 공유폴더 '${sh.shareName}': ${shareUserErr}`,
-              `Host Shared Folder '${sh.shareName}': ${shareUserErr}`
-            )
-          );
-          return;
+        if (shScope === 'multi_peer') {
+          const peersList = Array.isArray(sh.allowedPeers) ? sh.allowedPeers : [];
+          if (peersList.length === 0) {
+            setActiveTab('shares');
+            setValidationError(
+              tx(
+                `호스트 공유폴더 '${sh.shareName}': 팀원 계정을 최소 1명 이상 추가하세요.`,
+                `Host Shared Folder '${sh.shareName}': Add at least 1 team member account.`
+              )
+            );
+            return;
+          }
+          const seenUsers = new Set<string>();
+          for (let pIdx = 0; pIdx < peersList.length; pIdx++) {
+            const p = peersList[pIdx];
+            const pUser = (p.username || '').trim();
+            const pUserErr = validateAccountUsername(pUser);
+            if (pUserErr) {
+              setActiveTab('shares');
+              setValidationError(
+                tx(
+                  `호스트 공유폴더 '${sh.shareName}' 팀원 #${pIdx + 1}: ${pUserErr}`,
+                  `Host Shared Folder '${sh.shareName}' Member #${pIdx + 1}: ${pUserErr}`
+                )
+              );
+              return;
+            }
+            const lower = pUser.toLowerCase();
+            if (seenUsers.has(lower)) {
+              setActiveTab('shares');
+              setValidationError(
+                tx(
+                  `호스트 공유폴더 '${sh.shareName}': 중복된 팀원 계정 ID '${pUser}'가 있습니다.`,
+                  `Host Shared Folder '${sh.shareName}': Duplicate team member username '${pUser}'.`
+                )
+              );
+              return;
+            }
+            seenUsers.add(lower);
+            if (!(p.password || '').trim() && !p.encryptedCredentials) {
+              setActiveTab('shares');
+              setValidationError(
+                tx(
+                  `호스트 공유폴더 '${sh.shareName}' 팀원 #${pIdx + 1}(${pUser})의 비밀번호를 입력하세요.`,
+                  `Enter a password for host shared folder '${sh.shareName}' member #${pIdx + 1} (${pUser}).`
+                )
+              );
+              return;
+            }
+          }
+        } else {
+          const shareUserErr = validateAccountUsername(sh.username || '');
+          if (shareUserErr) {
+            setActiveTab('shares');
+            setValidationError(
+              tx(
+                `호스트 공유폴더 '${sh.shareName}': ${shareUserErr}`,
+                `Host Shared Folder '${sh.shareName}': ${shareUserErr}`
+              )
+            );
+            return;
+          }
+          if (!(sh.password || '').trim() && !sh.encryptedCredentials) {
+            setActiveTab('shares');
+            setValidationError(
+              tx(
+                `호스트 공유폴더 '${sh.shareName}'의 보안 계정 비밀번호를 입력하세요.`,
+                `Enter a password for host shared folder '${sh.shareName}'.`
+              )
+            );
+            return;
+          }
         }
-      }
-      if (sh.authMode === 'account' && !(sh.password || '').trim() && !sh.encryptedCredentials) {
-        setActiveTab('shares');
-        setValidationError(
-          tx(
-            `호스트 공유폴더 '${sh.shareName}'의 보안 계정 비밀번호를 입력하세요.`,
-            `Enter a password for host shared folder '${sh.shareName}'.`
-          )
-        );
-        return;
       }
     }
 
@@ -424,29 +782,91 @@ export const LocationProfileEditView: React.FC<LocationProfileEditViewProps> = (
         setValidationError(tx(`호스트 폼 프리셋: ${presetShareErr}`, `Host Form Preset: ${presetShareErr}`));
         return;
       }
-      const presetFolderErr = validateFolderPath(presetFolder);
+      const presetScope = resolveEditScope(
+        hostPreset.authMode,
+        hostPreset.accessScope,
+        hostPreset.strictSingleUser
+      );
+      const isPresetIsolated =
+        hostPreset.authMode === 'account' &&
+        (presetScope === 'single_peer' || presetScope === 'multi_peer');
+      const presetFolderErr = isPresetIsolated
+        ? validateIsolatedFolderPath(presetFolder)
+        : validateFolderPath(presetFolder);
       if (presetFolderErr) {
         setActiveTab('preset');
         setValidationError(tx(`호스트 폼 프리셋: ${presetFolderErr}`, `Host Form Preset: ${presetFolderErr}`));
         return;
       }
       if (hostPreset.authMode === 'account') {
-        const presetUserErr = validateAccountUsername(hostPreset.username || '');
-        if (presetUserErr) {
-          setActiveTab('preset');
-          setValidationError(tx(`호스트 폼 프리셋: ${presetUserErr}`, `Host Form Preset: ${presetUserErr}`));
-          return;
+        if (presetScope === 'multi_peer') {
+          const peersList = Array.isArray(hostPreset.allowedPeers) ? hostPreset.allowedPeers : [];
+          if (peersList.length === 0) {
+            setActiveTab('preset');
+            setValidationError(
+              tx(
+                '호스트 폼 프리셋: 팀원 계정을 최소 1명 이상 추가하세요.',
+                'Host Form Preset: Add at least 1 team member account.'
+              )
+            );
+            return;
+          }
+          const seenUsers = new Set<string>();
+          for (let pIdx = 0; pIdx < peersList.length; pIdx++) {
+            const p = peersList[pIdx];
+            const pUser = (p.username || '').trim();
+            const pUserErr = validateAccountUsername(pUser);
+            if (pUserErr) {
+              setActiveTab('preset');
+              setValidationError(
+                tx(
+                  `호스트 폼 프리셋 팀원 #${pIdx + 1}: ${pUserErr}`,
+                  `Host Form Preset Member #${pIdx + 1}: ${pUserErr}`
+                )
+              );
+              return;
+            }
+            const lower = pUser.toLowerCase();
+            if (seenUsers.has(lower)) {
+              setActiveTab('preset');
+              setValidationError(
+                tx(
+                  `호스트 폼 프리셋: 중복된 팀원 계정 ID '${pUser}'가 있습니다.`,
+                  `Host Form Preset: Duplicate team member username '${pUser}'.`
+                )
+              );
+              return;
+            }
+            seenUsers.add(lower);
+            if (!(p.password || '').trim() && !p.encryptedCredentials) {
+              setActiveTab('preset');
+              setValidationError(
+                tx(
+                  `호스트 폼 프리셋 팀원 #${pIdx + 1}(${pUser})의 비밀번호를 입력하세요.`,
+                  `Enter a password for Host Form Preset member #${pIdx + 1} (${pUser}).`
+                )
+              );
+              return;
+            }
+          }
+        } else {
+          const presetUserErr = validateAccountUsername(hostPreset.username || '');
+          if (presetUserErr) {
+            setActiveTab('preset');
+            setValidationError(tx(`호스트 폼 프리셋: ${presetUserErr}`, `Host Form Preset: ${presetUserErr}`));
+            return;
+          }
+          if (!(hostPreset.password || '').trim() && !hostPreset.encryptedCredentials) {
+            setActiveTab('preset');
+            setValidationError(
+              tx(
+                '호스트 폼 프리셋의 보안 계정 비밀번호를 입력하세요.',
+                'Enter a password for the Host Form Preset account.'
+              )
+            );
+            return;
+          }
         }
-      }
-      if (hostPreset.authMode === 'account' && !(hostPreset.password || '').trim() && !hostPreset.encryptedCredentials) {
-        setActiveTab('preset');
-        setValidationError(
-          tx(
-            '호스트 폼 프리셋의 보안 계정 비밀번호를 입력하세요.',
-            'Enter a password for the Host Form Preset account.'
-          )
-        );
-        return;
       }
     }
 
@@ -855,7 +1275,16 @@ export const LocationProfileEditView: React.FC<LocationProfileEditViewProps> = (
                               handleUpdateShare(idx, {
                                 authMode: mode,
                                 ...(mode === 'account' && !sh.username ? { username: 'AhBiShare' } : {}),
-                                ...(mode === 'guest' ? { password: '', encryptedCredentials: undefined } : {}),
+                                ...(mode === 'guest'
+                                  ? {
+                                      password: '',
+                                      encryptedCredentials: undefined,
+                                      accessScope: undefined,
+                                      strictSingleUser: undefined,
+                                      intendedClientHost: undefined,
+                                      allowedPeers: undefined,
+                                    }
+                                  : {}),
                               });
                             }}
                             className="w-full px-3 py-1.5 text-xs bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-indigo-500"
@@ -906,48 +1335,220 @@ export const LocationProfileEditView: React.FC<LocationProfileEditViewProps> = (
                         </div>
                       </div>
 
-                      {sh.authMode === 'account' && (
-                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
-                          <div>
-                            <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-400 mb-1">
-                              {tx('공유 계정명', 'Share Username')}
-                            </label>
-                            <input
-                              type="text"
-                              value={sh.username || ''}
-                              onChange={(e) => handleUpdateShare(idx, { username: e.target.value })}
-                              placeholder={tx('예: AhBiShare', 'e.g. AhBiShare')}
-                              className="w-full px-3 py-1.5 text-xs bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-indigo-500"
-                            />
-                          </div>
-                          <div>
-                            <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-400 mb-1">
-                              {tx('공유 비밀번호', 'Share Password')}
-                            </label>
-                            <div className="relative">
-                              <input
-                                type={showPwd ? 'text' : 'password'}
-                                value={sh.password || ''}
-                                onChange={(e) => handleUpdateShare(idx, { password: e.target.value })}
-                                placeholder={
-                                  sh.encryptedCredentials
-                                    ? tx('기존 암호 유지 (변경 시에만 새 암호 입력)', 'Keep existing password (enter only to change)')
-                                    : tx('새 비밀번호 입력', 'Enter new password')
-                                }
-                                className="w-full pl-3 pr-9 py-1.5 text-xs bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-indigo-500"
-                              />
-                              <button
-                                type="button"
-                                onClick={() => togglePasswordVisible(pwdKey)}
-                                aria-label={showPwd ? tx('비밀번호 숨기기', 'Hide password') : tx('비밀번호 보기', 'Show password')}
-                                className="absolute right-2 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 cursor-pointer"
-                              >
-                                {showPwd ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
-                              </button>
+                      {sh.authMode === 'account' && (() => {
+                        const shScope = resolveEditScope(sh.authMode, sh.accessScope, sh.strictSingleUser);
+                        const peersList = Array.isArray(sh.allowedPeers) ? sh.allowedPeers : [];
+                        return (
+                          <div className="space-y-3 pt-1">
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                              <div>
+                                <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-400 mb-1">
+                                  {tx('접근 격리 범위', 'Access Isolation Scope')}
+                                </label>
+                                <select
+                                  value={shScope}
+                                  onChange={(e) =>
+                                    handleUpdateShareScope(idx, e.target.value as ShareAccessScope)
+                                  }
+                                  className="w-full px-3 py-1.5 text-xs bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                                >
+                                  <option value="standard">{tx('일반 공용 계정', 'Standard Shared Account')}</option>
+                                  <option value="single_peer">{tx('1:1 상대 PC 1대 전용 격리', '1:1 Single Peer Isolation')}</option>
+                                  <option value="multi_peer">{tx('사무실 다수 팀원 개별 계정 격리', 'Multi-Peer Team Isolation')}</option>
+                                </select>
+                              </div>
+
+                              {shScope === 'single_peer' && (
+                                <div>
+                                  <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-400 mb-1">
+                                    {tx('접속 허용 대상 PC명 (선택)', 'Intended Peer PC Name (Optional)')}
+                                  </label>
+                                  <input
+                                    type="text"
+                                    value={sh.intendedClientHost || ''}
+                                    onChange={(e) =>
+                                      handleUpdateShare(idx, { intendedClientHost: e.target.value })
+                                    }
+                                    placeholder={tx('예: PC-B, DESIGN-02', 'e.g. PC-B, DESIGN-02')}
+                                    className="w-full px-3 py-1.5 tabular-data text-xs bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                                  />
+                                </div>
+                              )}
                             </div>
+
+                            {shScope !== 'multi_peer' ? (
+                              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                                <div>
+                                  <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-400 mb-1">
+                                    {tx('공유 계정명', 'Share Username')}
+                                  </label>
+                                  <input
+                                    type="text"
+                                    value={sh.username || ''}
+                                    onChange={(e) => handleUpdateShare(idx, { username: e.target.value })}
+                                    placeholder={shScope === 'single_peer' ? 'ABPeer_...' : tx('예: AhBiShare', 'e.g. AhBiShare')}
+                                    className="w-full px-3 py-1.5 tabular-data text-xs bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                                  />
+                                </div>
+                                <div>
+                                  <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-400 mb-1">
+                                    {tx('공유 비밀번호', 'Share Password')}
+                                  </label>
+                                  <div className="relative">
+                                    <input
+                                      type={showPwd ? 'text' : 'password'}
+                                      value={sh.password || ''}
+                                      onChange={(e) => handleUpdateShare(idx, { password: e.target.value })}
+                                      placeholder={
+                                        sh.encryptedCredentials
+                                          ? tx('기존 암호 유지 (변경 시에만 새 암호 입력)', 'Keep existing password (enter only to change)')
+                                          : tx('새 비밀번호 입력', 'Enter new password')
+                                      }
+                                      className="w-full pl-3 pr-9 py-1.5 text-xs bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                                    />
+                                    <button
+                                      type="button"
+                                      onClick={() => togglePasswordVisible(pwdKey)}
+                                      aria-label={showPwd ? tx('비밀번호 숨기기', 'Hide password') : tx('비밀번호 보기', 'Show password')}
+                                      className="absolute right-2 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 cursor-pointer"
+                                    >
+                                      {showPwd ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                                    </button>
+                                  </div>
+                                </div>
+                              </div>
+                            ) : (
+                              <div className="border border-slate-200 dark:border-slate-800 rounded-lg p-3 bg-slate-50/70 dark:bg-slate-950/50 space-y-2.5">
+                                <div className="flex flex-wrap items-center justify-between gap-2">
+                                  <span className="text-[11px] font-bold text-slate-700 dark:text-slate-200 tabular-data">
+                                    {tx(`팀원 개별 계정 목록 (${peersList.length}명)`, `Team Peer Accounts (${peersList.length})`)}
+                                  </span>
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      handleUpdateSharePeers(idx, [
+                                        ...peersList,
+                                        {
+                                          id: `peer-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+                                          username: generateUniquePeerUsername(
+                                            `Team${peersList.length + 1}`,
+                                            peersList.map((p) => p.username)
+                                          ),
+                                          password: generateSecureSharePassword(12),
+                                          permission: sh.permission,
+                                          intendedClientHost: '',
+                                        },
+                                      ])
+                                    }
+                                    className="px-2.5 py-1 text-[11px] font-semibold text-indigo-700 dark:text-indigo-300 bg-indigo-500/10 hover:bg-indigo-500/20 border border-indigo-500/30 rounded-md inline-flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer"
+                                  >
+                                    <Plus className="w-3 h-3" />
+                                    {tx('팀원 추가', 'Add Peer')}
+                                  </button>
+                                </div>
+                                <div className="space-y-2">
+                                  {peersList.map((peer, pIdx) => {
+                                    const peerPwdKey = `share-${idx}-peer-${pIdx}`;
+                                    const showPeerPwd = Boolean(visiblePasswords[peerPwdKey]);
+                                    return (
+                                      <div
+                                        key={peer.id || `${idx}-${pIdx}`}
+                                        className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-center p-2 rounded-md border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/70"
+                                      >
+                                        <div className="sm:col-span-3">
+                                          <input
+                                            type="text"
+                                            value={peer.intendedClientHost || ''}
+                                            onChange={(e) => {
+                                              const next = peersList.map((item, k) =>
+                                                k === pIdx ? { ...item, intendedClientHost: e.target.value } : item
+                                              );
+                                              handleUpdateSharePeers(idx, next);
+                                            }}
+                                            placeholder={tx('상대 PC명 (선택)', 'Peer PC (opt)')}
+                                            className="w-full px-2.5 py-1 tabular-data text-xs bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded text-slate-900 dark:text-slate-100"
+                                          />
+                                        </div>
+                                        <div className="sm:col-span-3">
+                                          <input
+                                            type="text"
+                                            value={peer.username}
+                                            onChange={(e) => {
+                                              const next = peersList.map((item, k) =>
+                                                k === pIdx ? { ...item, username: e.target.value } : item
+                                              );
+                                              handleUpdateSharePeers(idx, next);
+                                            }}
+                                            placeholder="ABPeer_..."
+                                            className="w-full px-2.5 py-1 tabular-data text-xs bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded text-slate-900 dark:text-slate-100"
+                                          />
+                                        </div>
+                                        <div className="sm:col-span-3 relative">
+                                          <input
+                                            type={showPeerPwd ? 'text' : 'password'}
+                                            value={peer.password || ''}
+                                            onChange={(e) => {
+                                              const next = peersList.map((item, k) =>
+                                                k === pIdx ? { ...item, password: e.target.value } : item
+                                              );
+                                              handleUpdateSharePeers(idx, next);
+                                            }}
+                                            placeholder={
+                                              peer.encryptedCredentials
+                                                ? tx('기존 암호 유지', 'Keep saved password')
+                                                : tx('비밀번호', 'Password')
+                                            }
+                                            className="w-full pl-2.5 pr-7 py-1 tabular-data text-xs bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded text-slate-900 dark:text-slate-100"
+                                          />
+                                          <button
+                                            type="button"
+                                            onClick={() => togglePasswordVisible(peerPwdKey)}
+                                            aria-label={showPeerPwd ? tx('비밀번호 숨기기', 'Hide password') : tx('비밀번호 보기', 'Show password')}
+                                            className="absolute right-1.5 top-1/2 -translate-y-1/2 p-0.5 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 cursor-pointer"
+                                          >
+                                            {showPeerPwd ? <EyeOff className="w-3 h-3" /> : <Eye className="w-3 h-3" />}
+                                          </button>
+                                        </div>
+                                        <div className="sm:col-span-2">
+                                          <select
+                                            value={peer.permission}
+                                            onChange={(e) => {
+                                              const next = peersList.map((item, k) =>
+                                                k === pIdx
+                                                  ? { ...item, permission: e.target.value as SharePermission }
+                                                  : item
+                                              );
+                                              handleUpdateSharePeers(idx, next);
+                                            }}
+                                            className="w-full px-2 py-1 text-xs bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded text-slate-900 dark:text-slate-100"
+                                          >
+                                            <option value="full">{tx('모든 권한', 'Full')}</option>
+                                            <option value="read">{tx('읽기 전용', 'Read')}</option>
+                                          </select>
+                                        </div>
+                                        <div className="sm:col-span-1 flex justify-end">
+                                          <button
+                                            type="button"
+                                            disabled={peersList.length <= 1}
+                                            onClick={() => {
+                                              const next = peersList.filter((_, k) => k !== pIdx);
+                                              handleUpdateSharePeers(idx, next);
+                                            }}
+                                            title={tx('팀원 삭제', 'Remove Peer')}
+                                            className="p-1 text-slate-400 hover:text-red-600 dark:hover:text-red-400 disabled:opacity-30 cursor-pointer"
+                                          >
+                                            <Trash2 className="w-3.5 h-3.5" />
+                                          </button>
+                                        </div>
+                                      </div>
+                                    );
+                                  })}
+                                </div>
+                              </div>
+                            )}
                           </div>
-                        </div>
-                      )}
+                        );
+                      })()}
 
                       <div className="flex flex-wrap items-center gap-4 pt-1 text-xs text-slate-600 dark:text-slate-300">
                         <label className="inline-flex items-center gap-2">
@@ -1285,15 +1886,23 @@ export const LocationProfileEditView: React.FC<LocationProfileEditViewProps> = (
                       value={hostPreset.authMode}
                       onChange={(e) => {
                         const mode = e.target.value as AuthMode;
-                        setHostPreset((prev) => ({
-                          ...prev,
+                        updateHostPresetState({
                           authMode: mode,
                           username:
-                            mode === 'account' && !prev.username
+                            mode === 'account' && !hostPreset.username
                               ? 'AhBiShare'
-                              : prev.username,
-                          ...(mode === 'guest' ? { password: '', encryptedCredentials: undefined } : {}),
-                        }));
+                              : hostPreset.username,
+                          ...(mode === 'guest'
+                            ? {
+                                password: '',
+                                encryptedCredentials: undefined,
+                                accessScope: undefined,
+                                strictSingleUser: undefined,
+                                intendedClientHost: undefined,
+                                allowedPeers: undefined,
+                              }
+                            : {}),
+                        });
                       }}
                       className="w-full px-3 py-1.5 text-xs bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-indigo-500"
                     >
@@ -1309,10 +1918,9 @@ export const LocationProfileEditView: React.FC<LocationProfileEditViewProps> = (
                     <select
                       value={hostPreset.permission}
                       onChange={(e) =>
-                        setHostPreset((prev) => ({
-                          ...prev,
+                        updateHostPresetState({
                           permission: e.target.value as SharePermission,
-                        }))
+                        })
                       }
                       className="w-full px-3 py-1.5 text-xs bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-indigo-500"
                     >
@@ -1322,55 +1930,232 @@ export const LocationProfileEditView: React.FC<LocationProfileEditViewProps> = (
                   </div>
                 </div>
 
-                {hostPreset.authMode === 'account' && (
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    <div>
-                      <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-400 mb-1">
-                        {tx('계정명', 'Username')}
-                      </label>
-                      <input
-                        type="text"
-                        value={hostPreset.username}
-                        onChange={(e) =>
-                          setHostPreset((prev) => ({ ...prev, username: e.target.value }))
-                        }
-                        className="w-full px-3 py-1.5 text-xs bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-indigo-500"
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-400 mb-1">
-                        {tx('비밀번호', 'Password')}
-                      </label>
-                      <div className="relative">
-                        <input
-                          type={visiblePasswords['preset'] ? 'text' : 'password'}
-                          value={hostPreset.password}
-                          onChange={(e) =>
-                            setHostPreset((prev) => ({ ...prev, password: e.target.value }))
-                          }
-                          placeholder={
-                            hostPreset.encryptedCredentials
-                              ? tx('기존 암호 유지 (변경 시에만 입력)', 'Keep existing password (enter only to change)')
-                              : tx('비밀번호 입력', 'Enter password')
-                          }
-                          className="w-full pl-3 pr-9 py-1.5 text-xs bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-indigo-500"
-                        />
-                        <button
-                          type="button"
-                          onClick={() => togglePasswordVisible('preset')}
-                          aria-label={visiblePasswords['preset'] ? tx('비밀번호 숨기기', 'Hide password') : tx('비밀번호 보기', 'Show password')}
-                          className="absolute right-2 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 cursor-pointer"
-                        >
-                          {visiblePasswords['preset'] ? (
-                            <EyeOff className="w-3.5 h-3.5" />
-                          ) : (
-                            <Eye className="w-3.5 h-3.5" />
-                          )}
-                        </button>
+                {hostPreset.authMode === 'account' && (() => {
+                  const presetScope = resolveEditScope(
+                    hostPreset.authMode,
+                    hostPreset.accessScope,
+                    hostPreset.strictSingleUser
+                  );
+                  const peersList = Array.isArray(hostPreset.allowedPeers) ? hostPreset.allowedPeers : [];
+                  return (
+                    <div className="space-y-3">
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        <div>
+                          <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-400 mb-1">
+                            {tx('접근 격리 범위', 'Access Isolation Scope')}
+                          </label>
+                          <select
+                            value={presetScope}
+                            onChange={(e) =>
+                              handleUpdatePresetScope(e.target.value as ShareAccessScope)
+                            }
+                            className="w-full px-3 py-1.5 text-xs bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                          >
+                            <option value="standard">{tx('일반 공용 계정', 'Standard Shared Account')}</option>
+                            <option value="single_peer">{tx('1:1 상대 PC 1대 전용 격리', '1:1 Single Peer Isolation')}</option>
+                            <option value="multi_peer">{tx('사무실 다수 팀원 개별 계정 격리', 'Multi-Peer Team Isolation')}</option>
+                          </select>
+                        </div>
+
+                        {presetScope === 'single_peer' && (
+                          <div>
+                            <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-400 mb-1">
+                              {tx('접속 허용 대상 PC명 (선택)', 'Intended Peer PC Name (Optional)')}
+                            </label>
+                            <input
+                              type="text"
+                              value={hostPreset.intendedClientHost || ''}
+                              onChange={(e) =>
+                                updateHostPresetState({ intendedClientHost: e.target.value })
+                              }
+                              placeholder={tx('예: PC-B, DESIGN-02', 'e.g. PC-B, DESIGN-02')}
+                              className="w-full px-3 py-1.5 tabular-data text-xs bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                            />
+                          </div>
+                        )}
                       </div>
+
+                      {presetScope !== 'multi_peer' ? (
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                          <div>
+                            <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-400 mb-1">
+                              {tx('계정명', 'Username')}
+                            </label>
+                            <input
+                              type="text"
+                              value={hostPreset.username}
+                              onChange={(e) =>
+                                updateHostPresetState({ username: e.target.value })
+                              }
+                              placeholder={presetScope === 'single_peer' ? 'ABPeer_...' : 'AhBiShare'}
+                              className="w-full px-3 py-1.5 tabular-data text-xs bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                            />
+                          </div>
+                          <div>
+                            <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-400 mb-1">
+                              {tx('비밀번호', 'Password')}
+                            </label>
+                            <div className="relative">
+                              <input
+                                type={visiblePasswords['preset'] ? 'text' : 'password'}
+                                value={hostPreset.password}
+                                onChange={(e) =>
+                                  updateHostPresetState({ password: e.target.value })
+                                }
+                                placeholder={
+                                  hostPreset.encryptedCredentials
+                                    ? tx('기존 암호 유지 (변경 시에만 입력)', 'Keep existing password (enter only to change)')
+                                    : tx('비밀번호 입력', 'Enter password')
+                                }
+                                className="w-full pl-3 pr-9 py-1.5 text-xs bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                              />
+                              <button
+                                type="button"
+                                onClick={() => togglePasswordVisible('preset')}
+                                aria-label={visiblePasswords['preset'] ? tx('비밀번호 숨기기', 'Hide password') : tx('비밀번호 보기', 'Show password')}
+                                className="absolute right-2 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 cursor-pointer"
+                              >
+                                {visiblePasswords['preset'] ? (
+                                  <EyeOff className="w-3.5 h-3.5" />
+                                ) : (
+                                  <Eye className="w-3.5 h-3.5" />
+                                )}
+                              </button>
+                            </div>
+                          </div>
+                        </div>
+                      ) : (
+                        <div className="border border-slate-200 dark:border-slate-800 rounded-lg p-3 bg-slate-50/70 dark:bg-slate-950/50 space-y-2.5">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <span className="text-[11px] font-bold text-slate-700 dark:text-slate-200 tabular-data">
+                              {tx(`프리셋 팀원 개별 계정 (${peersList.length}명)`, `Preset Team Peer Accounts (${peersList.length})`)}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                handleUpdatePresetPeers([
+                                  ...peersList,
+                                  {
+                                    id: `peer-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+                                    username: generateUniquePeerUsername(
+                                      `Team${peersList.length + 1}`,
+                                      peersList.map((p) => p.username)
+                                    ),
+                                    password: generateSecureSharePassword(12),
+                                    permission: hostPreset.permission,
+                                    intendedClientHost: '',
+                                  },
+                                ])
+                              }
+                              className="px-2.5 py-1 text-[11px] font-semibold text-indigo-700 dark:text-indigo-300 bg-indigo-500/10 hover:bg-indigo-500/20 border border-indigo-500/30 rounded-md inline-flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer"
+                            >
+                              <Plus className="w-3 h-3" />
+                              {tx('팀원 추가', 'Add Peer')}
+                            </button>
+                          </div>
+                          <div className="space-y-2">
+                            {peersList.map((peer, pIdx) => {
+                              const peerPwdKey = `preset-peer-${pIdx}`;
+                              const showPeerPwd = Boolean(visiblePasswords[peerPwdKey]);
+                              return (
+                                <div
+                                  key={peer.id || `preset-${pIdx}`}
+                                  className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-center p-2 rounded-md border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/70"
+                                >
+                                  <div className="sm:col-span-3">
+                                    <input
+                                      type="text"
+                                      value={peer.intendedClientHost || ''}
+                                      onChange={(e) => {
+                                        const next = peersList.map((item, k) =>
+                                          k === pIdx ? { ...item, intendedClientHost: e.target.value } : item
+                                        );
+                                        handleUpdatePresetPeers(next);
+                                      }}
+                                      placeholder={tx('상대 PC명 (선택)', 'Peer PC (opt)')}
+                                      className="w-full px-2.5 py-1 tabular-data text-xs bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded text-slate-900 dark:text-slate-100"
+                                    />
+                                  </div>
+                                  <div className="sm:col-span-3">
+                                    <input
+                                      type="text"
+                                      value={peer.username}
+                                      onChange={(e) => {
+                                        const next = peersList.map((item, k) =>
+                                          k === pIdx ? { ...item, username: e.target.value } : item
+                                        );
+                                        handleUpdatePresetPeers(next);
+                                      }}
+                                      placeholder="ABPeer_..."
+                                      className="w-full px-2.5 py-1 tabular-data text-xs bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded text-slate-900 dark:text-slate-100"
+                                    />
+                                  </div>
+                                  <div className="sm:col-span-3 relative">
+                                    <input
+                                      type={showPeerPwd ? 'text' : 'password'}
+                                      value={peer.password || ''}
+                                      onChange={(e) => {
+                                        const next = peersList.map((item, k) =>
+                                          k === pIdx ? { ...item, password: e.target.value } : item
+                                        );
+                                        handleUpdatePresetPeers(next);
+                                      }}
+                                      placeholder={
+                                        peer.encryptedCredentials
+                                          ? tx('기존 암호 유지', 'Keep saved password')
+                                          : tx('비밀번호', 'Password')
+                                      }
+                                      className="w-full pl-2.5 pr-7 py-1 tabular-data text-xs bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded text-slate-900 dark:text-slate-100"
+                                    />
+                                    <button
+                                      type="button"
+                                      onClick={() => togglePasswordVisible(peerPwdKey)}
+                                      aria-label={showPeerPwd ? tx('비밀번호 숨기기', 'Hide password') : tx('비밀번호 보기', 'Show password')}
+                                      className="absolute right-1.5 top-1/2 -translate-y-1/2 p-0.5 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 cursor-pointer"
+                                    >
+                                      {showPeerPwd ? <EyeOff className="w-3 h-3" /> : <Eye className="w-3 h-3" />}
+                                    </button>
+                                  </div>
+                                  <div className="sm:col-span-2">
+                                    <select
+                                      value={peer.permission}
+                                      onChange={(e) => {
+                                        const next = peersList.map((item, k) =>
+                                          k === pIdx
+                                            ? { ...item, permission: e.target.value as SharePermission }
+                                            : item
+                                        );
+                                        handleUpdatePresetPeers(next);
+                                      }}
+                                      className="w-full px-2 py-1 text-xs bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded text-slate-900 dark:text-slate-100"
+                                    >
+                                      <option value="full">{tx('모든 권한', 'Full')}</option>
+                                      <option value="read">{tx('읽기 전용', 'Read')}</option>
+                                    </select>
+                                  </div>
+                                  <div className="sm:col-span-1 flex justify-end">
+                                    <button
+                                      type="button"
+                                      disabled={peersList.length <= 1}
+                                      onClick={() => {
+                                        const next = peersList.filter((_, k) => k !== pIdx);
+                                        handleUpdatePresetPeers(next);
+                                      }}
+                                      title={tx('팀원 삭제', 'Remove Peer')}
+                                      className="p-1 text-slate-400 hover:text-red-600 dark:hover:text-red-400 disabled:opacity-30 cursor-pointer"
+                                    >
+                                      <Trash2 className="w-3.5 h-3.5" />
+                                    </button>
+                                  </div>
+                                </div>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      )}
                     </div>
-                  </div>
-                )}
+                  );
+                })()}
 
                 <div className="flex flex-wrap items-center gap-4 text-xs text-slate-600 dark:text-slate-300">
                   <label className="inline-flex items-center gap-2">

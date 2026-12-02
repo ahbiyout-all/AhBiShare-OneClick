@@ -27,10 +27,10 @@
 
 - **Host PC (1-Click Share Setup)**:
   - Switches network profile to Private, opens Windows Firewall TCP ports `445` and `139` inbound, and starts `LanmanServer`, `FDResPub`, `fdPHost`, and `SSDPSrv`.
-  - Supports both **No-Password Easy Mode** and **Account-Authenticated Security Mode** (with 5 one-click numeric-password office presets safe from built-in `Guest` collisions), Win 11 24H2–26H2 coexistence (`forceguest=0`, `accounts /minpwlen:0`, and `EmptyPasswordPolicyToggle` for `LimitBlankPasswordUse`), expiring share timers (`TTL`), `ABSHARE://` connection codes & QR codes, and **Open in Explorer (`탐색기에서 열기`) on ActiveShare items to launch UNC paths (`\\IP\Share`) directly**.
+  - Supports both **No-Password Easy Mode** and **Account-Authenticated Security Mode** (with 5 one-click numeric-password office presets safe from built-in `Guest` collisions), **2-PC 1:1 Peer Isolation (`single_peer`) & Multi-Peer Office Team Isolation (`multi_peer`)** (auto-generated `ABPeer_*` SAM-safe accounts & strong passwords, per-member `Full`/`Read` permissions & `intendedClientHost` binding, `icacls /inheritance:r` stripping `Everyone`/`Users`/`Authenticated Users`/`Guests`/`Anonymous` down to designated peers + `Administrators` `S-1-5-32-544` + `SYSTEM`, system-path guards, unused peer cleanup, and per-member `ABSHARE://` codes/QR + USB `.portable.json` auto-matching), Win 11 24H2–26H2 coexistence (`forceguest=0`, `accounts /minpwlen:0`, and `EmptyPasswordPolicyToggle` for `LimitBlankPasswordUse`), expiring share timers (`TTL`), and **Open in Explorer (`탐색기에서 열기`) on ActiveShare items to launch UNC paths (`\\IP\Share`) directly**.
 - **Client PC (1-Click & Manual Drive Mount)**:
-  - Scans `/24` local subnet SMB `445` / NetBIOS hosts (with non-blocking 4s timeout `net view` auth-mode hint inference) and performs **Smart Auth Detection (`detectSmartShareAuth` & `probeSmbTarget` & `ShareAuthProbeBar`)**: automatic IPv4 `useEffect` probe, 30s TTL cache, in-flight deduplication, idle `IPC$` filtering, one-click conflicting `1219` session cleanup, cross-panel suppression sync, auto-switch to Account Mode, and 1-click undo.
-  - Auto-fills portable credentials stored in `AhBiShare_OneClick.portable.json` (AES-256-GCM encrypted), adds **1-click Desktop IP shortcut (`.lnk`) creation (`\\IP` & `\\IP\Share`) and direct `Open IP` (`\\IP` in Explorer) per discovered LAN peer row**, provides **automatic network subnet-change detection & disconnected drive recovery** (1-click reconnect, subnet-mismatch alert, password fill), **multi-source IP/hostname credential resolution, password visibility toggles**, pre-mount `0x80070035`/`1272`/`5`/`58`/`86`/`1219`/`1385` diagnostics, and a **unified Refresh button across all 6 workspace tabs**.
+  - Scans `/24` local subnet SMB `445` / NetBIOS hosts (with non-blocking 4s timeout `net view` auth-mode hint inference), supports **all 23 drive letters (`Z:`–`D:`) for simultaneous multi-colleague mounts** plus inline **`Error 1219` multi-user session conflict warnings**, and performs **Smart Auth Detection (`detectSmartShareAuth` & `probeSmbTarget` & `ShareAuthProbeBar`)**: automatic IPv4 `useEffect` probe, 30s TTL cache, in-flight deduplication, idle `IPC$` filtering, one-click conflicting `1219` session cleanup, cross-panel suppression sync, auto-switch to Account Mode, and 1-click undo.
+  - Auto-fills portable credentials stored in `AhBiShare_OneClick.portable.json` (AES-256-GCM encrypted, **prioritizing & auto-matching `single_peer`/`multi_peer` entries targeted at the local hostname**), adds **1-click Desktop IP shortcut (`.lnk`) creation (`\\IP` & `\\IP\Share`) and direct `Open IP` (`\\IP` in Explorer) per discovered LAN peer row**, provides **automatic network subnet-change detection & disconnected drive recovery** (1-click reconnect, subnet-mismatch alert, password fill), **multi-source IP/hostname credential resolution, password visibility toggles**, pre-mount `0x80070035`/`1272`/`5`/`58`/`86`/`1219`/`1385` diagnostics, and a **unified Refresh button across all 6 workspace tabs**.
 - **Per-Location Profiles & 1-Click Batch Apply (`locations/*.location.json`)**:
   - Saves separate AES-256-GCM encrypted profiles per site (Office, Home, Field), preserves active account-authenticated client mounts/credentials in snapshots, supports `.json` export/import, **automatic subnet-change profile matching banner (`LocationProfileBar`)**, **in-app profile content editing** (with Windows SAM username validation), and **Pre-flight validated 1-click batch apply**.
 - **OS Compatibility Matrix (Win 10 ~ Win 11 26H2)**:
@@ -58,7 +58,7 @@ npm install
 npm run dev                  # Vite web dev server (http://localhost:3000)
 npm run lint                 # TypeScript type-check (tsc --noEmit)
 npm run build                # Production bundle (dist/, Chromium 106 compatible)
-npm run verify               # 25-suite integrity, security, backup, sync, i18n, license, Tauri Lite & deep-audit verifier
+npm run verify               # 26-suite integrity, security, backup, sync, i18n, license, peer isolation, Tauri Lite & audit verifier
 npm run electron:build       # Standard portable & NSIS EXE (AhBiShare_OneClick_v1.3.1.exe)
 npm run tauri:build:lite     # Tauri v2 WebView2 ultra-compact Lite portable EXE (AhBiShare_OneClick-Lite_v1.3.1.exe, ~6–8 MB)
 npm run electron:build:lite  # Alias for tauri:build:lite (builds Tauri WebView2 Lite portable EXE)
@@ -84,7 +84,7 @@ On Windows, running root `build.bat` verifies dependencies, executes `lint` and 
 ├── installer/setup.iss             # Inno Setup multi-file installer script (with Lite WebView2 runtime check)
 ├── scripts/
 │   ├── bump_version.js             # 3-tier SemVer bump + Tauri/Electron metadata & PATCH_NOTES.md auto-sync
-│   ├── verify_portable_release.js  # 25-suite integrity, security, backup, sync, i18n, Tauri Lite & audit verifier
+│   ├── verify_portable_release.js  # 26-suite integrity, security, backup, sync, i18n, peer isolation, Tauri Lite & audit verifier
 │   ├── build_lite_exe.js           # Standard (Electron) / Lite (Tauri WebView2) portable build orchestrator
 │   ├── build_win7_exe.js           # Windows 7 SP1~8.1 Electron 21 isolated build
 │   └── upgradedHostGuestUnblock.bat# Win 11 24H2–26H2 coexistence & blank-password/guest unblocker

@@ -10,9 +10,11 @@ import {
   MountedDrive,
   OfflineDriveRecoveryPlan,
   OsNetworkPolicyStatus,
+  PeerAccountGrant,
   PipelineStep,
   PortableHostShareEntry,
   PortableStorageStatus,
+  ShareAccessScope,
   ShareAuthProbeResult,
   SmartAuthDetectionResult,
 } from '@/types/share';
@@ -90,8 +92,23 @@ interface ClientPanelProps {
   onFillDriveForPassword?: (plan: OfflineDriveRecoveryPlan) => void;
 }
 
-const DRIVE_LETTERS = ['Z:', 'Y:', 'X:', 'W:', 'V:', 'S:', 'M:'];
+const DRIVE_LETTERS = [
+  'Z:', 'Y:', 'X:', 'W:', 'V:', 'U:', 'T:', 'S:', 'R:', 'Q:', 'P:', 'O:',
+  'N:', 'M:', 'L:', 'K:', 'J:', 'I:', 'H:', 'G:', 'F:', 'E:', 'D:',
+];
 const AUTO_PROBE_SWITCH_KEY = 'ahbishare_auto_probe_switch';
+
+interface PortableShareChoice {
+  key: string;
+  entry: PortableHostShareEntry;
+  peer?: PeerAccountGrant;
+  effectiveUsername: string;
+  effectivePassword: string;
+  effectiveCode: string;
+  effectiveIntendedHost?: string;
+  effectiveScope?: ShareAccessScope;
+  isHostMatch: boolean;
+}
 
 function makeShareTargetKey(host: string, share: string): string {
   return `${String(host || '').trim().toLowerCase()}::${String(share || '').trim().toLowerCase()}`;
@@ -172,6 +189,11 @@ export const ClientPanel: React.FC<ClientPanelProps> = ({
   const [shortcutBusyKey, setShortcutBusyKey] = useState<string | null>(null);
   const [shortcutDoneKey, setShortcutDoneKey] = useState<string | null>(null);
   const [peerSelectionNotice, setPeerSelectionNotice] = useState<{ host: string; authModeHint?: AuthMode | 'unknown' } | null>(null);
+  const [isolatedCodeNotice, setIsolatedCodeNotice] = useState<{
+    scope: ShareAccessScope;
+    username?: string;
+    intendedClientHost?: string;
+  } | null>(null);
   const [isListingShares, setIsListingShares] = useState(false);
   const [remoteShareBrowseState, setRemoteShareBrowseState] = useState<{
     host: string;
@@ -274,10 +296,12 @@ export const ClientPanel: React.FC<ClientPanelProps> = ({
     setValidationError(null);
     setRawCodeInput('');
     setCodeParseState('empty');
+    setIsolatedCodeNotice(null);
     setAutoSwitchedTo(null);
     setAutoSwitchedFrom(null);
     setConfig({
       targetHost: t.targetHost,
+      targetHostName: undefined,
       shareName: t.shareName,
       driveLetter: (t.driveLetter || 'Z:').replace(/:?$/, ':').toUpperCase(),
       authMode: t.authMode,
@@ -315,6 +339,7 @@ export const ClientPanel: React.FC<ClientPanelProps> = ({
         targetHost,
         hostCandidates: getHostCandidates(targetHost),
         shareName,
+        currentHostName: currentHostname,
         requireAccountOnly: true,
         savedLocationTargets,
         locationSavedShares,
@@ -331,6 +356,7 @@ export const ClientPanel: React.FC<ClientPanelProps> = ({
     },
     [
       getHostCandidates,
+      currentHostname,
       savedLocationTargets,
       locationSavedShares,
       locationHostPreset,
@@ -538,6 +564,7 @@ export const ClientPanel: React.FC<ClientPanelProps> = ({
       switchToAccountMode(pendingClientAuthMode.targetHost, pendingClientAuthMode.shareName);
     } else {
       setValidationError(null);
+      setIsolatedCodeNotice(null);
       setConfig((prev) => ({ ...prev, authMode: 'guest' }));
     }
     if (pendingClientAuthMode.smartResult) {
@@ -563,15 +590,57 @@ export const ClientPanel: React.FC<ClientPanelProps> = ({
     onClearPendingClientAuthMode?.();
   }, [pendingClientAuthMode, switchToAccountMode, onClearPendingClientAuthMode]);
 
+  const selectablePortableItems = React.useMemo<PortableShareChoice[]>(() => {
+    const localHostLower = currentHostname.trim().toLowerCase();
+    const list: PortableShareChoice[] = [];
+    for (const entry of portableShares) {
+      const baseScope =
+        entry.accessScope || (entry.strictSingleUser ? 'single_peer' : undefined);
+      if (entry.authMode === 'account' && Array.isArray(entry.allowedPeers) && entry.allowedPeers.length > 0) {
+        entry.allowedPeers.forEach((peer, pIdx) => {
+          const decodedPeerCode = peer.connectionCode ? decodeConnectionCode(peer.connectionCode) : null;
+          const intended = (peer.intendedClientHost || entry.intendedClientHost || '').trim() || undefined;
+          const isHostMatch = Boolean(localHostLower && intended && intended.toLowerCase() === localHostLower);
+          list.push({
+            key: `${entry.sourceHostName}::${entry.shareName}::${peer.username}::${pIdx}`,
+            entry,
+            peer,
+            effectiveUsername: peer.username || entry.username || 'AhBiShare',
+            effectivePassword: peer.password || decodedPeerCode?.password || entry.password || '',
+            effectiveCode: peer.connectionCode || entry.connectionCode || '',
+            effectiveIntendedHost: intended,
+            effectiveScope: baseScope || (entry.allowedPeers!.length > 1 ? 'multi_peer' : 'single_peer'),
+            isHostMatch,
+          });
+        });
+      } else {
+        const decodedEntryCode = entry.connectionCode ? decodeConnectionCode(entry.connectionCode) : null;
+        const intended = (entry.intendedClientHost || decodedEntryCode?.intendedClientHost || '').trim() || undefined;
+        const isHostMatch = Boolean(localHostLower && intended && intended.toLowerCase() === localHostLower);
+        list.push({
+          key: `${entry.sourceHostName}::${entry.shareName}::base`,
+          entry,
+          effectiveUsername: entry.username || decodedEntryCode?.username || '',
+          effectivePassword: entry.password || decodedEntryCode?.password || '',
+          effectiveCode: entry.connectionCode || '',
+          effectiveIntendedHost: intended,
+          effectiveScope: baseScope || decodedEntryCode?.accessScope,
+          isHostMatch,
+        });
+      }
+    }
+    return list.sort((a, b) => Number(b.isHostMatch) - Number(a.isHostMatch));
+  }, [portableShares, currentHostname]);
+
   // Reset dismissal/index cleanly if portable share entries update
   useEffect(() => {
-    if (portableShares.length > 0 && selectedPortableIdx >= portableShares.length) {
+    if (selectablePortableItems.length > 0 && selectedPortableIdx >= selectablePortableItems.length) {
       setSelectedPortableIdx(0);
     }
-    if (portableShares.length > 0) {
+    if (selectablePortableItems.length > 0) {
       setBannerDismissed(false);
     }
-  }, [portableShares.length, selectedPortableIdx]);
+  }, [selectablePortableItems.length, selectedPortableIdx]);
 
   useEffect(() => {
     onTargetHostChange?.(config.targetHost);
@@ -580,24 +649,54 @@ export const ClientPanel: React.FC<ClientPanelProps> = ({
     setRemoteShareBrowseState((prev) => (prev && prev.host.trim().toLowerCase() !== cleanHost ? null : prev));
   }, [config.targetHost, onTargetHostChange]);
 
-  const applyPortableEntry = useCallback(
-    (entry: PortableHostShareEntry, notify = true) => {
+  const applyPortableChoice = useCallback(
+    (choice: PortableShareChoice, notify = true) => {
+      const { entry } = choice;
       setValidationError(null);
       const targetHost = entry.sourceIp || entry.sourceHostName;
-      const decoded = entry.connectionCode ? decodeConnectionCode(entry.connectionCode) : null;
-      const resolved = entry.authMode === 'account' ? resolveClientAccountCredentials({
-        targetHost,
-        hostCandidates: getHostCandidates(targetHost, [entry.sourceHostName, entry.sourceIp, decoded?.hostName, decoded?.ip]),
-        shareName: entry.shareName,
-        requireAccountOnly: true,
-        savedLocationTargets,
-        locationSavedShares,
-        locationHostPreset,
-        portableShares,
-        activeShares,
-      }) : null;
-      const username = entry.authMode === 'account' ? entry.username || decoded?.username || resolved?.username || 'AhBiShare' : '';
-      const password = entry.authMode === 'account' ? entry.password || decoded?.password || resolved?.password || '' : '';
+      const codeToUse = choice.effectiveCode || entry.connectionCode || '';
+      const decoded = codeToUse ? decodeConnectionCode(codeToUse) : null;
+      const resolved =
+        entry.authMode === 'account'
+          ? resolveClientAccountCredentials({
+              targetHost,
+              hostCandidates: getHostCandidates(targetHost, [
+                entry.sourceHostName,
+                entry.sourceIp,
+                decoded?.hostName,
+                decoded?.ip,
+              ]),
+              shareName: entry.shareName,
+              currentHostName: currentHostname,
+              requireAccountOnly: true,
+              savedLocationTargets,
+              locationSavedShares,
+              locationHostPreset,
+              portableShares,
+              activeShares,
+            })
+          : null;
+      const username =
+        entry.authMode === 'account'
+          ? choice.effectiveUsername || decoded?.username || resolved?.username || 'AhBiShare'
+          : '';
+      const password =
+        entry.authMode === 'account'
+          ? choice.effectivePassword || decoded?.password || resolved?.password || ''
+          : '';
+
+      if (
+        entry.authMode === 'account' &&
+        (choice.effectiveScope === 'single_peer' || choice.effectiveScope === 'multi_peer')
+      ) {
+        setIsolatedCodeNotice({
+          scope: choice.effectiveScope,
+          username,
+          intendedClientHost: choice.effectiveIntendedHost,
+        });
+      } else {
+        setIsolatedCodeNotice(null);
+      }
 
       setAutoSwitchedTo(null);
       setAutoSwitchedFrom(null);
@@ -610,40 +709,65 @@ export const ClientPanel: React.FC<ClientPanelProps> = ({
         username,
         password,
       }));
-      if (entry.connectionCode) {
-        setRawCodeInput(entry.connectionCode);
-        setCodeParseState(decodeConnectionCode(entry.connectionCode) ? 'valid' : 'empty');
+      if (codeToUse) {
+        setRawCodeInput(codeToUse);
+        setCodeParseState(decodeConnectionCode(codeToUse) ? 'valid' : 'empty');
       } else {
         setRawCodeInput('');
         setCodeParseState('empty');
       }
-      setPortableAppliedKey(`${entry.sourceHostName}::${entry.shareName}::${entry.updatedAt}`);
+      setPortableAppliedKey(`${choice.key}::${entry.updatedAt}`);
       if (notify) {
         onPortableAutoFill?.(entry);
       }
     },
-    [getHostCandidates, savedLocationTargets, locationSavedShares, locationHostPreset, portableShares, activeShares, onPortableAutoFill]
+    [
+      getHostCandidates,
+      currentHostname,
+      savedLocationTargets,
+      locationSavedShares,
+      locationHostPreset,
+      portableShares,
+      activeShares,
+      onPortableAutoFill,
+    ]
   );
 
   useEffect(() => {
     if (pendingAutoFillEntry) {
-      const idx = portableShares.findIndex(
-        (s) =>
-          s.shareName === pendingAutoFillEntry.shareName &&
-          s.sourceHostName === pendingAutoFillEntry.sourceHostName
+      const matchIdx = selectablePortableItems.findIndex(
+        (item) =>
+          item.entry.shareName === pendingAutoFillEntry.shareName &&
+          item.entry.sourceHostName === pendingAutoFillEntry.sourceHostName
       );
-      if (idx >= 0) setSelectedPortableIdx(idx);
+      const chosenItem =
+        matchIdx >= 0
+          ? selectablePortableItems[matchIdx]
+          : {
+              key: `${pendingAutoFillEntry.sourceHostName}::${pendingAutoFillEntry.shareName}::pending`,
+              entry: pendingAutoFillEntry,
+              effectiveUsername: pendingAutoFillEntry.username || '',
+              effectivePassword: pendingAutoFillEntry.password || '',
+              effectiveCode: pendingAutoFillEntry.connectionCode || '',
+              effectiveIntendedHost: pendingAutoFillEntry.intendedClientHost,
+              effectiveScope:
+                pendingAutoFillEntry.accessScope ||
+                (pendingAutoFillEntry.strictSingleUser ? 'single_peer' : undefined),
+              isHostMatch: false,
+            };
+      if (matchIdx >= 0) setSelectedPortableIdx(matchIdx);
       setBannerDismissed(false);
-      applyPortableEntry(pendingAutoFillEntry, false);
+      applyPortableChoice(chosenItem, false);
       onClearPendingAutoFill?.();
     }
-  }, [pendingAutoFillEntry, portableShares, applyPortableEntry, onClearPendingAutoFill]);
+  }, [pendingAutoFillEntry, selectablePortableItems, applyPortableChoice, onClearPendingAutoFill]);
 
   const handleCodeChange = (val: string) => {
     setRawCodeInput(val);
     setValidationError(null);
     if (!val.trim()) {
       setCodeParseState('empty');
+      setIsolatedCodeNotice(null);
       return;
     }
     const decoded = decodeConnectionCode(val);
@@ -651,34 +775,55 @@ export const ClientPanel: React.FC<ClientPanelProps> = ({
       setCodeParseState('valid');
       setAutoSwitchedTo(null);
       setAutoSwitchedFrom(null);
-      const resolved = decoded.authMode === 'account' ? resolveClientAccountCredentials({
-        targetHost: decoded.ip || decoded.hostName,
-        hostCandidates: getHostCandidates(decoded.ip || decoded.hostName, [decoded.ip, decoded.hostName]),
-        shareName: decoded.shareName,
-        requireAccountOnly: true,
-        savedLocationTargets,
-        locationSavedShares,
-        locationHostPreset,
-        portableShares,
-        activeShares,
-      }) : null;
+      const resolved =
+        decoded.authMode === 'account'
+          ? resolveClientAccountCredentials({
+              targetHost: decoded.ip || decoded.hostName,
+              hostCandidates: getHostCandidates(decoded.ip || decoded.hostName, [decoded.ip, decoded.hostName]),
+              shareName: decoded.shareName,
+              currentHostName: currentHostname,
+              requireAccountOnly: true,
+              savedLocationTargets,
+              locationSavedShares,
+              locationHostPreset,
+              portableShares,
+              activeShares,
+            })
+          : null;
+      const finalUsername = decoded.username || resolved?.username || '';
+      const resolvedScope: ShareAccessScope | undefined =
+        decoded.accessScope || (decoded.strictSingleUser ? 'single_peer' : undefined);
+      if (
+        decoded.authMode === 'account' &&
+        (resolvedScope === 'single_peer' || resolvedScope === 'multi_peer')
+      ) {
+        setIsolatedCodeNotice({
+          scope: resolvedScope,
+          username: finalUsername || undefined,
+          intendedClientHost: decoded.intendedClientHost,
+        });
+      } else {
+        setIsolatedCodeNotice(null);
+      }
       setConfig((prev) => ({
         ...prev,
         targetHost: decoded.ip || decoded.hostName,
         targetHostName: decoded.hostName ? decoded.hostName.trim() : undefined,
         shareName: decoded.shareName,
         authMode: decoded.authMode,
-        username: decoded.username || resolved?.username || '',
+        username: finalUsername,
         password: decoded.password || resolved?.password || '',
       }));
     } else {
       setCodeParseState('invalid');
+      setIsolatedCodeNotice(null);
     }
   };
 
   const handleSelectPeerShare = (peer: DiscoveredPeer, shareName: string) => {
     setValidationError(null);
     setPeerSelectionNotice(null);
+    setIsolatedCodeNotice(null);
     setAutoSwitchedTo(null);
     setAutoSwitchedFrom(null);
     const exactCode = peer.shareCodes?.[shareName];
@@ -693,6 +838,7 @@ export const ClientPanel: React.FC<ClientPanelProps> = ({
       targetHost,
       hostCandidates: getHostCandidates(targetHost, [peer.hostName]),
       shareName,
+      currentHostName: currentHostname,
       requireAccountOnly: peer.authModeHint === 'account',
       savedLocationTargets,
       locationSavedShares,
@@ -747,6 +893,7 @@ export const ClientPanel: React.FC<ClientPanelProps> = ({
     }
 
     setValidationError(null);
+    setIsolatedCodeNotice(null);
     setRawCodeInput('');
     setCodeParseState('empty');
     setAutoSwitchedTo(null);
@@ -763,6 +910,7 @@ export const ClientPanel: React.FC<ClientPanelProps> = ({
       targetHost,
       hostCandidates: getHostCandidates(targetHost, [peer.hostName]),
       shareName: '',
+      currentHostName: currentHostname,
       requireAccountOnly: peer.authModeHint === 'account',
       savedLocationTargets,
       locationSavedShares,
@@ -993,15 +1141,16 @@ export const ClientPanel: React.FC<ClientPanelProps> = ({
     void onConnect(config);
   };
 
-  const activePortableEntry =
-    portableShares.length > 0
-      ? portableShares[Math.min(selectedPortableIdx, portableShares.length - 1)]
+  const activePortableChoice =
+    selectablePortableItems.length > 0
+      ? selectablePortableItems[Math.min(selectedPortableIdx, selectablePortableItems.length - 1)]
       : null;
+  const activePortableEntry = activePortableChoice?.entry || null;
   const isRemotePortable =
     Boolean(activePortableEntry && currentHostname) &&
     (activePortableEntry?.sourceHostName || '').trim().toLowerCase() !== currentHostname.trim().toLowerCase();
-  const currentEntryKey = activePortableEntry
-    ? `${activePortableEntry.sourceHostName}::${activePortableEntry.shareName}::${activePortableEntry.updatedAt}`
+  const currentEntryKey = activePortableChoice
+    ? `${activePortableChoice.key}::${activePortableEntry?.updatedAt || ''}`
     : null;
   const isPortableApplied = Boolean(currentEntryKey && portableAppliedKey === currentEntryKey);
 
@@ -1038,9 +1187,36 @@ export const ClientPanel: React.FC<ClientPanelProps> = ({
     return list;
   }, [config.driveLetter, savedLocationTargets, mounts]);
 
+  const sessionConflictMount = React.useMemo(() => {
+    const hostNorm = config.targetHost.trim().toLowerCase();
+    const hostNameNorm = (config.targetHostName || '').trim().toLowerCase();
+    if (!hostNorm && !hostNameNorm) return null;
+    const candidateHosts = new Set(
+      getHostCandidates(config.targetHost, [config.targetHostName || ''])
+        .map((h) => h.trim().toLowerCase())
+        .filter(Boolean)
+    );
+    if (hostNorm) candidateHosts.add(hostNorm);
+    if (hostNameNorm) candidateHosts.add(hostNameNorm);
+    const stripUserDomain = (raw?: string) => (raw || '').trim().toLowerCase().replace(/^.*\\/, '');
+    const desiredUserLower = config.authMode === 'account' ? stripUserDomain(config.username) : '';
+    return (
+      mounts.find((m) => {
+        const mHost = (m.targetHost || '').trim().toLowerCase();
+        if (!candidateHosts.has(mHost)) return false;
+        if (m.authMode !== config.authMode) return true;
+        if (config.authMode === 'account') {
+          const mUser = stripUserDomain(m.username);
+          return Boolean(mUser && desiredUserLower && mUser !== desiredUserLower);
+        }
+        return false;
+      }) || null
+    );
+  }, [mounts, config.targetHost, config.targetHostName, config.authMode, config.username, getHostCandidates]);
+
   return (
     <div className="space-y-8">
-      {activePortableEntry && !bannerDismissed && (
+      {activePortableChoice && activePortableEntry && !bannerDismissed && (
         <section
           id="portable-usb-banner"
           aria-label={tx('USB 포터블 공유 데이터 감지 알림', 'USB portable share data detection banner')}
@@ -1057,6 +1233,11 @@ export const ClientPanel: React.FC<ClientPanelProps> = ({
                     ? tx('USB에서 메인 PC 공유 데이터가 감지되었습니다', 'Host PC Share Data Detected on USB')
                     : tx('USB 포터블 저장소의 공유 데이터가 감지되었습니다', 'Share Data Detected in USB Portable Storage')}
                 </h3>
+                {activePortableChoice.isHostMatch && (
+                  <span className="tabular-data text-xs font-semibold text-emerald-700 dark:text-emerald-400">
+                    · {tx('본 PC 전용 지정됨', 'Designated for This PC')}
+                  </span>
+                )}
                 {portableStatus?.fileName && (
                   <span className="tabular-data text-xs text-slate-500 dark:text-slate-400">
                     · {portableStatus.fileName}
@@ -1069,21 +1250,29 @@ export const ClientPanel: React.FC<ClientPanelProps> = ({
                 {activePortableEntry.authMode === 'account'
                   ? activePortableEntry.decryptionFailed
                     ? tx(
-                        `보안 계정 (${activePortableEntry.username || '-'} · 암호 재입력 필요)`,
-                        `Secure Account (${activePortableEntry.username || '-'} · Re-enter password)`
+                        `보안 계정 (${activePortableChoice.effectiveUsername || '-'} · 암호 재입력 필요)`,
+                        `Secure Account (${activePortableChoice.effectiveUsername || '-'} · Re-enter password)`
                       )
                     : tx(
-                        `보안 계정 (${activePortableEntry.username || '-'} · 암호화 비밀번호 자동 복원)`,
-                        `Secure Account (${activePortableEntry.username || '-'} · Encrypted password restored)`
+                        `보안 계정 (${activePortableChoice.effectiveUsername || '-'} · 암호화 비밀번호 자동 복원)`,
+                        `Secure Account (${activePortableChoice.effectiveUsername || '-'} · Encrypted password restored)`
                       )
                   : tx('간편 무비밀번호', 'Passwordless')}
+                {activePortableChoice.effectiveScope === 'single_peer'
+                  ? tx(' · 1:1 전용 격리', ' · 1:1 Isolated')
+                  : activePortableChoice.effectiveScope === 'multi_peer'
+                    ? tx(' · 팀원 개별 격리', ' · Team Peer Isolated')
+                    : ''}
+                {activePortableChoice.effectiveIntendedHost
+                  ? ` · ${tx('대상 PC', 'Peer PC')}: ${activePortableChoice.effectiveIntendedHost}`
+                  : ''}
                 {activePortableEntry.updatedAt ? ` · ${tx('기록 일시', 'Recorded')}: ${formatSnapshotTimestamp(activePortableEntry.updatedAt)}` : ''}
               </p>
 
-              {portableShares.length > 1 && (
+              {selectablePortableItems.length > 1 && (
                 <div className="pt-1.5 flex flex-wrap items-center gap-2">
                   <label htmlFor="portable-share-select" className="text-xs font-semibold text-slate-600 dark:text-slate-400">
-                    {tx(`저장된 공유 항목 (${portableShares.length}개):`, `Saved Shares (${portableShares.length}):`)}
+                    {tx(`저장된 공유 항목 (${selectablePortableItems.length}개):`, `Saved Shares (${selectablePortableItems.length}):`)}
                   </label>
                   <select
                     id="portable-share-select"
@@ -1095,11 +1284,17 @@ export const ClientPanel: React.FC<ClientPanelProps> = ({
                     }}
                     className="px-2.5 py-1 text-xs tabular-data bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-md text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-indigo-500"
                   >
-                    {portableShares.map((entry, idx) => {
+                    {selectablePortableItems.map((choice, idx) => {
+                      const entry = choice.entry;
                       const ts = entry.updatedAt ? formatSnapshotTimestamp(entry.updatedAt) : '';
+                      const acctLabel =
+                        entry.authMode === 'account'
+                          ? `${choice.effectiveUsername || tx('보안 계정', 'Account')}${choice.effectiveIntendedHost ? ` → ${choice.effectiveIntendedHost}` : ''}`
+                          : tx('무비밀번호', 'Passwordless');
                       return (
-                        <option key={`${entry.sourceHostName}-${entry.shareName}-${idx}`} value={idx}>
-                          {entry.sourceHostName || entry.sourceIp} · \\{entry.sourceIp}\{entry.shareName} ({entry.authMode === 'account' ? tx('보안 계정', 'Secure Account') : tx('무비밀번호', 'Passwordless')}) {ts ? `[${ts}]` : ''}
+                        <option key={`${choice.key}-${idx}`} value={idx}>
+                          {choice.isHostMatch ? `[${tx('본 PC 지정', 'Matched')}] ` : ''}
+                          {entry.sourceHostName || entry.sourceIp} · \\{entry.sourceIp}\{entry.shareName} ({acctLabel}) {ts ? `[${ts}]` : ''}
                         </option>
                       );
                     })}
@@ -1164,7 +1359,7 @@ export const ClientPanel: React.FC<ClientPanelProps> = ({
             <button
               id="btn-portable-autofill"
               type="button"
-              onClick={() => applyPortableEntry(activePortableEntry, true)}
+              onClick={() => applyPortableChoice(activePortableChoice, true)}
               className="px-4 py-2 text-xs font-semibold text-white bg-indigo-600 hover:bg-indigo-500 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400"
             >
               {isPortableApplied ? tx('연결 정보 다시 채우기', 'Refill Connection Info') : tx('원클릭 자동 채우기', '1-Click Auto-Fill')}
@@ -1280,18 +1475,33 @@ export const ClientPanel: React.FC<ClientPanelProps> = ({
                 className="w-full px-3.5 py-2.5 text-sm tabular-data bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-indigo-500"
               />
               {codeParseState === 'valid' && (
-                <p className="mt-1.5 text-xs text-emerald-600 dark:text-emerald-400 flex items-center gap-1.5">
-                  <Check className="w-3.5 h-3.5 shrink-0" />
-                  {tx('연결 코드 확인 완료 · 대상:', 'Connection code verified · Target:')} \\{config.targetHost}\{config.shareName} (
-                  {rawCodeInput.trim().startsWith('ABSHARE://')
-                    ? config.authMode === 'account'
-                      ? tx('보안 계정 포함', 'Account Included')
-                      : tx('무비밀번호 모드', 'Passwordless Mode')
-                    : config.authMode === 'account'
-                      ? tx('보안 계정 모드', 'Secure Account Mode')
-                      : tx('무비밀번호 모드', 'Passwordless Mode')}
-                  )
-                </p>
+                <div className="mt-1.5 space-y-1">
+                  <p className="text-xs text-emerald-600 dark:text-emerald-400 flex items-center gap-1.5">
+                    <Check className="w-3.5 h-3.5 shrink-0" />
+                    {tx('연결 코드 확인 완료 · 대상:', 'Connection code verified · Target:')} \\{config.targetHost}\{config.shareName} (
+                    {rawCodeInput.trim().startsWith('ABSHARE://')
+                      ? config.authMode === 'account'
+                        ? tx('보안 계정 포함', 'Account Included')
+                        : tx('무비밀번호 모드', 'Passwordless Mode')
+                      : config.authMode === 'account'
+                        ? tx('보안 계정 모드', 'Secure Account Mode')
+                        : tx('무비밀번호 모드', 'Passwordless Mode')}
+                    )
+                  </p>
+                  {isolatedCodeNotice && (
+                    <p id="client-isolated-code-notice" className="text-xs text-indigo-700 dark:text-indigo-300 tabular-data">
+                      {isolatedCodeNotice.scope === 'single_peer'
+                        ? tx(
+                            `1:1 전용 격리 계정(${isolatedCodeNotice.username || '-'})${isolatedCodeNotice.intendedClientHost ? ` · 대상 PC: ${isolatedCodeNotice.intendedClientHost}` : ''} 자동 입력됨`,
+                            `Auto-filled 1:1 isolated peer account (${isolatedCodeNotice.username || '-'})${isolatedCodeNotice.intendedClientHost ? ` · Peer PC: ${isolatedCodeNotice.intendedClientHost}` : ''}`
+                          )
+                        : tx(
+                            `팀원 개별 격리 계정(${isolatedCodeNotice.username || '-'})${isolatedCodeNotice.intendedClientHost ? ` · 대상 PC: ${isolatedCodeNotice.intendedClientHost}` : ''} 자동 입력됨`,
+                            `Auto-filled team isolated peer account (${isolatedCodeNotice.username || '-'})${isolatedCodeNotice.intendedClientHost ? ` · Peer PC: ${isolatedCodeNotice.intendedClientHost}` : ''}`
+                          )}
+                    </p>
+                  )}
+                </div>
               )}
               {codeParseState === 'invalid' && (
                 <p className="mt-1.5 text-xs text-amber-600 dark:text-amber-400 flex items-center gap-1.5">
@@ -1325,6 +1535,7 @@ export const ClientPanel: React.FC<ClientPanelProps> = ({
                       type="button"
                       onClick={() => {
                         setValidationError(null);
+                        setIsolatedCodeNotice(null);
                         setRawCodeInput('');
                         setCodeParseState('empty');
                         setAutoSwitchedTo(null);
@@ -1333,6 +1544,7 @@ export const ClientPanel: React.FC<ClientPanelProps> = ({
                           targetHost: target.targetHost,
                           hostCandidates: getHostCandidates(target.targetHost),
                           shareName: target.shareName,
+                          currentHostName: currentHostname,
                           requireAccountOnly: true,
                           savedLocationTargets,
                           locationSavedShares,
@@ -1342,6 +1554,7 @@ export const ClientPanel: React.FC<ClientPanelProps> = ({
                         }) : null;
                         setConfig({
                           targetHost: target.targetHost,
+                          targetHostName: undefined,
                           shareName: target.shareName,
                           driveLetter: target.driveLetter,
                           authMode: target.authMode,
@@ -1572,6 +1785,7 @@ export const ClientPanel: React.FC<ClientPanelProps> = ({
                   value={config.targetHost}
                   onChange={(e) => {
                     setValidationError(null);
+                    setIsolatedCodeNotice(null);
                     if (rawCodeInput) {
                       setRawCodeInput('');
                       setCodeParseState('empty');
@@ -1631,6 +1845,7 @@ export const ClientPanel: React.FC<ClientPanelProps> = ({
                   placeholder={tx('실제 공유폴더명 입력 (예: Public)', 'Actual share name (e.g. Public)')}
                   onChange={(e) => {
                     setValidationError(null);
+                    setIsolatedCodeNotice(null);
                     if (peerSelectionNotice) setPeerSelectionNotice(null);
                     if (rawCodeInput) {
                       setRawCodeInput('');
@@ -1757,6 +1972,7 @@ export const ClientPanel: React.FC<ClientPanelProps> = ({
                 onSwitchToGuest={() => {
                   setAutoSwitchedTo(null);
                   setAutoSwitchedFrom(null);
+                  setIsolatedCodeNotice(null);
                   setValidationError(null);
                   setConfig((prev) => ({ ...prev, authMode: 'guest' }));
                 }}
@@ -1785,6 +2001,7 @@ export const ClientPanel: React.FC<ClientPanelProps> = ({
                   type="button"
                   onClick={() => {
                     setValidationError(null);
+                    setIsolatedCodeNotice(null);
                     setAutoSwitchedTo(null);
                     setAutoSwitchedFrom(null);
                     setConfig({ ...config, authMode: 'guest' });
@@ -1876,6 +2093,22 @@ export const ClientPanel: React.FC<ClientPanelProps> = ({
               </div>
             )}
             </div>
+
+            {sessionConflictMount && (
+              <div
+                id="client-error-1219-warning"
+                role="alert"
+                className="px-4 py-2.5 rounded-lg border border-amber-500/40 bg-amber-500/10 text-xs text-amber-900 dark:text-amber-200 flex items-start gap-2"
+              >
+                <AlertCircle className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
+                <span>
+                  {tx(
+                    `Windows 다중 계정 세션 충돌(Error 1219) 주의: 현재 '${sessionConflictMount.driveLetter}' 드라이브가 같은 서버(${sessionConflictMount.targetHost})에 다른 인증(${sessionConflictMount.authMode === 'guest' ? '무비밀번호' : sessionConflictMount.username || '다른 계정'})으로 연결되어 있습니다. 연결 전 기존 드라이브를 먼저 해제하거나 동일 계정으로 맞추세요.`,
+                    `Windows multi-session conflict (Error 1219) notice: Drive '${sessionConflictMount.driveLetter}' is already connected to '${sessionConflictMount.targetHost}' using a different credential (${sessionConflictMount.authMode === 'guest' ? 'Passwordless' : sessionConflictMount.username || 'other account'}). Disconnect the existing drive first or use the same credential.`
+                  )}
+                </span>
+              </div>
+            )}
 
             {validationError && (
               <div role="alert" className="px-4 py-2.5 rounded-lg border border-red-500/40 bg-red-500/10 text-xs font-medium text-red-700 dark:text-red-300">

@@ -103,8 +103,29 @@ function decodeTokenPayload(rawCode) {
   }
 }
 
+function normalizeAccessScopeValue(rawScope, strictSingleUser) {
+  if (rawScope === 'single_peer' || rawScope === 'multi_peer' || rawScope === 'standard') {
+    return rawScope;
+  }
+  if (strictSingleUser === true) return 'single_peer';
+  return undefined;
+}
+
 function buildSanitizedConnectionCode(entry) {
   const decoded = decodeTokenPayload(entry.connectionCode);
+  const accessScope = normalizeAccessScopeValue(
+    entry.accessScope || decoded?.accessScope,
+    typeof entry.strictSingleUser === 'boolean' ? entry.strictSingleUser : decoded?.strictSingleUser
+  );
+  const strictSingleUser =
+    typeof entry.strictSingleUser === 'boolean'
+      ? entry.strictSingleUser
+      : typeof decoded?.strictSingleUser === 'boolean'
+        ? decoded.strictSingleUser
+        : accessScope === 'single_peer' || accessScope === 'multi_peer'
+          ? true
+          : undefined;
+  const intendedClientHost = String(entry.intendedClientHost || decoded?.intendedClientHost || '').trim();
   const payload = {
     v: decoded?.v || 1,
     hostName: decoded?.hostName || entry.sourceHostName || '',
@@ -113,12 +134,28 @@ function buildSanitizedConnectionCode(entry) {
     authMode: entry.authMode === 'account' ? 'account' : 'guest',
     ...(entry.authMode === 'account' && entry.username ? { username: entry.username } : {}),
     createdAt: decoded?.createdAt || entry.createdAt || new Date().toISOString(),
+    ...(accessScope ? { accessScope } : {}),
+    ...(typeof strictSingleUser === 'boolean' ? { strictSingleUser } : {}),
+    ...(intendedClientHost ? { intendedClientHost } : {}),
   };
   return encodeTokenPayload(payload);
 }
 
 function buildRehydratedConnectionCode(entry, username, password) {
   const decoded = decodeTokenPayload(entry.connectionCode);
+  const accessScope = normalizeAccessScopeValue(
+    entry.accessScope || decoded?.accessScope,
+    typeof entry.strictSingleUser === 'boolean' ? entry.strictSingleUser : decoded?.strictSingleUser
+  );
+  const strictSingleUser =
+    typeof entry.strictSingleUser === 'boolean'
+      ? entry.strictSingleUser
+      : typeof decoded?.strictSingleUser === 'boolean'
+        ? decoded.strictSingleUser
+        : accessScope === 'single_peer' || accessScope === 'multi_peer'
+          ? true
+          : undefined;
+  const intendedClientHost = String(entry.intendedClientHost || decoded?.intendedClientHost || '').trim();
   const payload = {
     v: decoded?.v || 1,
     hostName: decoded?.hostName || entry.sourceHostName || '',
@@ -128,6 +165,9 @@ function buildRehydratedConnectionCode(entry, username, password) {
     ...(entry.authMode === 'account' && username ? { username } : {}),
     ...(entry.authMode === 'account' && password ? { password } : {}),
     createdAt: decoded?.createdAt || entry.createdAt || new Date().toISOString(),
+    ...(accessScope ? { accessScope } : {}),
+    ...(typeof strictSingleUser === 'boolean' ? { strictSingleUser } : {}),
+    ...(intendedClientHost ? { intendedClientHost } : {}),
   };
   return encodeTokenPayload(payload);
 }
@@ -559,6 +599,92 @@ function sanitizeTroubleshootTickets(rawList, locale = 'ko') {
   return out.length > 0 ? out : undefined;
 }
 
+function prepareAllowedPeersForDisk(rawPeers, shareContext, authMode) {
+  if (authMode !== 'account' || !Array.isArray(rawPeers) || rawPeers.length === 0) return undefined;
+  const out = [];
+  for (let i = 0; i < rawPeers.length; i += 1) {
+    const p = rawPeers[i];
+    if (!p || typeof p !== 'object') continue;
+    const pDecoded = decodeTokenPayload(p.connectionCode);
+    const pUser = String(p.username || pDecoded?.username || '').trim();
+    const pPass = String(p.password || pDecoded?.password || '');
+    if (!pUser) continue;
+    const pEnc = resolveEncryptedCredentialsForDisk(authMode, pUser, pPass, p.encryptedCredentials);
+    const pIntended = String(p.intendedClientHost || pDecoded?.intendedClientHost || '').trim();
+    const hasEndpoint = Boolean(p.connectionCode || shareContext.sourceHostName || shareContext.sourceIp);
+    const sanitizedCode = hasEndpoint
+      ? buildSanitizedConnectionCode({
+          ...shareContext,
+          connectionCode: p.connectionCode,
+          username: pUser,
+          authMode,
+          intendedClientHost: pIntended || shareContext.intendedClientHost,
+        })
+      : '';
+    out.push({
+      id: String(p.id || `peer-${i + 1}`),
+      username: pUser,
+      permission: p.permission === 'read' ? 'read' : 'full',
+      ...(pIntended ? { intendedClientHost: pIntended } : {}),
+      ...(p.createdAt ? { createdAt: String(p.createdAt) } : {}),
+      ...(pEnc ? { encryptedCredentials: pEnc } : {}),
+      ...(sanitizedCode ? { connectionCode: sanitizedCode } : {}),
+    });
+  }
+  return out.length > 0 ? out : undefined;
+}
+
+function hydrateAllowedPeers(rawPeers, shareContext, authMode) {
+  if (authMode !== 'account' || !Array.isArray(rawPeers) || rawPeers.length === 0) return undefined;
+  const out = [];
+  for (let i = 0; i < rawPeers.length; i += 1) {
+    const raw = rawPeers[i];
+    if (!raw || typeof raw !== 'object') continue;
+    let pUser = raw.username ? String(raw.username).trim() : '';
+    let pPass = '';
+    let pDecFailed = false;
+    if (authMode === 'account') {
+      if (raw.encryptedCredentials) {
+        const dec = decryptCredentials(raw.encryptedCredentials);
+        if (dec.ok) {
+          pUser = pUser || dec.username;
+          pPass = dec.password;
+        } else {
+          pDecFailed = true;
+        }
+      } else if (raw.password) {
+        pPass = String(raw.password);
+      }
+    }
+    const pIntended = String(raw.intendedClientHost || '').trim();
+    const hasEndpoint = Boolean(raw.connectionCode || shareContext.sourceHostName || shareContext.sourceIp);
+    const rehydratedCode = hasEndpoint
+      ? buildRehydratedConnectionCode(
+          {
+            ...shareContext,
+            connectionCode: raw.connectionCode,
+            authMode,
+            intendedClientHost: pIntended || shareContext.intendedClientHost,
+          },
+          pUser,
+          pPass
+        )
+      : '';
+    out.push({
+      id: String(raw.id || `peer-${i + 1}`),
+      username: pUser,
+      ...(pPass ? { password: pPass } : {}),
+      permission: raw.permission === 'read' ? 'read' : 'full',
+      ...(pIntended ? { intendedClientHost: pIntended } : {}),
+      ...(raw.createdAt ? { createdAt: String(raw.createdAt) } : {}),
+      ...(raw.encryptedCredentials ? { encryptedCredentials: raw.encryptedCredentials } : {}),
+      ...(rehydratedCode ? { connectionCode: rehydratedCode } : {}),
+      ...(pDecFailed ? { decryptionFailed: true } : {}),
+    });
+  }
+  return out.length > 0 ? out : undefined;
+}
+
 function prepareDiskDocument(doc, locale = 'ko') {
   const nowIso = new Date().toISOString();
   const inputShares = Array.isArray(doc?.shares) ? doc.shares : [];
@@ -577,26 +703,62 @@ function prepareDiskDocument(doc, locale = 'ko') {
       plainPassword,
       item.encryptedCredentials
     );
-
-    const diskEntry = {
+    const accessScope =
+      authMode === 'account'
+        ? normalizeAccessScopeValue(
+            item.accessScope || tokenDecoded?.accessScope,
+            typeof item.strictSingleUser === 'boolean' ? item.strictSingleUser : tokenDecoded?.strictSingleUser
+          )
+        : undefined;
+    const strictSingleUser =
+      authMode === 'account'
+        ? typeof item.strictSingleUser === 'boolean'
+          ? item.strictSingleUser
+          : typeof tokenDecoded?.strictSingleUser === 'boolean'
+            ? tokenDecoded.strictSingleUser
+            : accessScope === 'single_peer' || accessScope === 'multi_peer'
+              ? true
+              : undefined
+        : undefined;
+    const intendedClientHost =
+      authMode === 'account' ? String(item.intendedClientHost || tokenDecoded?.intendedClientHost || '').trim() : '';
+    const shareCtx = {
       sourceHostName: String(item.sourceHostName || tokenDecoded?.hostName || ''),
       sourceIp: String(item.sourceIp || tokenDecoded?.ip || ''),
       shareName: String(item.shareName),
+      createdAt: String(item.createdAt || ''),
+      accessScope,
+      strictSingleUser,
+      intendedClientHost,
+    };
+    const allowedPeers = prepareAllowedPeersForDisk(item.allowedPeers, shareCtx, authMode);
+
+    const diskEntry = {
+      sourceHostName: shareCtx.sourceHostName,
+      sourceIp: shareCtx.sourceIp,
+      shareName: shareCtx.shareName,
       folderPath: String(item.folderPath || ''),
       uncPath: String(item.uncPath || ''),
       authMode,
       permission: item.permission === 'read' ? 'read' : 'full',
       ...(plainUsername ? { username: String(plainUsername) } : {}),
       ...(encryptedCredentials ? { encryptedCredentials } : {}),
-      createdAt: String(item.createdAt || ''),
+      createdAt: shareCtx.createdAt,
       updatedAt: String(item.updatedAt || nowIso),
       ...(typeof item.ttlMinutes === 'number' && item.ttlMinutes > 0 ? { ttlMinutes: item.ttlMinutes } : {}),
       ...(item.expiresAt ? { expiresAt: String(item.expiresAt) } : {}),
       ...(typeof item.autoRevokeOnExpiry === 'boolean' ? { autoRevokeOnExpiry: item.autoRevokeOnExpiry } : {}),
+      ...(accessScope ? { accessScope } : {}),
+      ...(typeof strictSingleUser === 'boolean' ? { strictSingleUser } : {}),
+      ...(intendedClientHost ? { intendedClientHost } : {}),
+      ...(allowedPeers ? { allowedPeers } : {}),
       connectionCode: buildSanitizedConnectionCode({
         ...item,
         username: plainUsername,
         authMode,
+        accessScope,
+        strictSingleUser,
+        intendedClientHost,
       }),
     };
     serializedShares.push(diskEntry);
@@ -650,22 +812,57 @@ function hydrateRuntimeDocument(diskDoc, locale = 'ko') {
       }
     }
 
-    shares.push({
+    const tokenDecoded = decodeTokenPayload(raw.connectionCode);
+    const accessScope =
+      authMode === 'account'
+        ? normalizeAccessScopeValue(
+            raw.accessScope || tokenDecoded?.accessScope,
+            typeof raw.strictSingleUser === 'boolean' ? raw.strictSingleUser : tokenDecoded?.strictSingleUser
+          )
+        : undefined;
+    const strictSingleUser =
+      authMode === 'account'
+        ? typeof raw.strictSingleUser === 'boolean'
+          ? raw.strictSingleUser
+          : typeof tokenDecoded?.strictSingleUser === 'boolean'
+            ? tokenDecoded.strictSingleUser
+            : accessScope === 'single_peer' || accessScope === 'multi_peer'
+              ? true
+              : undefined
+        : undefined;
+    const intendedClientHost =
+      authMode === 'account' ? String(raw.intendedClientHost || tokenDecoded?.intendedClientHost || '').trim() : '';
+    const shareCtx = {
       sourceHostName: String(raw.sourceHostName || ''),
       sourceIp: String(raw.sourceIp || ''),
       shareName: String(raw.shareName),
+      createdAt: String(raw.createdAt || ''),
+      accessScope,
+      strictSingleUser,
+      intendedClientHost,
+    };
+    const allowedPeers = hydrateAllowedPeers(raw.allowedPeers, shareCtx, authMode);
+
+    shares.push({
+      sourceHostName: shareCtx.sourceHostName,
+      sourceIp: shareCtx.sourceIp,
+      shareName: shareCtx.shareName,
       folderPath: String(raw.folderPath || ''),
       uncPath: String(raw.uncPath || ''),
       authMode,
       permission: raw.permission === 'read' ? 'read' : 'full',
       ...(username ? { username } : {}),
       ...(password ? { password } : {}),
-      ...(raw.encryptedCredentials ? { encryptedCredentials: raw.encryptedCredentials } : {}),
-      createdAt: String(raw.createdAt || ''),
+      ...(authMode === 'account' && raw.encryptedCredentials ? { encryptedCredentials: raw.encryptedCredentials } : {}),
+      createdAt: shareCtx.createdAt,
       updatedAt: String(raw.updatedAt || diskDoc.updatedAt || ''),
       ...(typeof raw.ttlMinutes === 'number' && raw.ttlMinutes > 0 ? { ttlMinutes: raw.ttlMinutes } : {}),
       ...(raw.expiresAt ? { expiresAt: String(raw.expiresAt) } : {}),
       ...(typeof raw.autoRevokeOnExpiry === 'boolean' ? { autoRevokeOnExpiry: raw.autoRevokeOnExpiry } : {}),
+      ...(accessScope ? { accessScope } : {}),
+      ...(typeof strictSingleUser === 'boolean' ? { strictSingleUser } : {}),
+      ...(intendedClientHost ? { intendedClientHost } : {}),
+      ...(allowedPeers ? { allowedPeers } : {}),
       connectionCode: buildRehydratedConnectionCode(raw, username, password),
       ...(decryptionFailed ? { decryptionFailed: true } : {}),
     });
@@ -1045,6 +1242,28 @@ function prepareLocationHostPresetForDisk(preset) {
     plainPassword,
     preset.encryptedCredentials
   );
+  const accessScope =
+    authMode === 'account' ? normalizeAccessScopeValue(preset.accessScope, preset.strictSingleUser) : undefined;
+  const strictSingleUser =
+    authMode === 'account'
+      ? typeof preset.strictSingleUser === 'boolean'
+        ? preset.strictSingleUser
+        : accessScope === 'single_peer' || accessScope === 'multi_peer'
+          ? true
+          : undefined
+      : undefined;
+  const intendedClientHost =
+    authMode === 'account' && preset.intendedClientHost ? String(preset.intendedClientHost).trim() : '';
+  const allowedPeers = prepareAllowedPeersForDisk(
+    preset.allowedPeers,
+    {
+      shareName: String(preset.shareName || 'AhBiShared'),
+      accessScope,
+      strictSingleUser,
+      intendedClientHost,
+    },
+    authMode
+  );
   return {
     folderPath: String(preset.folderPath || 'C:\\AhBiShared'),
     shareName: String(preset.shareName || 'AhBiShared'),
@@ -1054,6 +1273,10 @@ function prepareLocationHostPresetForDisk(preset) {
     ...(encryptedCredentials ? { encryptedCredentials } : {}),
     ...(typeof preset.ttlMinutes === 'number' ? { ttlMinutes: preset.ttlMinutes } : {}),
     ...(typeof preset.autoRevokeOnExpiry === 'boolean' ? { autoRevokeOnExpiry: preset.autoRevokeOnExpiry } : {}),
+    ...(accessScope ? { accessScope } : {}),
+    ...(typeof strictSingleUser === 'boolean' ? { strictSingleUser } : {}),
+    ...(intendedClientHost ? { intendedClientHost } : {}),
+    ...(allowedPeers ? { allowedPeers } : {}),
   };
 }
 
@@ -1076,6 +1299,28 @@ function hydrateLocationHostPreset(rawPreset) {
       password = String(rawPreset.password);
     }
   }
+  const accessScope =
+    authMode === 'account' ? normalizeAccessScopeValue(rawPreset.accessScope, rawPreset.strictSingleUser) : undefined;
+  const strictSingleUser =
+    authMode === 'account'
+      ? typeof rawPreset.strictSingleUser === 'boolean'
+        ? rawPreset.strictSingleUser
+        : accessScope === 'single_peer' || accessScope === 'multi_peer'
+          ? true
+          : undefined
+      : undefined;
+  const intendedClientHost =
+    authMode === 'account' && rawPreset.intendedClientHost ? String(rawPreset.intendedClientHost).trim() : '';
+  const allowedPeers = hydrateAllowedPeers(
+    rawPreset.allowedPeers,
+    {
+      shareName: String(rawPreset.shareName || 'AhBiShared'),
+      accessScope,
+      strictSingleUser,
+      intendedClientHost,
+    },
+    authMode
+  );
   return {
     folderPath: String(rawPreset.folderPath || 'C:\\AhBiShared'),
     shareName: String(rawPreset.shareName || 'AhBiShared'),
@@ -1083,9 +1328,15 @@ function hydrateLocationHostPreset(rawPreset) {
     permission: rawPreset.permission === 'read' ? 'read' : 'full',
     username,
     password,
-    ...(rawPreset.encryptedCredentials ? { encryptedCredentials: rawPreset.encryptedCredentials } : {}),
+    ...(authMode === 'account' && rawPreset.encryptedCredentials
+      ? { encryptedCredentials: rawPreset.encryptedCredentials }
+      : {}),
     ...(typeof rawPreset.ttlMinutes === 'number' ? { ttlMinutes: rawPreset.ttlMinutes } : {}),
     ...(typeof rawPreset.autoRevokeOnExpiry === 'boolean' ? { autoRevokeOnExpiry: rawPreset.autoRevokeOnExpiry } : {}),
+    ...(accessScope ? { accessScope } : {}),
+    ...(typeof strictSingleUser === 'boolean' ? { strictSingleUser } : {}),
+    ...(intendedClientHost ? { intendedClientHost } : {}),
+    ...(allowedPeers ? { allowedPeers } : {}),
     ...(decryptionFailed ? { decryptionFailed: true } : {}),
   };
 }

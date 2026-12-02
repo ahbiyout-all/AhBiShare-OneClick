@@ -10,8 +10,8 @@
 
 | 문서 파일 | 용도 및 대상 | 주요 내용 |
 | :--- | :--- | :--- |
-| [**`docs/github_release_post.md`**](github_release_post.md) | GitHub 저장소 & Releases 배포 소개용 | `v1.3.1` 최신 패치·`v1.3.0` 주요 기능(`<appDir>/backup` 자동 암호화 백업·시점 복원 · 양방향 매트릭스/마법사 동기화 · 심층 점검), 5종 배포 EXE, 보안 아키텍처, 빌드·검증·저장소 구성 |
-| [**`docs/PATCH_NOTES.md`**](PATCH_NOTES.md) | 패치 노트 & CI 릴리즈 본문 원본 | `최신 변경 내역`(`v1.3.1`) 및 SemVer(`MAJOR`/`MINOR`/`PATCH`) 3단계 누적 패치 이력(`v1.0.0`~`v1.3.1`), 심층 점검(Deep Audit) 상세 기록 |
+| [**`docs/github_release_post.md`**](github_release_post.md) | GitHub 저장소 & Releases 배포 소개용 | `v1.3.1` 최신 패치(2-PC 1:1·팀원 N명 격리 공유 · Tauri WebView2 Lite · `<appDir>/backup` 자동 암호화 백업·시점 복원 · 양방향 매트릭스/마법사 동기화 · 심층 점검), 5종 배포 EXE, 보안 아키텍처, 빌드·검증·저장소 구성 |
+| [**`docs/PATCH_NOTES.md`**](PATCH_NOTES.md) | 패치 노트 & CI 릴리즈 본문 원본 | `최신 변경 내역`(`v1.3.1`) 및 SemVer(`MAJOR`/`MINOR`/`PATCH`) 3단계 누적 패치 이력(`v1.0.0`~`v1.3.1`), 2-PC 1:1·팀원 격리 공유 및 심층 점검(Deep Audit) 상세 기록 |
 | [**`docs/VERSIONING.md`**](VERSIONING.md) | Semantic Versioning 버전 관리 규약 | 3단계 버전 승격 기준(`MAJOR.MINOR.PATCH`), 특이점 자동 기록 및 `scripts/bump_version.js` 전 파일 일괄 동기화 절차 |
 | [**`docs/github_release_guide.md`**](github_release_guide.md) | GitHub 저장소 추적 · Actions CI 운영 가이드 | Core Tree 선별 추적 대상, `.gitignore` 엄격 차단 규칙, `push_github.bat` 안전 가드, 버전 전용 릴리즈 자산 규칙 |
 | [**`docs/google_blogger_post.md`**](google_blogger_post.md) | Google Blogger 공식 블로그 포스팅용 | **`[작성 모드 (서식 있는 텍스트)]`** 및 **`[HTML 편집 모드]`** 전용 복사·붙여넣기 원고 완본, 5종 배포 표·다운로드·누적 이력 포함 |
@@ -33,13 +33,13 @@ npm run version:bump -- minor --summary "기능 요약" --note "신규 기능 �
 # 메이저(MAJOR): 비호환 구조 개편 (1.3.1 -> 2.0.0)
 npm run version:bump -- major --summary "메이저 개편 요약" --note "주요 변경점"
 
-# TypeScript 검증 및 25개 릴리즈·보안·백업·양방향 동기화·i18n·라이선스·Tauri Lite·IP 바로가기·NAS 조회·심층 점검·SemVer 검증 스위트 실행
+# TypeScript 검증 및 26개 릴리즈·보안·백업·양방향 동기화·i18n·라이선스·1:1/팀원 격리·Tauri Lite·IP 바로가기·NAS 조회·심층 점검·SemVer 검증 스위트 실행
 npm run lint && npm run verify
 ```
 
 ---
 
-- **최신 문서 갱신일**: 2026-12-01 (`v1.3.1`)
+- **최신 문서 갱신일**: 2026-12-02 (`v1.3.1`)
 - **개발자 · 저작권**: AhBiYout (`Copyright © 2026 AhBiYout. All rights reserved.`)
 - **소속회사**: [(주)청운정보시스템 (cisnet.co.kr)](https://www.cisnet.co.kr)
 - **GitHub 저장소**: https://github.com/ahbiyout-all/AhBiShare-OneClick

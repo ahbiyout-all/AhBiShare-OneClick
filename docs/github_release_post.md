@@ -27,7 +27,10 @@
   - **경량 Lite 에디션(`AhBiShare_OneClick-Lite_v1.3.1.exe` · `AhBiShare_OneClick-Lite-Setup_v1.3.1.exe`) Tauri v2 WebView2 전환**: Windows 10/11 내장 Edge WebView2 런타임과 Rust 네이티브 코어(`src-tauri/` · `tauriBridgeShim.ts`)로 전환하여 단일 포터블 실행 파일 용량을 ~6–8 MB로 경량화하면서도 Standard · Win 7 Electron 에디션과 동일한 AES-256-GCM 암호화 저장·`<appDir>/backup` 시점 백업·PowerShell 2.0 엔진·GitHub 포터블 자가 교체를 100% 호환 지원합니다.
   - 상단 바(`TopBar`) **한국어/영어(ko/en) 실시간 전환**, **AhBiYout** MIT 라이선스 및 `THIRD-PARTY-NOTICES.txt` 빌드 번들 자동 생성·앱 내 **라이선스 및 오픈소스 고지 모달(`LicenseNoticesModal`)**을 추가했습니다.
   - 현장 방문 점검용 USB 환경에 맞춰 **네트워크 변경 자동 감지(`watchNetworkChanges`) & 끊긴 네트워크 드라이브 원클릭 복구(`recoverDisconnectedDrive`)**를 통합하고, **OS 호환성 매트릭스를 상단 1줄 상태 요약과 4개 목적별 하위 탭(`빠른 진단·패치`, `양단 비교·USB 예약`, `보안 감사·특수 진단`, `OS 변천 이력·전체표`) 구조의 차분한 화면**으로 개편했습니다.
-  - `"탐색된 로컬 네트워크 공유 PC"` 목록에서 **`IP 바로가기`**(`\\<IP>` 바탕 화면 `.lnk`), **`IP 열기`**(`\\<IP>` 탐색기), **`\\IP\<share> 바로가기`**를 바로 생성할 수 있으며, NAS·보호 PC 선택 시 존재하지 않는 기본 폴더명(`AhBiShared`/`WorkDocs`) 자동 채움을 제거하고 **`목록 조회`(`listRemoteShares` · Win32 `NetShareEnum`)** 및 **`Error 67` 진단 분리**, **Lite 설치형(`AhBiShare_OneClick-Lite-Setup_v1.3.1.exe`)**을 추가했습니다. 또한 `portableStore.js` 호스트 정책 4필드(`forceGuest`·`minimumPasswordLength`·`machineSidPrefix`·`kirOverride1517186191`) 보존, `main.js` `scan-lan-peers` `parseLastJsonObject`·`open-backup-folder` 미생성 가드·장소 프로필 로케일 전파, `ClientPanel`/`LegacySharingPanel`/`App.tsx` `targetHostName` 정합성·PS 2.0 `NullString` 가드·설치기 표준↔Lite 교차 업그레이드 정리·매트릭스 전역 재부팅 배너/입력 보존 심층 점검 수정 및 **25대 무결성 검증 스위트**·문서 자동화를 반영했습니다.
+  - `"탐색된 로컬 네트워크 공유 PC"` 목록에서 **`IP 바로가기`**(`\\<IP>` 바탕 화면 `.lnk`), **`IP 열기`**(`\\<IP>` 탐색기), **`\\IP\<share> 바로가기`**를 바로 생성할 수 있으며, NAS·보호 PC 선택 시 존재하지 않는 기본 폴더명(`AhBiShared`/`WorkDocs`) 자동 채움을 제거하고 **`목록 조회`(`listRemoteShares` · Win32 `NetShareEnum`)** 및 **`Error 67` 진단 분리**, **Lite 설치형(`AhBiShare_OneClick-Lite-Setup_v1.3.1.exe`)**을 추가했습니다. 또한 `portableStore.js` 호스트 정책 4필드(`forceGuest`·`minimumPasswordLength`·`machineSidPrefix`·`kirOverride1517186191`) 보존, `main.js` `scan-lan-peers` `parseLastJsonObject`·`open-backup-folder` 미생성 가드·장소 프로필 로케일 전파, `ClientPanel`/`LegacySharingPanel`/`App.tsx` `targetHostName` 정합성·PS 2.0 `NullString` 가드·설치기 표준↔Lite 교차 업그레이드 정리·매트릭스 전역 재부팅 배너/입력 보존 심층 점검 수정 및 **26대 무결성 검증 스위트**·문서 자동화를 반영했습니다.
+- **2-PC 1:1 상대 전용 격리(`single_peer`) & 사무실 팀원 N명 개별 격리 공유(`multi_peer`) (`v1.3.1` · `PATCH`)**:
+  - 보안 계정 모드에서 `표준 공유(standard)`, **2-PC 1:1 상대 전용 격리(`single_peer`)**, **사무실 팀원 N명 개별 격리(`multi_peer`)** 를 선택해 `ABPeer_*` SAM 호환 고유 계정·강력 암호를 자동 발급하고 멤버별 `전체 권한`/`읽기 전용` 및 `intendedClientHost`를 지정할 수 있습니다.
+  - PowerShell 2.0 호환 `icacls /inheritance:r` + SID(`S-1-5-32-544` 관리자, `S-1-5-18` SYSTEM)로 상속 및 `Everyone`/`Users`/`Authenticated Users`/`Guests`/`Anonymous` 접근을 SMB·NTFS 양측에서 차단(시스템 루트 보호 가드 및 미사용 `ABPeer_*` 자동 정리 포함)하며, Node/Rust 양측 AES-256-GCM 저장·USB `.portable.json` 호스트명 우선 자동 매칭·**23개 드라이브(`Z:`~`D:`) 다중 연결**·**`Error 1219` 충돌 경고**를 지원합니다.
 - **자료 자동 백업 및 시점 복원 시스템 (`<appDir>/backup` · `BackupRestoreModal`) (`v1.3.0`)**:
   - 앱 실행 폴더 하위 `backup` 폴더에 포터블 설정(`.portable.json`), 사용장소 프로필(`.location.json`), USB 오류 티켓(`troubleshootTickets`) 전체를 기존 AES-256-GCM 암호화 상태로 자동 및 수동 백업합니다.
   - 삭제·변경·초기화·복원 직전 자동 안전 백업(동일 해시 중복 스킵)을 생성하며, 최근 20개 스냅샷(`BACKUP_MAX_SNAPSHOTS = 20`) 회전 보관을 유지합니다.
@@ -109,7 +112,7 @@
   - Tailwind CSS v4 `oklch()` 색상을 `chrome106`/`chrome100` 타깃으로 컴파일 변환해 Win 7(Electron 21) 검은 화면 문제를 해결하고, PowerShell 2.0 `$PSDefaultParameterValues`·`[Console]` 핸들 예외·`$null` NetBT 루프를 가드했습니다.
 - **GitHub 저장소 Core Tree 정비 & 무결성 검증 체계**:
   - `.gitignore` 전면 개편을 통해 로컬 전용 스크립트(`push_github*.bat`, `build_release.bat`), 플랫폼 메타/첨부 이미지(`.aistudio/`, `metadata.json`, `/public/assets/aistudio/`), 업데이터 임시 파일(`_ahbishare_update/`, `*.part`, `*apply_portable_update.ps1`), 런타임 프로필·생성 키트(`*.portable.json`, `*.location.json`, `locations/`, `AhBiShare_*.bat`/`.reg`)를 업로드 대상에서 엄격히 분리했습니다.
-  - CI 및 로컬 빌드 전 `npm run lint` (`tsc --noEmit`) 및 `npm run verify` (초기 11대 → 현행 25대 포터블·암호화·백업·양방향 동기화·i18n·라이선스·Tauri WebView2 Lite·네트워크 복구·IP 바로가기·NAS 조회·심층 점검·업데이터·SemVer 무결성 스위트) 통과를 의무화했습니다.
+  - CI 및 로컬 빌드 전 `npm run lint` (`tsc --noEmit`) 및 `npm run verify` (초기 11대 → 현행 26대 포터블·암호화·백업·양방향 동기화·i18n·라이선스·1:1/팀원 격리·Tauri WebView2 Lite·네트워크 복구·IP 바로가기·NAS 조회·심층 점검·업데이터·SemVer 무결성 스위트) 통과를 의무화했습니다.
 
 ---
 
@@ -125,7 +128,7 @@
 ```bash
 npm install
 npm run lint                 # TypeScript 정적 타입 검증
-npm run verify               # 25개 독립 무결성·보안·백업·양방향 동기화·i18n·라이선스·Tauri Lite·IP 바로가기·NAS 조회·심층 점검·업데이터·SemVer 검증 스위트
+npm run verify               # 26개 독립 무결성·보안·백업·양방향 동기화·i18n·라이선스·1:1/팀원 격리·Tauri Lite·IP 바로가기·NAS 조회·심층 점검·업데이터·SemVer 검증 스위트
 npm run build                # Windows 7 Chromium 106 호환 프로덕션 번들 (dist/)
 npm run version:bump -- patch --summary "패치 요약" --note "세부 기록"
 ```
@@ -136,7 +139,7 @@ npm run version:bump -- patch --summary "패치 요약" --note "세부 기록"
 ---
 
 ## 📜 릴리즈 이력 요약
-- **`v1.3.1` (2026-12-01 · `PATCH`)**: **Lite 에디션 Tauri v2 WebView2(~6–8 MB 단일 EXE & Setup) 전환**, 한국어/영어(`ko`/`en`) 실시간 전환·MIT 라이선스/서드파티 고지 모달(`LicenseNoticesModal`) 및 `THIRD-PARTY-NOTICES.txt` 자동 생성, 네트워크 변경 자동 감지 & 끊긴 드라이브 복구, OS 호환성 매트릭스 1줄 요약 + 4탭 차분한 UI 개편, 탐색된 LAN 공유 PC IP 바로가기(`.lnk`) 생성 & `\\IP` 탐색기 열기, NAS 자격증명 원격 공유폴더 목록 조회 & `Error 67` 분리, `portableStore`/`main.js`/`ClientPanel`/PS 2.0/인스톨러/매트릭스 심층 점검 버그 수정, 문서/블로거 HTML 자동화 및 25대 무결성 스위트 정비
+- **`v1.3.1` (2026-12-01 · `PATCH`)**: **2-PC 1:1 상호 전용 격리(`single_peer`) & 사무실 팀원 N명 개별 격리 공유(`multi_peer` · `D:`~`Z:` 다중 드라이브 · `Error 1219` 경고)**, **Lite 에디션 Tauri v2 WebView2(~6–8 MB 단일 EXE & Setup) 전환**, 한국어/영어(`ko`/`en`) 실시간 전환·MIT 라이선스/서드파티 고지 모달(`LicenseNoticesModal`) 및 `THIRD-PARTY-NOTICES.txt` 자동 생성, 네트워크 변경 자동 감지 & 끊긴 드라이브 복구, OS 호환성 매트릭스 1줄 요약 + 4탭 차분한 UI 개편, 탐색된 LAN 공유 PC IP 바로가기(`.lnk`) 생성 & `\\IP` 탐색기 열기, NAS 자격증명 원격 공유폴더 목록 조회 & `Error 67` 분리, `portableStore`/`main.js`/`ClientPanel`/PS 2.0/인스톨러/매트릭스 심층 점검 버그 수정, 문서/블로거 HTML 자동화 및 26대 무결성 스위트 정비
 - **`v1.3.0` (2026-11-25 · `MINOR`)**: 앱 실행 폴더 하위 `backup` 폴더 자동 생성 및 포터블 설정·사용장소 프로필·USB 오류 티켓 AES-256-GCM 암호화 자동/수동 백업, 삭제·변경·초기화·복원 직전 안전 백업 및 최근 20개 회전 보관, 전용 `BackupRestoreModal`·상단 바/실행 이력 단축 버튼 및 OS 호환성 매트릭스 ↔ USB 해결 마법사 양방향 실시간 동기화(`SyncAwarePolicyBadge`) 추가
 - **`v1.2.1` (2026-11-22 · `PATCH`)**: 10대 보안 원복 심층 감사 보고서·호스트 불일치 색상 배지·전문가 레지스트리 원시 값 비교 뷰(`ExpertComparisonView`)·저장된 `.location.json` 프로필 내용 직접 수정 에디터·사용장소 일괄 적용 사전 검증(`LocationPreflightModal`)·클라이언트 비밀번호 가시성 토글·5종 숫자 암호 프리셋(`PresetPasswordGrid`)·전 탭 통합 새로고침 버튼·**수동 NAS/공유폴더 스마트 SMB 인증 감지(`detectSmartShareAuth` · `probeSmbTarget` · IPv4 자동 탐지 `useEffect`)**·**`ActiveShare` `'탐색기에서 열기'`(UNC)**·**USB 쓰기 안전성 강화**·**USB 양방향 오류 전달(`.portable.json` 통합 `troubleshootTickets`) & 3단계 해결 마법사(`TroubleshootHandoffBanner` · `TroubleshootWizardModal`)** 추가 및 7~17차 자아성찰·구형 OS 전수 검증 심층 점검 반영
 - **`v1.2.0` (2026-11-19 · `MINOR`)**: 실시간 작업 진행 모션창(`WorkProgressModal`: 듀얼 링 모션·실시간 단계 목록·경과 시간·1.5초 자동 닫힘/오류 유지·포커스/스크롤 잠금) 주요 작업 11종 도입 및 6차 자아성찰 심층 점검(`handleExpirySecurityRollback`·`handleApplyOsPatch` 오류 검증, `applyLocationProfileBatch` `validShares` 인덱스 정렬, `prefers-reduced-motion` 개선)

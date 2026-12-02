@@ -1,4 +1,4 @@
-import { ActiveShare, ConnectionTokenPayload } from '@/types/share';
+import { ActiveShare, ConnectionTokenPayload, PeerAccountGrant, ShareAccessScope } from '@/types/share';
 import { tx } from '@/i18n/localeState';
 
 const TOKEN_PREFIX = 'ABSHARE://';
@@ -107,6 +107,30 @@ export function validateAccountUsername(username: string): string | null {
   return null;
 }
 
+export function validateIsolatedFolderPath(folderPath: string): string | null {
+  const baseErr = validateFolderPath(folderPath);
+  if (baseErr) return baseErr;
+  const normalized = folderPath.trim().replace(/\//g, '\\').replace(/\\+$/, '');
+  if (/^[A-Za-z]:$/i.test(normalized)) {
+    return tx(
+      '1:1 및 팀원 격리 모드는 드라이브 루트(C:\\ 등) 전체에는 적용할 수 없습니다. 하위 전용 폴더를 지정하세요.',
+      'Peer-isolated mode cannot strip inheritance on a drive root (such as C:\\). Select a dedicated subfolder.'
+    );
+  }
+  if (
+    /^[A-Za-z]:\\Windows(\\|$)/i.test(normalized) ||
+    /^[A-Za-z]:\\Program Files( \(x86\))?(\\|$)/i.test(normalized) ||
+    /^[A-Za-z]:\\ProgramData(\\|$)/i.test(normalized) ||
+    /^[A-Za-z]:\\Users$/i.test(normalized)
+  ) {
+    return tx(
+      'Windows 시스템 보호 경로(Windows, Program Files, ProgramData, Users 루트)에는 1:1/팀원 권한 격리를 적용할 수 없습니다.',
+      'Peer-isolated NTFS permission stripping cannot target Windows protected paths (Windows, Program Files, ProgramData, or Users root).'
+    );
+  }
+  return null;
+}
+
 export function encodeConnectionCode(payload: ConnectionTokenPayload): string {
   const json = JSON.stringify(payload);
   return `${TOKEN_PREFIX}${encodeUtf8Base64(json)}`;
@@ -127,6 +151,15 @@ export function decodeConnectionCode(rawCode: string): ConnectionTokenPayload | 
         if (validateTargetHost(ip) || validateShareName(shareName)) {
           return null;
         }
+        const rawScope = parsed.accessScope;
+        const accessScope: ShareAccessScope | undefined =
+          rawScope === 'single_peer' || rawScope === 'multi_peer' || rawScope === 'standard'
+            ? rawScope
+            : undefined;
+        const intendedClientHost =
+          typeof parsed.intendedClientHost === 'string' && parsed.intendedClientHost.trim()
+            ? parsed.intendedClientHost.trim()
+            : undefined;
         return {
           v: parsed.v || 1,
           hostName,
@@ -136,6 +169,9 @@ export function decodeConnectionCode(rawCode: string): ConnectionTokenPayload | 
           username: parsed.username ? String(parsed.username) : '',
           password: parsed.password ? String(parsed.password) : '',
           createdAt: parsed.createdAt || new Date().toISOString(),
+          ...(accessScope ? { accessScope } : {}),
+          ...(typeof parsed.strictSingleUser === 'boolean' ? { strictSingleUser: parsed.strictSingleUser } : {}),
+          ...(intendedClientHost ? { intendedClientHost } : {}),
         };
       }
     }
@@ -179,6 +215,33 @@ export function generateSecureSharePassword(length = 12): string {
   return result;
 }
 
+export function generateUniquePeerUsername(seed?: string, existingUsernames: string[] = []): string {
+  const existingSet = new Set(existingUsernames.map((u) => String(u || '').trim().toLowerCase()).filter(Boolean));
+  const cleanSeed = String(seed || '')
+    .replace(/[^A-Za-z0-9_]/g, '')
+    .slice(0, 6);
+  const tag = cleanSeed || 'Peer';
+  const alphaNum = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+
+  for (let attempt = 0; attempt < 32; attempt += 1) {
+    const buf = new Uint32Array(4);
+    if (typeof crypto !== 'undefined' && typeof crypto.getRandomValues === 'function') {
+      crypto.getRandomValues(buf);
+    } else {
+      for (let i = 0; i < 4; i++) buf[i] = Math.floor(Math.random() * 0xffffffff);
+    }
+    let rand4 = '';
+    for (let i = 0; i < 4; i++) {
+      rand4 += alphaNum.charAt(buf[i] % alphaNum.length);
+    }
+    const candidate = `ABPeer_${tag}_${rand4}`.slice(0, 20);
+    if (!existingSet.has(candidate.toLowerCase())) {
+      return candidate;
+    }
+  }
+  return `ABPeer_${Date.now().toString(36).slice(-8).toUpperCase()}`.slice(0, 20);
+}
+
 export interface ResolvedClientCredentials {
   authMode: 'guest' | 'account';
   username: string;
@@ -186,12 +249,14 @@ export interface ResolvedClientCredentials {
   connectionCode?: string;
   source: 'location_target' | 'portable_share' | 'location_share' | 'active_share' | 'location_preset';
   decryptionFailed?: boolean;
+  intendedClientHost?: string;
 }
 
 export function resolveClientAccountCredentials(params: {
   targetHost?: string;
   hostCandidates?: string[];
   shareName?: string;
+  currentHostName?: string;
   requireAccountOnly?: boolean;
   savedLocationTargets?: Array<{
     targetHost: string;
@@ -209,12 +274,16 @@ export function resolveClientAccountCredentials(params: {
     password?: string;
     connectionCode?: string;
     decryptionFailed?: boolean;
+    intendedClientHost?: string;
+    allowedPeers?: PeerAccountGrant[];
   }>;
   locationHostPreset?: {
     shareName?: string;
     authMode: 'guest' | 'account';
     username?: string;
     password?: string;
+    intendedClientHost?: string;
+    allowedPeers?: PeerAccountGrant[];
   } | null;
   portableShares?: Array<{
     sourceHostName?: string;
@@ -225,6 +294,8 @@ export function resolveClientAccountCredentials(params: {
     password?: string;
     connectionCode?: string;
     decryptionFailed?: boolean;
+    intendedClientHost?: string;
+    allowedPeers?: PeerAccountGrant[];
   }>;
   activeShares?: Array<{
     sourceHostName?: string;
@@ -235,6 +306,8 @@ export function resolveClientAccountCredentials(params: {
     restoredPassword?: string;
     connectionCode?: string;
     decryptionFailed?: boolean;
+    intendedClientHost?: string;
+    allowedPeers?: PeerAccountGrant[];
   }>;
 }): ResolvedClientCredentials | null {
   const norm = (val?: string) => String(val || '').trim().toLowerCase();
@@ -244,6 +317,7 @@ export function resolveClientAccountCredentials(params: {
       .filter(Boolean)
   );
   const targetShare = norm(params.shareName);
+  const currentHostLower = norm(params.currentHostName);
   const requireAccount = Boolean(params.requireAccountOnly);
 
   interface CandidateRecord extends ResolvedClientCredentials {
@@ -255,6 +329,64 @@ export function resolveClientAccountCredentials(params: {
   const candidates: CandidateRecord[] = [];
   const collectHostKeys = (host?: string, ip?: string) =>
     [norm(host), norm(ip)].filter(Boolean);
+
+  const pushShareWithPeers = (
+    s: {
+      sourceHostName?: string;
+      sourceIp?: string;
+      shareName: string;
+      authMode: 'guest' | 'account';
+      username?: string;
+      password?: string;
+      restoredPassword?: string;
+      connectionCode?: string;
+      decryptionFailed?: boolean;
+      intendedClientHost?: string;
+      allowedPeers?: PeerAccountGrant[];
+    },
+    source: CandidateRecord['source'],
+    priorityOrder: number
+  ) => {
+    const authMode = s.authMode === 'account' ? 'account' : 'guest';
+    const baseDecoded = s.connectionCode ? decodeConnectionCode(s.connectionCode) : null;
+    if (authMode === 'account' && Array.isArray(s.allowedPeers) && s.allowedPeers.length > 0) {
+      for (const peer of s.allowedPeers) {
+        const peerDecoded = peer.connectionCode ? decodeConnectionCode(peer.connectionCode) : null;
+        const password = String(peer.password || peerDecoded?.password || '');
+        const username = String(peer.username || peerDecoded?.username || '').trim();
+        const hostKeys = collectHostKeys(
+          s.sourceHostName || peerDecoded?.hostName || baseDecoded?.hostName,
+          s.sourceIp || peerDecoded?.ip || baseDecoded?.ip
+        );
+        candidates.push({
+          authMode,
+          username,
+          password,
+          connectionCode: peer.connectionCode || s.connectionCode,
+          source,
+          decryptionFailed: peer.decryptionFailed ?? s.decryptionFailed,
+          intendedClientHost: peer.intendedClientHost || peerDecoded?.intendedClientHost || s.intendedClientHost,
+          hostKeys,
+          shareKey: norm(s.shareName),
+          priorityOrder,
+        });
+      }
+    }
+    const password = authMode === 'account' ? s.password || s.restoredPassword || baseDecoded?.password || '' : '';
+    const username = authMode === 'account' ? String(s.username || baseDecoded?.username || '').trim() : '';
+    candidates.push({
+      authMode,
+      username,
+      password,
+      connectionCode: s.connectionCode,
+      source,
+      decryptionFailed: s.decryptionFailed,
+      intendedClientHost: s.intendedClientHost || baseDecoded?.intendedClientHost,
+      hostKeys: collectHostKeys(s.sourceHostName || baseDecoded?.hostName, s.sourceIp || baseDecoded?.ip),
+      shareKey: norm(s.shareName),
+      priorityOrder,
+    });
+  };
 
   for (const t of params.savedLocationTargets || []) {
     const authMode = t.authMode === 'account' ? 'account' : 'guest';
@@ -270,67 +402,41 @@ export function resolveClientAccountCredentials(params: {
   }
 
   for (const s of params.portableShares || []) {
-    const decoded = s.connectionCode ? decodeConnectionCode(s.connectionCode) : null;
-    const authMode = s.authMode === 'account' ? 'account' : 'guest';
-    const password = authMode === 'account' ? s.password || decoded?.password || '' : '';
-    const username = authMode === 'account' ? String(s.username || decoded?.username || '').trim() : '';
-    candidates.push({
-      authMode,
-      username,
-      password,
-      connectionCode: s.connectionCode,
-      source: 'portable_share',
-      decryptionFailed: s.decryptionFailed,
-      hostKeys: collectHostKeys(s.sourceHostName || decoded?.hostName, s.sourceIp || decoded?.ip),
-      shareKey: norm(s.shareName),
-      priorityOrder: 2,
-    });
+    pushShareWithPeers(s, 'portable_share', 2);
   }
 
   for (const s of params.locationSavedShares || []) {
-    const decoded = s.connectionCode ? decodeConnectionCode(s.connectionCode) : null;
-    const authMode = s.authMode === 'account' ? 'account' : 'guest';
-    const password = authMode === 'account' ? s.password || decoded?.password || '' : '';
-    const username = authMode === 'account' ? String(s.username || decoded?.username || '').trim() : '';
-    candidates.push({
-      authMode,
-      username,
-      password,
-      connectionCode: s.connectionCode,
-      source: 'location_share',
-      decryptionFailed: s.decryptionFailed,
-      hostKeys: collectHostKeys(s.sourceHostName || decoded?.hostName, s.sourceIp || decoded?.ip),
-      shareKey: norm(s.shareName),
-      priorityOrder: 3,
-    });
+    pushShareWithPeers(s, 'location_share', 3);
   }
 
   for (const s of params.activeShares || []) {
-    const decoded = s.connectionCode ? decodeConnectionCode(s.connectionCode) : null;
-    const authMode = s.authMode === 'account' ? 'account' : 'guest';
-    const password = authMode === 'account' ? s.restoredPassword || decoded?.password || '' : '';
-    const username = authMode === 'account' ? String(s.username || decoded?.username || '').trim() : '';
-    candidates.push({
-      authMode,
-      username,
-      password,
-      connectionCode: s.connectionCode,
-      source: 'active_share',
-      decryptionFailed: s.decryptionFailed,
-      hostKeys: collectHostKeys(s.sourceHostName || decoded?.hostName, s.sourceIp || decoded?.ip),
-      shareKey: norm(s.shareName),
-      priorityOrder: 4,
-    });
+    pushShareWithPeers(s, 'active_share', 4);
   }
 
   if (params.locationHostPreset) {
     const hp = params.locationHostPreset;
     const authMode = hp.authMode === 'account' ? 'account' : 'guest';
+    if (authMode === 'account' && Array.isArray(hp.allowedPeers) && hp.allowedPeers.length > 0) {
+      for (const peer of hp.allowedPeers) {
+        candidates.push({
+          authMode,
+          username: String(peer.username || '').trim(),
+          password: String(peer.password || ''),
+          connectionCode: peer.connectionCode,
+          source: 'location_preset',
+          intendedClientHost: peer.intendedClientHost || hp.intendedClientHost,
+          hostKeys: [],
+          shareKey: norm(hp.shareName),
+          priorityOrder: 5,
+        });
+      }
+    }
     candidates.push({
       authMode,
       username: authMode === 'account' ? String(hp.username || '').trim() : '',
       password: authMode === 'account' ? String(hp.password || '') : '',
       source: 'location_preset',
+      intendedClientHost: hp.intendedClientHost,
       hostKeys: [],
       shareKey: norm(hp.shareName),
       priorityOrder: 5,
@@ -343,6 +449,11 @@ export function resolveClientAccountCredentials(params: {
   const hasHostMatch = (c: CandidateRecord) => c.hostKeys.some((hk) => hostSet.has(hk));
   const sortBest = (list: CandidateRecord[]) =>
     [...list].sort((a, b) => {
+      if (currentHostLower) {
+        const aIntended = norm(a.intendedClientHost) === currentHostLower ? 1 : 0;
+        const bIntended = norm(b.intendedClientHost) === currentHostLower ? 1 : 0;
+        if (aIntended !== bIntended) return bIntended - aIntended;
+      }
       const aPwd = a.password ? 1 : 0;
       const bPwd = b.password ? 1 : 0;
       if (aPwd !== bPwd) return bPwd - aPwd;

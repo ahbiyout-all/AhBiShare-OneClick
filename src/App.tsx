@@ -3848,6 +3848,10 @@ export const App: React.FC = () => {
           password: preset.authMode === 'account' ? preset.password || '' : '',
           ttlMinutes: preset.ttlMinutes,
           autoRevokeOnExpiry: preset.autoRevokeOnExpiry,
+          ...(preset.accessScope ? { accessScope: preset.accessScope } : {}),
+          ...(typeof preset.strictSingleUser === 'boolean' ? { strictSingleUser: preset.strictSingleUser } : {}),
+          ...(preset.intendedClientHost ? { intendedClientHost: preset.intendedClientHost } : {}),
+          ...(preset.allowedPeers ? { allowedPeers: preset.allowedPeers } : {}),
         });
         setPendingHostPreset({
           key: stamp,
@@ -3860,6 +3864,10 @@ export const App: React.FC = () => {
             ...(preset.password ? { password: preset.password } : {}),
             ttlMinutes: preset.ttlMinutes,
             autoRevokeOnExpiry: preset.autoRevokeOnExpiry,
+            ...(preset.accessScope ? { accessScope: preset.accessScope } : {}),
+            ...(typeof preset.strictSingleUser === 'boolean' ? { strictSingleUser: preset.strictSingleUser } : {}),
+            ...(preset.intendedClientHost ? { intendedClientHost: preset.intendedClientHost } : {}),
+            ...(preset.allowedPeers ? { allowedPeers: preset.allowedPeers } : {}),
           },
         });
       } else if (profile.savedShares.length > 0) {
@@ -3873,6 +3881,10 @@ export const App: React.FC = () => {
           password: firstShare.authMode === 'account' ? firstShare.password || '' : '',
           ttlMinutes: firstShare.ttlMinutes,
           autoRevokeOnExpiry: firstShare.autoRevokeOnExpiry,
+          ...(firstShare.accessScope ? { accessScope: firstShare.accessScope } : {}),
+          ...(typeof firstShare.strictSingleUser === 'boolean' ? { strictSingleUser: firstShare.strictSingleUser } : {}),
+          ...(firstShare.intendedClientHost ? { intendedClientHost: firstShare.intendedClientHost } : {}),
+          ...(firstShare.allowedPeers ? { allowedPeers: firstShare.allowedPeers } : {}),
         });
         setPendingHostPreset({
           key: stamp,
@@ -3885,6 +3897,10 @@ export const App: React.FC = () => {
             ...(firstShare.password ? { password: firstShare.password } : {}),
             ttlMinutes: firstShare.ttlMinutes,
             autoRevokeOnExpiry: firstShare.autoRevokeOnExpiry,
+            ...(firstShare.accessScope ? { accessScope: firstShare.accessScope } : {}),
+            ...(typeof firstShare.strictSingleUser === 'boolean' ? { strictSingleUser: firstShare.strictSingleUser } : {}),
+            ...(firstShare.intendedClientHost ? { intendedClientHost: firstShare.intendedClientHost } : {}),
+            ...(firstShare.allowedPeers ? { allowedPeers: firstShare.allowedPeers } : {}),
           },
         });
       }
@@ -3905,13 +3921,18 @@ export const App: React.FC = () => {
       } else if (profile.savedShares.length > 0 || profile.hostPreset) {
         const sourceShare = profile.savedShares[0] || profile.hostPreset;
         const hostIp = profile.networkHint?.primaryIp || profile.networkHint?.hostname || '192.168.0.10';
+        const localHostLower = netInfo.hostname.trim().toLowerCase();
+        const matchedPeer =
+          sourceShare?.allowedPeers?.find(
+            (p) => localHostLower && (p.intendedClientHost || '').trim().toLowerCase() === localHostLower
+          ) || sourceShare?.allowedPeers?.[0];
         const inferredTarget: LocationClientTargetEntry = {
           targetHost: hostIp,
           shareName: sourceShare?.shareName || 'AhBiShared',
           driveLetter: 'Z:',
           authMode: sourceShare?.authMode || 'guest',
-          username: sourceShare?.username || '',
-          password: sourceShare?.password || '',
+          username: matchedPeer?.username || sourceShare?.username || '',
+          password: matchedPeer?.password || sourceShare?.password || '',
           persistent: true,
         };
         skipNextIpProbeHostRef.current = inferredTarget.targetHost.trim();
@@ -3944,7 +3965,7 @@ export const App: React.FC = () => {
         );
       }
     },
-    [appendLog, showToast, tx]
+    [appendLog, netInfo.hostname, showToast, tx]
   );
 
   const handleSelectLocationProfile = useCallback(
@@ -4717,32 +4738,43 @@ export const App: React.FC = () => {
           />
         )}
 
-        {activeSection === 'workspace' && roleMode === 'host' && remotePortableShares.length > 0 && (
-          <div className="px-5 py-4 rounded-xl border border-indigo-500/35 bg-indigo-500/5 dark:bg-indigo-500/10 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div className="flex items-center gap-3 min-w-0">
-              <Usb className="w-4 h-4 text-indigo-600 dark:text-indigo-400 shrink-0" />
-              <p className="text-xs text-slate-700 dark:text-slate-200 min-w-0">
-                {locale === 'en' ? (
-                  <>
-                    Detected {remotePortableShares.length} share configuration(s) from another Main PC (<span className="tabular-data font-semibold">{remotePortableShares[0].sourceHostName} · {remotePortableShares[0].sourceIp}</span>) on USB. If this is a client PC, you can connect immediately.
-                  </>
-                ) : (
-                  <>
-                    USB에서 다른 메인 PC(<span className="tabular-data font-semibold">{remotePortableShares[0].sourceHostName} · {remotePortableShares[0].sourceIp}</span>)의 공유 설정 {remotePortableShares.length}건을 감지했습니다. 현재 클라이언트 PC라면 바로 연결할 수 있습니다.
-                  </>
-                )}
-              </p>
+        {activeSection === 'workspace' && roleMode === 'host' && remotePortableShares.length > 0 && (() => {
+          const localHostLower = netInfo.hostname.trim().toLowerCase();
+          const matchedHostShare = localHostLower
+            ? remotePortableShares.find(
+                (s) =>
+                  (s.intendedClientHost || '').trim().toLowerCase() === localHostLower ||
+                  s.allowedPeers?.some((p) => (p.intendedClientHost || '').trim().toLowerCase() === localHostLower)
+              )
+            : undefined;
+          const featuredRemoteShare = matchedHostShare || remotePortableShares[0];
+          return (
+            <div className="px-5 py-4 rounded-xl border border-indigo-500/35 bg-indigo-500/5 dark:bg-indigo-500/10 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="flex items-center gap-3 min-w-0">
+                <Usb className="w-4 h-4 text-indigo-600 dark:text-indigo-400 shrink-0" />
+                <p className="text-xs text-slate-700 dark:text-slate-200 min-w-0">
+                  {locale === 'en' ? (
+                    <>
+                      Detected {remotePortableShares.length} share configuration(s) from another Main PC (<span className="tabular-data font-semibold">{featuredRemoteShare.sourceHostName} · {featuredRemoteShare.sourceIp}</span>) on USB{matchedHostShare ? ' (designated for this PC)' : ''}. If this is a client PC, you can connect immediately.
+                    </>
+                  ) : (
+                    <>
+                      USB에서 다른 메인 PC(<span className="tabular-data font-semibold">{featuredRemoteShare.sourceHostName} · {featuredRemoteShare.sourceIp}</span>)의 공유 설정 {remotePortableShares.length}건을 감지했습니다{matchedHostShare ? ' (이 PC 전용 지정 항목 있음)' : ''}. 현재 클라이언트 PC라면 바로 연결할 수 있습니다.
+                    </>
+                  )}
+                </p>
+              </div>
+              <button
+                id="btn-jump-client-autofill"
+                type="button"
+                onClick={() => handleJumpToClientWithAutoFill(featuredRemoteShare)}
+                className="px-3.5 py-2 text-xs font-semibold text-white bg-indigo-600 hover:bg-indigo-500 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer self-end sm:self-center"
+              >
+                {tx('클라이언트 연결로 이동 · 자동 채우기', 'Go to Client Connect · Auto-Fill')}
+              </button>
             </div>
-            <button
-              id="btn-jump-client-autofill"
-              type="button"
-              onClick={() => handleJumpToClientWithAutoFill(remotePortableShares[0])}
-              className="px-3.5 py-2 text-xs font-semibold text-white bg-indigo-600 hover:bg-indigo-500 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer self-end sm:self-center"
-            >
-              {tx('클라이언트 연결로 이동 · 자동 채우기', 'Go to Client Connect · Auto-Fill')}
-            </button>
-          </div>
-        )}
+          );
+        })()}
 
         {activeSection === 'workspace' && roleMode === 'host' && (
           <HostPanel

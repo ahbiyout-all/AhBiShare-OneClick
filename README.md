@@ -28,10 +28,11 @@ Windows 컴퓨터 간 공유폴더 개설(메인 PC)과 원격 드라이브 연�
 - **메인 PC (원클릭 공유폴더 개설)**:
   - 네트워크 프로필 개인(Private) 전환, Windows 방화벽 TCP `445`·`139` 인바운드 허용, `LanmanServer`·`FDResPub`·`fdPHost`·`SSDPSrv` 서비스 자동 가동
   - **무비밀번호 간편 모드** 및 **보안 계정 모드**(사무실 표준 5종 숫자 암호 프리셋 `PresetPasswordGrid` 포함) 동시 지원, Win 11 24H2~26H2 공존(`forceguest=0`·`accounts /minpwlen:0`·`LimitBlankPasswordUse` 토글 `EmptyPasswordPolicyToggle`), 임시 공유 만료 타이머(TTL), `ABSHARE://` 연결 코드·QR 코드 발급 및 **`ActiveShare` 리스트 `'탐색기에서 열기'`(`\\IP\공유명` UNC 바로 열기)** 제공
+  - **2-PC 1:1 상대 전용 격리(`single_peer`) & 사무실 팀원 N명 개별 격리(`multi_peer`)**: 보안 계정 모드에서 지정한 상대 PC 1명 또는 팀원 N명(`ABPeer_*` 고유 계정·강력 암호 자동 발급, 멤버별 `전체 권한`/`읽기 전용`·대상 PC 호스트명 지정)과 관리자(`S-1-5-32-544`)·`SYSTEM`만 허용하고 NTFS 상속(`icacls /inheritance:r`)과 `Everyone`·`Users`·`Authenticated Users`·`Guests`·`Anonymous` SMB/NTFS 접근을 전면 차단(시스템 루트 보호 가드·미사용 `ABPeer_*` 자동 정리·멤버별 개별 `ABSHARE://` 코드/QR 및 USB `.portable.json` 호스트명 자동 매칭 포함)
 - **클라이언트 PC (원클릭·수동 네트워크 드라이브 연결)**:
-  - `/24` 로컬 서브넷 SMB `445`·NetBIOS 자동 탐색(비차단 4초 타임아웃 `net view` 기반 계정/게스트 힌트 추정)
+  - `/24` 로컬 서브넷 SMB `445`·NetBIOS 자동 탐색(비차단 4초 타임아웃 `net view` 기반 계정/게스트 힌트 추정) 및 **23개 드라이브 문자(`Z:`~`D:`) 동시 다중 연결**·동일 호스트 다른 계정 세션 충돌(`Error 1219`) 인라인 사전 경고 지원
   - **스마트 SMB 인증 감지(`detectSmartShareAuth` · `probeSmbTarget` · `ShareAuthProbeBar`)**: 유효 IPv4 입력 시 자동 탐지(`useEffect`), 30초 TTL 캐시·중복 요청 병합·비매핑 Win32 `WNetAddConnection2` 프로브·유휴 `IPC$` 세션 제외·`1219` 충돌 세션 일괄 정리·자동 계정 모드 전환 및 1클릭 되돌리기 지원
-  - USB 포터블 설정(`AhBiShare_OneClick.portable.json`) 자동 채우기, **탐색된 로컬 네트워크 공유 PC 행별 바탕화면 IP 바로가기(`.lnk`) 생성(`\\IP` 및 `\\IP\공유명`) · `IP 열기`(`\\IP` 탐색기 바로 열기)**, **네트워크 변경 자동 감지 및 끊긴 드라이브 복구(자동 재연결·대역 불일치 판별·암호 재입력 유도)**, **저장 자격증명(IP/호스트명 교차 매칭)·비밀번호 눈 아이콘 토글**, Windows `0x80070035`/`1272`/`5`/`58`/`86`/`1219`/`1385` 자동 진단 및 **6개 전 탭 통합 새로고침 버튼** 제공
+  - USB 포터블 설정(`AhBiShare_OneClick.portable.json`) 자동 채우기(**호스트명 지정 1:1/팀원 격리 공유 우선 정렬 및 전용 자격증명 자동 매칭**), **탐색된 로컬 네트워크 공유 PC 행별 바탕화면 IP 바로가기(`.lnk`) 생성(`\\IP` 및 `\\IP\공유명`) · `IP 열기`(`\\IP` 탐색기 바로 열기)**, **네트워크 변경 자동 감지 및 끊긴 드라이브 복구(자동 재연결·대역 불일치 판별·암호 재입력 유도)**, **저장 자격증명(IP/호스트명 교차 매칭)·비밀번호 눈 아이콘 토글**, Windows `0x80070035`/`1272`/`5`/`58`/`86`/`1219`/`1385` 자동 진단 및 **6개 전 탭 통합 새로고침 버튼** 제공
 - **사용장소별 개별 프로필 및 1클릭 일괄 적용 (`locations/*.location.json`)**:
   - 사무실·집·현장 등 장소별 호스트/클라이언트 구성을 **AES-256-GCM 암호화** 파일로 분리 저장(활성 보안 계정 클라이언트 모드/자격증명 보존) 및 JSON 내보내기/불러오기
   - **네트워크 대역(`subnetPrefix`) 변경 실시간 자동 감지**(`LocationProfileBar` 전환/사전 검증 배너 연동), **저장된 프로필 내용 직접 수정 에디터**(Windows SAM 계정 검증 포함) 및 **사전 검증(Pre-flight Check)** 모달을 통한 원클릭 일괄 적용 지원
@@ -61,7 +62,7 @@ npm install
 npm run dev                  # 웹 개발 서버 (http://localhost:3000)
 npm run lint                 # TypeScript 타입 검증 (tsc --noEmit)
 npm run build                # 프로덕션 웹 번들 빌드 (dist/, Chromium 106 호환)
-npm run verify               # 25개 릴리즈·보안·백업·동기화·i18n·라이선스·IP 바로가기·NAS 조회·심층 점검·Tauri Lite·SemVer 검증
+npm run verify               # 26개 릴리즈·보안·백업·동기화·i18n·라이선스·IP 바로가기·NAS 조회·1:1/팀원 격리·심층 점검·Tauri Lite·SemVer 검증
 npm run electron:build       # Windows 표준 포터블/설치형 EXE (AhBiShare_OneClick_v1.3.1.exe)
 npm run tauri:build:lite     # Tauri v2 WebView2 초경량 Lite 포터블 EXE (AhBiShare_OneClick-Lite_v1.3.1.exe, ~6–8 MB)
 npm run electron:build:lite  # (= tauri:build:lite 별칭) Windows Tauri Lite 포터블 EXE 빌드
@@ -87,7 +88,7 @@ Windows 환경에서 루트 `build.bat`을 실행하면 의존성 확인, `lint`
 ├── installer/setup.iss             # Inno Setup 다중 파일 설치 스크립트 (Lite WebView2 런타임 사전 확인 포함)
 ├── scripts/
 │   ├── bump_version.js             # SemVer 3단계 버전 승격 + Tauri/Electron 설정·PATCH_NOTES.md 자동 동기화
-│   ├── verify_portable_release.js  # 25개 독립 무결성·보안·백업·동기화·i18n·라이선스·Tauri Lite·심층 점검 검증 스위트
+│   ├── verify_portable_release.js  # 26개 독립 무결성·보안·백업·동기화·i18n·라이선스·1:1/팀원 격리·Tauri Lite·심층 점검 검증 스위트
 │   ├── build_lite_exe.js           # Standard (Electron) / Lite (Tauri WebView2) 포터블 빌드 오케스트레이터
 │   ├── build_win7_exe.js           # Windows 7 SP1~8.1 Electron 21 isolated build
 │   └── upgradedHostGuestUnblock.bat# Win 11 24H2~26H2 공존 및 게스트/빈 암호 차단 해제 스크립트

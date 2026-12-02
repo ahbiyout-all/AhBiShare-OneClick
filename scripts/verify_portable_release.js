@@ -2942,6 +2942,419 @@ try {
   pass('Tauri v2 WebView2 Lite architecture, 33-command parity, AES-256-GCM store parity & installer checks verified');
 }
 
+// 26. Verify 2-PC 1:1 Peer Isolation (single_peer) & Multi-Peer Office Team Expansion (multi_peer)
+{
+  const ts = require('typescript');
+  const vm = require('vm');
+  const i18nMock = {
+    getCurrentLocale: () => 'ko',
+    tx: (ko) => ko,
+  };
+  const loadTsModule = (relPath, customMocks = {}) => {
+    const absPath = path.join(rootDir, relPath);
+    const src = fs.readFileSync(absPath, 'utf8');
+    const out = ts.transpileModule(src, {
+      compilerOptions: {
+        module: ts.ModuleKind.CommonJS,
+        target: ts.ScriptTarget.ES2020,
+        esModuleInterop: true,
+      },
+    }).outputText;
+    const mod = { exports: {} };
+    const localRequire = (spec) => {
+      if (
+        spec === '@/i18n/I18nContext' ||
+        spec === '@/i18n/localeState' ||
+        spec.endsWith('I18nContext') ||
+        spec.endsWith('localeState')
+      ) {
+        return i18nMock;
+      }
+      if (customMocks[spec]) return customMocks[spec];
+      return require(spec);
+    };
+    const fn = new vm.Script(`(function(exports, require, module, __filename, __dirname) {\n${out}\n})`, {
+      filename: absPath,
+    }).runInThisContext();
+    fn(mod.exports, localRequire, mod, absPath, path.dirname(absPath));
+    return mod.exports;
+  };
+
+  const connMod = loadTsModule('src/utils/connectionCode.ts');
+  const psMod = loadTsModule('src/services/powershellEngine.ts', {
+    '@/utils/connectionCode': connMod,
+    '../utils/connectionCode': connMod,
+  });
+
+  // 26a. Peer username generator & isolated path guard
+  const generatedIds = new Set();
+  for (let i = 0; i < 12; i++) {
+    const uid = connMod.generateUniquePeerUsername('OfficePC-LongHostname', Array.from(generatedIds));
+    assert(uid.startsWith('ABPeer_'), `Generated peer username must start with ABPeer_: ${uid}`);
+    assert(uid.length <= 20, `SAM peer username exceeds 20 chars: ${uid} (${uid.length})`);
+    assert(!generatedIds.has(uid), `Duplicate generated peer username: ${uid}`);
+    generatedIds.add(uid);
+  }
+  assert(connMod.validateIsolatedFolderPath('C:\\'), 'C:\\ drive root must be rejected in isolated mode');
+  assert(connMod.validateIsolatedFolderPath('D:\\'), 'D:\\ drive root must be rejected in isolated mode');
+  assert(connMod.validateIsolatedFolderPath('C:\\Windows'), 'C:\\Windows must be rejected in isolated mode');
+  assert(connMod.validateIsolatedFolderPath('C:\\Program Files\\App'), 'Program Files must be rejected');
+  assert(connMod.validateIsolatedFolderPath('C:\\Users'), 'Exact C:\\Users root must be rejected');
+  assert.strictEqual(
+    connMod.validateIsolatedFolderPath('C:\\Users\\Alice\\SharedDocs'),
+    null,
+    'User subfolder C:\\Users\\Alice\\SharedDocs must be allowed'
+  );
+  assert.strictEqual(
+    connMod.validateIsolatedFolderPath('D:\\TeamWork'),
+    null,
+    'Non-system folder D:\\TeamWork must be allowed'
+  );
+
+  // 26b. ABSHARE:// v1 backward compatibility & accessScope/intendedClientHost preservation + peer matching
+  const singleCode = connMod.encodeConnectionCode({
+    v: 1,
+    hostName: 'PC-A',
+    ip: '192.168.0.21',
+    shareName: 'PeerBox',
+    authMode: 'account',
+    username: 'ABPeer_PCB_1234',
+    password: 'Secret#Peer!99',
+    createdAt: '12:00:00',
+    accessScope: 'single_peer',
+    strictSingleUser: true,
+    intendedClientHost: 'PC-B',
+  });
+  const decodedSingle = connMod.decodeConnectionCode(singleCode);
+  assert(decodedSingle && decodedSingle.accessScope === 'single_peer', 'Must decode accessScope=single_peer');
+  assert.strictEqual(decodedSingle.strictSingleUser, true, 'Must preserve strictSingleUser=true');
+  assert.strictEqual(decodedSingle.intendedClientHost, 'PC-B', 'Must preserve intendedClientHost');
+
+  const resolvedForB = connMod.resolveClientAccountCredentials({
+    targetHost: '192.168.0.21',
+    hostCandidates: ['PC-A'],
+    shareName: 'OfficeTeam',
+    currentHostName: 'PC-B',
+    requireAccountOnly: true,
+    portableShares: [
+      {
+        sourceHostName: 'PC-A',
+        sourceIp: '192.168.0.21',
+        shareName: 'OfficeTeam',
+        folderPath: 'D:\\OfficeTeam',
+        uncPath: '\\\\192.168.0.21\\OfficeTeam',
+        authMode: 'account',
+        permission: 'full',
+        accessScope: 'multi_peer',
+        username: 'ABPeer_T1_0001',
+        password: 'FirstPeerPass!1',
+        allowedPeers: [
+          {
+            id: 'p1',
+            username: 'ABPeer_T1_0001',
+            password: 'FirstPeerPass!1',
+            permission: 'read',
+            intendedClientHost: 'PC-OTHER',
+          },
+          {
+            id: 'p2',
+            username: 'ABPeer_PCB_0002',
+            password: 'MatchedPeerPass!2',
+            permission: 'full',
+            intendedClientHost: 'PC-B',
+          },
+        ],
+        createdAt: '12:00:00',
+        updatedAt: '2026-12-01T00:00:00.000Z',
+        connectionCode: '',
+      },
+    ],
+  });
+  assert(resolvedForB, 'resolveClientAccountCredentials must find multi_peer match');
+  assert.strictEqual(resolvedForB.username, 'ABPeer_PCB_0002', 'Must prioritize peer matching currentHostName');
+  assert.strictEqual(resolvedForB.password, 'MatchedPeerPass!2', 'Must return matched peer password');
+
+  // 26c. PowerShell host isolation scripts (PS 2.0 compatibility + SID S-1-5-32-544 + icacls /inheritance:r + multi_peer split)
+  const multiPeerSteps = psMod.buildHostStepScripts(
+    {
+      folderPath: 'D:\\TeamSync',
+      shareName: 'TeamSync',
+      authMode: 'account',
+      permission: 'full',
+      accessScope: 'multi_peer',
+      username: 'ABPeer_A_1001',
+      password: 'PeerPassA!123',
+      allowedPeers: [
+        { id: '1', username: 'ABPeer_A_1001', password: 'PeerPassA!123', permission: 'full', intendedClientHost: 'PC-A' },
+        { id: '2', username: 'ABPeer_B_2002', password: 'PeerPassB!456', permission: 'read', intendedClientHost: 'PC-B' },
+      ],
+    },
+    'win11_24h2',
+    { revokedPeerUsers: ['ABPeer_OLD_9999'] }
+  );
+  const findStep = (id) => {
+    const step = multiPeerSteps.find((s) => s.id === id);
+    assert(step && step.script, `Missing host step ${id}`);
+    return step.script;
+  };
+  const authPs = findStep('h_auth');
+  const ntfsPs = findStep('h_ntfs');
+  const sharePs = findStep('h_share');
+
+  assert(!authPs.includes('[PSCustomObject]'), 'h_auth must not use [PSCustomObject] (PS 2.0 incompatible)');
+  assert(authPs.includes('New-Object PSObject -Property'), 'h_auth must use PS 2.0 PSObject');
+  assert(authPs.includes('ABPeer_A_1001') && authPs.includes('ABPeer_B_2002'), 'h_auth must provision all peer users');
+  assert(authPs.includes('ABPeer_OLD_9999'), 'h_auth must revoke removed unused ABPeer_* users');
+  assert(ntfsPs.includes('/inheritance:r') && ntfsPs.includes('*S-1-5-32-544:(OI)(CI)F') && ntfsPs.includes('*S-1-5-18:(OI)(CI)F'), 'h_ntfs must strip inheritance and preserve Admin+SYSTEM');
+  for (const sid of ['*S-1-1-0', '*S-1-5-32-545', '*S-1-5-11', '*S-1-5-32-546', '*S-1-5-7']) {
+    assert(ntfsPs.includes(sid), `h_ntfs must remove broad SID ${sid}`);
+  }
+  assert(
+    ntfsPs.includes("Username = 'ABPeer_A_1001'") &&
+      ntfsPs.includes("NtfsGrant = '(OI)(CI)F'") &&
+      ntfsPs.includes("Username = 'ABPeer_B_2002'") &&
+      ntfsPs.includes("NtfsGrant = '(OI)(CI)RX'") &&
+      ntfsPs.includes('/grant "$($uName):$uGrant"'),
+    'h_ntfs must apply per-peer Full/RX permissions'
+  );
+  assert(sharePs.includes('S-1-5-32-544') && sharePs.includes('-FullAccess') && sharePs.includes('-ReadAccess'), 'h_share must use SID S-1-5-32-544 and split FullAccess/ReadAccess');
+  assert(sharePs.includes('$netArgs') && !sharePs.includes("'$shareName=$folderPath'"), 'h_share legacy net share fallback must pass array args safely');
+
+  const revokePs = psMod.buildRemovePeerUsersScript(['ABPeer_SAFE_1234', 'Administrator']);
+  assert(revokePs.includes('ABPeer_SAFE_1234') && !revokePs.includes('Administrator'), 'buildRemovePeerUsersScript must strictly allow only ABPeer_* usernames');
+
+  // 26d. portableStore.js AES-256-GCM encryption & rehydration roundtrip for allowedPeers
+  const tmpPeerUsbDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ahbishare-peer-iso-'));
+  try {
+    const peerStore = portableStore.createPortableStore({
+      env: { PORTABLE_EXECUTABLE_DIR: tmpPeerUsbDir },
+      app: { isPackaged: true, getPath: () => tmpPeerUsbDir },
+      locale: 'ko',
+    });
+    const peerSave = peerStore.savePortableData({
+      schemaVersion: 1,
+      updatedAt: '2026-12-01T10:00:00.000Z',
+      shares: [
+        {
+          sourceHostName: 'HOST-OFFICE',
+          sourceIp: '192.168.1.50',
+          shareName: 'TeamVault',
+          folderPath: 'D:\\TeamVault',
+          uncPath: '\\\\192.168.1.50\\TeamVault',
+          authMode: 'account',
+          permission: 'full',
+          accessScope: 'multi_peer',
+          strictSingleUser: false,
+          username: 'ABPeer_P1_1111',
+          password: 'PlainPeerPass#1111',
+          allowedPeers: [
+            {
+              id: 'peer-1',
+              username: 'ABPeer_P1_1111',
+              password: 'PlainPeerPass#1111',
+              permission: 'full',
+              intendedClientHost: 'CLIENT-01',
+              connectionCode: 'ABSHARE://stale',
+            },
+            {
+              id: 'peer-2',
+              username: 'ABPeer_P2_2222',
+              password: 'PlainPeerPass#2222',
+              permission: 'read',
+              intendedClientHost: 'CLIENT-02',
+              connectionCode: 'ABSHARE://stale2',
+            },
+          ],
+          createdAt: '10:00:00',
+          updatedAt: '2026-12-01T10:00:00.000Z',
+          connectionCode: 'ABSHARE://stale',
+        },
+      ],
+    });
+    assert.strictEqual(peerSave.success, true, 'portableStore save with multi_peer allowedPeers must succeed');
+
+    const rawPeerDisk = fs.readFileSync(path.join(tmpPeerUsbDir, portableStore.PORTABLE_FILE_NAME), 'utf8');
+    assert(!rawPeerDisk.includes('PlainPeerPass#1111'), 'Plaintext peer-1 password must NOT appear on disk');
+    assert(!rawPeerDisk.includes('PlainPeerPass#2222'), 'Plaintext peer-2 password must NOT appear on disk');
+    const parsedDisk = JSON.parse(rawPeerDisk);
+    assert.strictEqual(parsedDisk.shares[0].accessScope, 'multi_peer');
+    assert.strictEqual(parsedDisk.shares[0].allowedPeers.length, 2);
+    assert(parsedDisk.shares[0].allowedPeers[0].encryptedCredentials?.ciphertext, 'Peer 1 must have encryptedCredentials on disk');
+    assert(parsedDisk.shares[0].allowedPeers[1].encryptedCredentials?.ciphertext, 'Peer 2 must have encryptedCredentials on disk');
+
+    const peerLoad = peerStore.loadPortableData();
+    assert.strictEqual(peerLoad.success, true, 'portableStore load with multi_peer allowedPeers must succeed');
+    const rehydratedPeers = peerLoad.document.shares[0].allowedPeers;
+    assert.strictEqual(rehydratedPeers[0].password, 'PlainPeerPass#1111', 'Peer 1 password must rehydrate from AES-GCM');
+    assert.strictEqual(rehydratedPeers[1].password, 'PlainPeerPass#2222', 'Peer 2 password must rehydrate from AES-GCM');
+    const decPeer2 = connMod.decodeConnectionCode(rehydratedPeers[1].connectionCode);
+    assert(decPeer2 && decPeer2.username === 'ABPeer_P2_2222' && decPeer2.password === 'PlainPeerPass#2222', 'Rehydrated peer 2 ABSHARE:// code must decode cleanly');
+    assert.strictEqual(decPeer2.accessScope, 'multi_peer');
+    assert.strictEqual(decPeer2.intendedClientHost, 'CLIENT-02');
+  } finally {
+    fs.rmSync(tmpPeerUsbDir, { recursive: true, force: true });
+  }
+
+  // 26e. src-tauri/src/store.rs parity & UI markers in HostPanel / ClientPanel / App
+  const tauriStorePeerSrc = fs.readFileSync(path.join(rootDir, 'src-tauri', 'src', 'store.rs'), 'utf8');
+  for (const rsMarker of ['normalize_access_scope_opt', 'prepare_allowed_peers_for_disk', 'hydrate_allowed_peers', 'allowedPeers']) {
+    assert(tauriStorePeerSrc.includes(rsMarker), `src-tauri/src/store.rs missing peer isolation marker: ${rsMarker}`);
+  }
+  assert(!/\(\?!|\\[23]/.test(tauriStorePeerSrc), 'src-tauri/src/store.rs regexes must stay lookaround/backreference-free');
+
+  const latestHostPanelSrc = fs.readFileSync(path.join(rootDir, 'src', 'components', 'HostPanel.tsx'), 'utf8');
+  const latestClientPanelSrc = fs.readFileSync(path.join(rootDir, 'src', 'components', 'ClientPanel.tsx'), 'utf8');
+  const latestLocEditSrc = fs.readFileSync(path.join(rootDir, 'src', 'components', 'LocationProfileEditView.tsx'), 'utf8');
+  assert(
+    latestHostPanelSrc.includes('btn-scope-single-peer') &&
+      latestHostPanelSrc.includes('btn-scope-multi-peer') &&
+      latestHostPanelSrc.includes('btn-add-peer-grant') &&
+      latestHostPanelSrc.includes('validateIsolatedFolderPath'),
+    'HostPanel.tsx must render single_peer/multi_peer scope controls and isolated path check'
+  );
+  assert(
+    latestClientPanelSrc.includes("'D:'") &&
+      latestClientPanelSrc.includes("'Z:'") &&
+      latestClientPanelSrc.includes('client-error-1219-warning') &&
+      latestClientPanelSrc.includes('selectablePortableItems'),
+    'ClientPanel.tsx must expand drive letters D:-Z:, flatten peer USB choices, and render Error 1219 conflict notice'
+  );
+
+  // 26f. Deep Audit regression assertions (ACL-before-account-delete ordering, scope downgrade unlock, guest isolation scrub, UI/hook state hygiene)
+  const revokeWithFolderPs = psMod.buildRemovePeerUsersScript(['ABPeer_SAFE_1234'], 'D:\\IsolatedBox', {
+    excludeUsers: ['ABPeer_KEEP_0001'],
+    restoreInheritance: true,
+  });
+  assert(
+    revokeWithFolderPs.includes('Remove-AhBiPeerAclAndRestoreInheritance') &&
+      revokeWithFolderPs.indexOf('Remove-AhBiPeerAclAndRestoreInheritance') <
+        revokeWithFolderPs.indexOf('Remove-LocalUser'),
+    'buildRemovePeerUsersScript must strip NTFS ACEs / restore inheritance BEFORE deleting ABPeer_* local accounts'
+  );
+
+  const guestDowngradeSteps = psMod.buildHostStepScripts(
+    {
+      folderPath: 'D:\\TeamSync',
+      shareName: 'TeamSync',
+      authMode: 'guest',
+      permission: 'full',
+      username: 'AhBiShare',
+      password: '',
+    },
+    'win11_24h2',
+    { revokedPeerUsers: ['ABPeer_OLD_9999'] }
+  );
+  const guestAuthPs = guestDowngradeSteps.find((s) => s.id === 'h_auth').script;
+  const guestNtfsPs = guestDowngradeSteps.find((s) => s.id === 'h_ntfs').script;
+  assert(
+    guestAuthPs.includes('ABPeer_OLD_9999') &&
+      guestAuthPs.indexOf('/remove:g') < guestAuthPs.indexOf('Remove-LocalUser'),
+    'Guest downgrade h_auth must strip ABPeer_* NTFS ACEs before deleting stale peer accounts'
+  );
+  assert(
+    guestNtfsPs.includes('Remove-AhBiPeerAclAndRestoreInheritance') &&
+      guestNtfsPs.indexOf('Remove-AhBiPeerAclAndRestoreInheritance') < guestNtfsPs.indexOf('*S-1-1-0'),
+    'Guest downgrade h_ntfs must restore inheritance & clean stale ABPeer_* ACEs before granting Everyone ACL'
+  );
+
+  const rollbackHostPs = psMod.buildRollbackScript('host');
+  assert(
+    rollbackHostPs.includes('rollbackSharePaths') &&
+      rollbackHostPs.includes('Remove-AhBiPeerAclAndRestoreInheritance $sp $managedPeerNames @() $true') &&
+      rollbackHostPs.indexOf('Remove-AhBiPeerAclAndRestoreInheritance $sp') <
+        rollbackHostPs.indexOf('Remove-LocalUser -Name $mp'),
+    'buildRollbackScript(host) must capture share folder paths, strip ABPeer_* ACLs and restore inheritance BEFORE deleting ABPeer_* accounts'
+  );
+
+  assert(
+    bridgeSrc.includes('removedShare.folderPath') &&
+      bridgeSrc.includes('hasOtherIsolatedOnSameFolder') &&
+      bridgeSrc.includes('restoreInheritance: !hasOtherIsolatedOnSameFolder'),
+    'shareBridge.ts removeHostShare must pass removedShare.folderPath and restoreInheritance to buildRemovePeerUsersScript'
+  );
+
+  // Guest-mode share in portableStore.js must scrub accessScope / allowedPeers / intendedClientHost on disk & rehydration
+  const tmpGuestScrubDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ahbishare-guest-scrub-'));
+  try {
+    const scrubStore = portableStore.createPortableStore({
+      env: { PORTABLE_EXECUTABLE_DIR: tmpGuestScrubDir },
+      app: { isPackaged: true, getPath: () => tmpGuestScrubDir },
+      locale: 'ko',
+    });
+    const guestSaveRes = scrubStore.savePortableData({
+      schemaVersion: 1,
+      updatedAt: '2026-12-01T12:00:00.000Z',
+      shares: [
+        {
+          sourceHostName: 'HOST-SCRUB',
+          sourceIp: '192.168.1.77',
+          shareName: 'GuestNow',
+          folderPath: 'D:\\GuestNow',
+          uncPath: '\\\\192.168.1.77\\GuestNow',
+          authMode: 'guest',
+          permission: 'full',
+          accessScope: 'multi_peer',
+          strictSingleUser: true,
+          intendedClientHost: 'PC-STALE',
+          allowedPeers: [
+            {
+              id: 'stale-1',
+              username: 'ABPeer_STALE_1111',
+              password: 'StalePassword#111',
+              permission: 'full',
+            },
+          ],
+          createdAt: '12:00:00',
+          updatedAt: '2026-12-01T12:00:00.000Z',
+          connectionCode: 'ABSHARE://stale',
+        },
+      ],
+    });
+    assert.strictEqual(guestSaveRes.success, true);
+    const rawGuestDisk = JSON.parse(
+      fs.readFileSync(path.join(tmpGuestScrubDir, portableStore.PORTABLE_FILE_NAME), 'utf8')
+    );
+    assert.strictEqual(rawGuestDisk.shares[0].accessScope, undefined, 'Guest share on disk must drop accessScope');
+    assert.strictEqual(rawGuestDisk.shares[0].strictSingleUser, undefined, 'Guest share on disk must drop strictSingleUser');
+    assert.strictEqual(rawGuestDisk.shares[0].intendedClientHost, undefined, 'Guest share on disk must drop intendedClientHost');
+    assert.strictEqual(rawGuestDisk.shares[0].allowedPeers, undefined, 'Guest share on disk must drop allowedPeers');
+  } finally {
+    fs.rmSync(tmpGuestScrubDir, { recursive: true, force: true });
+  }
+
+  assert(
+    tauriStorePeerSrc.includes('if ctx.auth_mode != "account"') &&
+      tauriStorePeerSrc.includes('if auth_mode != "account"'),
+    'src-tauri/src/store.rs must scrub isolation/peer metadata when authMode is guest'
+  );
+
+  assert(
+    latestHostPanelSrc.includes('const nextScope: ShareAccessScope =') &&
+      latestHostPanelSrc.includes('strictSingleUser: nextStrict') &&
+      latestHostPanelSrc.includes('allowedPeers: nextPeers'),
+    'HostPanel.tsx pendingHostPreset effect must explicitly reset accessScope, strictSingleUser, intendedClientHost, and allowedPeers'
+  );
+  assert(
+    latestLocEditSrc.includes('resolveEditScope') &&
+      latestLocEditSrc.includes('validateIsolatedFolderPath') &&
+      latestLocEditSrc.includes('handleUpdateShareScope') &&
+      latestLocEditSrc.includes('handleUpdatePresetScope'),
+    'LocationProfileEditView.tsx must preserve, validate, and edit accessScope / allowedPeers / isolated paths'
+  );
+  assert(
+    latestClientPanelSrc.includes('stripUserDomain') &&
+      latestClientPanelSrc.includes('getHostCandidates(config.targetHost') &&
+      latestClientPanelSrc.includes('setIsolatedCodeNotice(null)'),
+    'ClientPanel.tsx must normalize host aliases and domain-prefixed usernames in sessionConflictMount and clear isolatedCodeNotice'
+  );
+  assert(
+    appSrc.includes('[appendLog, netInfo.hostname, showToast, tx]'),
+    'App.tsx applyLocationProfileToWorkspace useCallback must include netInfo.hostname in its dependency array'
+  );
+
+  pass('2-PC 1:1 Peer Isolation & Multi-Peer Office Team Expansion (auth/NTFS/SMB, AES-256-GCM store, Rust parity, Deep Audit & UI) verified');
+}
+
 console.log('=======================================================');
 console.log(`[SUCCESS] All ${checksPassed} standalone verification checks passed!`);
 console.log('=======================================================');

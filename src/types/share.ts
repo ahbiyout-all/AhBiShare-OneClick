@@ -8,7 +8,20 @@ export type RoleMode = 'host' | 'client';
 export type AppSection = 'workspace' | 'matrix' | 'legacy' | 'logs' | 'rollback';
 export type AuthMode = 'guest' | 'account';
 export type SharePermission = 'full' | 'read';
+export type ShareAccessScope = 'standard' | 'single_peer' | 'multi_peer';
 export type StepStatus = 'idle' | 'running' | 'success' | 'error';
+
+export interface PeerAccountGrant {
+  id: string;
+  username: string;
+  password?: string;
+  permission: SharePermission;
+  intendedClientHost?: string;
+  createdAt?: string;
+  connectionCode?: string;
+  encryptedCredentials?: PortableEncryptedCredentials;
+  decryptionFailed?: boolean;
+}
 
 export type WindowsNetworkEra = 'win10' | 'win11_21_23' | 'win11_24h2' | 'win11_25_26h2';
 export type LegacyTargetOs = 'win7' | 'win8_81';
@@ -37,6 +50,10 @@ export interface HostConfig {
   password: string;
   ttlMinutes?: number;
   autoRevokeOnExpiry?: boolean;
+  accessScope?: ShareAccessScope;
+  strictSingleUser?: boolean;
+  intendedClientHost?: string;
+  allowedPeers?: PeerAccountGrant[];
 }
 
 export interface ActiveShare {
@@ -56,6 +73,10 @@ export interface ActiveShare {
   autoRevokeOnExpiry?: boolean;
   restoredPassword?: string;
   decryptionFailed?: boolean;
+  accessScope?: ShareAccessScope;
+  strictSingleUser?: boolean;
+  intendedClientHost?: string;
+  allowedPeers?: PeerAccountGrant[];
 }
 
 export interface DiscoveredPeer {
@@ -111,6 +132,9 @@ export interface ConnectionTokenPayload {
   username?: string;
   password?: string;
   createdAt: string;
+  accessScope?: ShareAccessScope;
+  strictSingleUser?: boolean;
+  intendedClientHost?: string;
 }
 
 export interface LocalNetworkInfo {
@@ -384,6 +408,10 @@ export interface PortableHostShareEntry {
   autoRevokeOnExpiry?: boolean;
   connectionCode: string;
   decryptionFailed?: boolean;
+  accessScope?: ShareAccessScope;
+  strictSingleUser?: boolean;
+  intendedClientHost?: string;
+  allowedPeers?: PeerAccountGrant[];
 }
 
 export interface PortableLastClientTarget {
@@ -471,6 +499,10 @@ export interface LocationHostPreset {
   encryptedCredentials?: PortableEncryptedCredentials;
   ttlMinutes?: number;
   autoRevokeOnExpiry?: boolean;
+  accessScope?: ShareAccessScope;
+  strictSingleUser?: boolean;
+  intendedClientHost?: string;
+  allowedPeers?: PeerAccountGrant[];
 }
 
 export interface LocationNetworkHint {
