@@ -459,6 +459,7 @@ fn build_rehydrated_connection_code(entry: &Value, username: &str, password: &st
     encode_token_payload(&Value::Object(map))
 }
 
+#[allow(dead_code)]
 #[derive(Clone, Debug)]
 pub struct ClassifiedUsbError {
     pub code: String,
