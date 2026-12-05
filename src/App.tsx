@@ -73,6 +73,7 @@ import { useI18n } from '@/i18n/I18nContext';
 import {
   checkForUpdates,
   clearSkippedUpdateTag,
+  openExternalReleaseUrl,
   ReleaseInfo,
   shouldAutoPromptUpdate,
   skipUpdateTag,
@@ -5140,6 +5141,12 @@ export const App: React.FC = () => {
                 href="https://www.cisnet.co.kr"
                 target="_blank"
                 rel="noopener noreferrer"
+                onClick={(e) => {
+                  if (window.ahbiShareElectron?.openExternalUrl) {
+                    e.preventDefault();
+                    void openExternalReleaseUrl('https://www.cisnet.co.kr');
+                  }
+                }}
                 className="text-indigo-600 dark:text-indigo-400 hover:underline underline-offset-2 font-medium"
               >
                 {tx('(주)청운정보시스템 (cisnet.co.kr)', 'Cheongwoon Information Systems (cisnet.co.kr)')}
@@ -5151,6 +5158,12 @@ export const App: React.FC = () => {
                 href="https://github.com/ahbiyout-all/AhBiShare-OneClick"
                 target="_blank"
                 rel="noopener noreferrer"
+                onClick={(e) => {
+                  if (window.ahbiShareElectron?.openExternalUrl) {
+                    e.preventDefault();
+                    void openExternalReleaseUrl('https://github.com/ahbiyout-all/AhBiShare-OneClick');
+                  }
+                }}
                 className="text-indigo-600 dark:text-indigo-400 hover:underline underline-offset-2"
               >
                 github.com/ahbiyout-all/AhBiShare-OneClick
@@ -5162,6 +5175,12 @@ export const App: React.FC = () => {
                 href="https://ahbiyoutvibe.blogspot.com/"
                 target="_blank"
                 rel="noopener noreferrer"
+                onClick={(e) => {
+                  if (window.ahbiShareElectron?.openExternalUrl) {
+                    e.preventDefault();
+                    void openExternalReleaseUrl('https://ahbiyoutvibe.blogspot.com/');
+                  }
+                }}
                 className="text-indigo-600 dark:text-indigo-400 hover:underline underline-offset-2"
               >
                 ahbiyoutvibe.blogspot.com

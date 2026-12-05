@@ -3647,6 +3647,20 @@ try {
       appAuditSrc.includes('existingScope'),
     'App.tsx must block cross-peer fallback credentials and preserve accessScope in retry_host_share'
   );
+  assert(
+    appAuditSrc.includes("openExternalReleaseUrl('https://www.cisnet.co.kr')") &&
+      appAuditSrc.includes("openExternalReleaseUrl('https://github.com/ahbiyout-all/AhBiShare-OneClick')") &&
+      appAuditSrc.includes("openExternalReleaseUrl('https://ahbiyoutvibe.blogspot.com/')"),
+    'App.tsx footer website links must route through openExternalReleaseUrl in desktop runtimes'
+  );
+  const tauriLibSrc = fs.readFileSync(path.join(rootDir, 'src-tauri', 'src', 'lib.rs'), 'utf8');
+  const tauriUpdaterSrc = fs.readFileSync(path.join(rootDir, 'src-tauri', 'src', 'updater.rs'), 'utf8');
+  assert(
+    tauriLibSrc.includes('.on_new_window(') &&
+      tauriLibSrc.includes('NewWindowResponse::Deny') &&
+      tauriUpdaterSrc.includes('open::that_detached'),
+    'Tauri Lite must intercept target=_blank via on_new_window and launch URLs via non-blocking open::that_detached'
+  );
 
   // 27e. Documentation synchronization check (27 checks)
   const docSyncTargets = [

@@ -12,7 +12,7 @@ use net::LegacyScriptFileInput;
 use serde_json::{json, Value};
 use std::path::PathBuf;
 use std::sync::Mutex;
-use tauri::{AppHandle, Manager, State, WebviewWindowBuilder};
+use tauri::{webview::NewWindowResponse, AppHandle, Manager, State, WebviewWindowBuilder};
 use tauri_plugin_dialog::DialogExt;
 use tokio::sync::Mutex as AsyncMutex;
 use updater::UpdaterState;
@@ -557,9 +557,16 @@ pub fn run() {
                             return true;
                         }
                         if scheme == "http" || scheme == "https" {
-                            let _ = open::that(url.as_str());
+                            let _ = updater::open_external_url(url.as_str(), "ko");
                         }
                         false
+                    })
+                    .on_new_window(|url, _features| {
+                        let scheme = url.scheme();
+                        if scheme == "http" || scheme == "https" {
+                            let _ = updater::open_external_url(url.as_str(), "ko");
+                        }
+                        NewWindowResponse::Deny
                     })
                     .build()?;
             }

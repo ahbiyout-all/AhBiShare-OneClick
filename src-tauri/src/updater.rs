@@ -326,13 +326,15 @@ pub async fn check_github_updates(app_version: &str, locale: &str) -> Value {
 pub fn open_external_url(url: &str, locale: &str) -> Value {
     let safe = url.trim();
     let lower = safe.to_ascii_lowercase();
-    if !lower.starts_with("https://") && !lower.starts_with("http://") {
+    if (!lower.starts_with("https://") && !lower.starts_with("http://"))
+        || safe.chars().any(|c| c.is_control())
+    {
         return json!({
             "success": false,
             "error": pick_locale_text(locale, "허용되지 않은 외부 URL 형식입니다.", "Disallowed external URL format.")
         });
     }
-    match open::that(safe) {
+    match open::that_detached(safe) {
         Ok(()) => json!({ "success": true }),
         Err(err) => json!({ "success": false, "error": err.to_string() }),
     }
