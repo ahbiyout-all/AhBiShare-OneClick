@@ -73,6 +73,8 @@ export const PrinterSharingModal: React.FC<PrinterSharingModalProps> = ({
     }
   }, [onPrintersChanged, tx]);
 
+  const prevDefaultHostRef = useRef(defaultHost);
+
   useEffect(() => {
     if (!isOpen) {
       wasOpenRef.current = false;
@@ -82,11 +84,15 @@ export const PrinterSharingModal: React.FC<PrinterSharingModalProps> = ({
       wasOpenRef.current = true;
       setTab(viewMode === 'both' ? initialTab : viewMode);
       setStatusMsg(null);
-      if (defaultHost && !targetHost) setTargetHost(defaultHost);
+      if (defaultHost && (!targetHost || prevDefaultHostRef.current !== defaultHost)) {
+        setTargetHost(defaultHost);
+        setRemotePrinters([]);
+      }
+      prevDefaultHostRef.current = defaultHost;
       void refreshLocal();
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isOpen, initialTab, viewMode]);
+  }, [isOpen, initialTab, viewMode, defaultHost]);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -225,7 +231,7 @@ export const PrinterSharingModal: React.FC<PrinterSharingModalProps> = ({
               id="tab-printer-connect"
               type="button"
               onClick={() => setTab('connect')}
-              className={`pb-2.5 border-b-2 inline-flex items-center gap-1.5 cursor-pointer ${
+              className={`pb-2.5 border-b-2 inline-flex items-center gap-1.5 ${viewMode === 'both' ? 'cursor-pointer' : 'cursor-default'} ${
                 tab === 'connect'
                   ? 'border-indigo-600 text-slate-900 dark:text-white'
                   : 'border-transparent text-slate-500 hover:text-slate-800 dark:hover:text-slate-200'
@@ -240,7 +246,7 @@ export const PrinterSharingModal: React.FC<PrinterSharingModalProps> = ({
               id="tab-printer-share"
               type="button"
               onClick={() => setTab('share')}
-              className={`pb-2.5 border-b-2 inline-flex items-center gap-1.5 cursor-pointer ${
+              className={`pb-2.5 border-b-2 inline-flex items-center gap-1.5 ${viewMode === 'both' ? 'cursor-pointer' : 'cursor-default'} ${
                 tab === 'share'
                   ? 'border-indigo-600 text-slate-900 dark:text-white'
                   : 'border-transparent text-slate-500 hover:text-slate-800 dark:hover:text-slate-200'
@@ -283,6 +289,12 @@ export const PrinterSharingModal: React.FC<PrinterSharingModalProps> = ({
                     type="text"
                     value={targetHost}
                     onChange={(e) => setTargetHost(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' && !scanningRemote) {
+                        e.preventDefault();
+                        void handleScanRemote();
+                      }
+                    }}
                     placeholder={tx('예: 192.168.0.10 또는 MAIN-PC', 'e.g. 192.168.0.10 or MAIN-PC')}
                     className="flex-1 px-3 py-2 text-xs rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-white font-mono"
                   />
@@ -290,11 +302,18 @@ export const PrinterSharingModal: React.FC<PrinterSharingModalProps> = ({
                     id="btn-scan-remote-printers"
                     type="button"
                     disabled={scanningRemote}
+                    aria-busy={scanningRemote}
                     onClick={() => void handleScanRemote()}
-                    className="px-4 py-2 text-xs font-semibold text-white bg-indigo-600 hover:bg-indigo-500 rounded-lg inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
+                    className={`ahbi-btn-primary px-4 py-2 text-xs font-semibold text-white bg-indigo-600 hover:bg-indigo-500 rounded-lg inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50 ${
+                      scanningRemote ? 'ahbi-btn-busy ahbi-btn-busy-wave' : ''
+                    }`}
                   >
-                    <Search className="w-3.5 h-3.5" />
-                    {scanningRemote ? tx('조회 중...', 'Scanning...') : tx('공유 프린터 조회', 'Scan Printers')}
+                    {scanningRemote ? (
+                      <span className="ahbi-btn-spinner ahbi-btn-spinner-sm" aria-hidden="true" />
+                    ) : (
+                      <Search className="w-3.5 h-3.5 shrink-0" />
+                    )}
+                    <span>{scanningRemote ? tx('조회 중...', 'Scanning...') : tx('공유 프린터 조회', 'Scan Printers')}</span>
                   </button>
                 </div>
 
@@ -347,10 +366,14 @@ export const PrinterSharingModal: React.FC<PrinterSharingModalProps> = ({
                           <button
                             type="button"
                             disabled={busy}
+                            aria-busy={busy}
                             onClick={() => void handleConnect(unc)}
-                            className="px-3.5 py-1.5 text-xs font-semibold text-white bg-emerald-600 hover:bg-emerald-500 rounded-lg cursor-pointer disabled:opacity-50"
+                            className={`ahbi-btn-primary px-3.5 py-1.5 text-xs font-semibold text-white bg-emerald-600 hover:bg-emerald-500 rounded-lg inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50 ${
+                              busy ? 'ahbi-btn-busy ahbi-btn-busy-wave' : ''
+                            }`}
                           >
-                            {busy ? tx('연결 중...', 'Connecting...') : tx('원클릭 연결', 'Connect')}
+                            {busy && <span className="ahbi-btn-spinner ahbi-btn-spinner-sm" aria-hidden="true" />}
+                            <span>{busy ? tx('연결 중...', 'Connecting...') : tx('원클릭 연결', 'Connect')}</span>
                           </button>
                         </div>
                       );
@@ -369,18 +392,35 @@ export const PrinterSharingModal: React.FC<PrinterSharingModalProps> = ({
                     type="text"
                     value={manualUnc}
                     onChange={(e) => setManualUnc(e.target.value)}
+                    onKeyDown={(e) => {
+                      const trimmed = manualUnc.trim();
+                      if (e.key === 'Enter' && trimmed && busyPrinter !== trimmed) {
+                        e.preventDefault();
+                        void handleConnect(trimmed);
+                      }
+                    }}
                     placeholder="\\192.168.0.10\Office_HP_M404"
                     className="flex-1 px-3 py-2 text-xs rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-white font-mono"
                   />
-                  <button
-                    id="btn-connect-manual-printer"
-                    type="button"
-                    disabled={busyPrinter === manualUnc.trim() || !manualUnc.trim()}
-                    onClick={() => void handleConnect(manualUnc.trim())}
-                    className="px-4 py-2 text-xs font-semibold text-white bg-indigo-600 hover:bg-indigo-500 rounded-lg cursor-pointer disabled:opacity-50"
-                  >
-                    {tx('직접 연결', 'Connect UNC')}
-                  </button>
+                  {(() => {
+                    const trimmedUnc = manualUnc.trim();
+                    const manualBusy = Boolean(trimmedUnc) && busyPrinter === trimmedUnc;
+                    return (
+                      <button
+                        id="btn-connect-manual-printer"
+                        type="button"
+                        disabled={manualBusy || !trimmedUnc}
+                        aria-busy={manualBusy}
+                        onClick={() => void handleConnect(trimmedUnc)}
+                        className={`ahbi-btn-primary px-4 py-2 text-xs font-semibold text-white bg-indigo-600 hover:bg-indigo-500 rounded-lg inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50 ${
+                          manualBusy ? 'ahbi-btn-busy ahbi-btn-busy-wave' : ''
+                        }`}
+                      >
+                        {manualBusy && <span className="ahbi-btn-spinner ahbi-btn-spinner-sm" aria-hidden="true" />}
+                        <span>{manualBusy ? tx('연결 중...', 'Connecting...') : tx('직접 연결', 'Connect UNC')}</span>
+                      </button>
+                    );
+                  })()}
                 </div>
               </div>
             </div>
@@ -427,23 +467,38 @@ export const PrinterSharingModal: React.FC<PrinterSharingModalProps> = ({
                               setShareNameDrafts((prev) => ({ ...prev, [p.name]: e.target.value }))
                             }
                             placeholder={tx('공유 이름', 'Share name')}
-                            className="w-36 px-2.5 py-1.5 text-xs rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 font-mono"
+                            className="w-36 px-2.5 py-1.5 text-xs rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-white font-mono"
                           />
                           <button
                             type="button"
                             disabled={busy}
+                            aria-busy={busy}
                             onClick={() => void handleToggleShare(p)}
-                            className={`px-3 py-1.5 text-xs font-semibold rounded-lg cursor-pointer disabled:opacity-50 ${
+                            className={`${
                               p.isShared
-                                ? 'text-amber-700 dark:text-amber-300 border border-amber-500/40 bg-amber-500/10 hover:bg-amber-500/20'
-                                : 'text-white bg-indigo-600 hover:bg-indigo-500'
+                                ? 'ahbi-btn-secondary text-amber-700 dark:text-amber-300 border border-amber-500/40 bg-amber-500/10 hover:bg-amber-500/20'
+                                : 'ahbi-btn-primary text-white bg-indigo-600 hover:bg-indigo-500'
+                            } px-3 py-1.5 text-xs font-semibold rounded-lg inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50 ${
+                              busy ? 'ahbi-btn-busy ahbi-btn-busy-wave' : ''
                             }`}
                           >
-                            {busy
-                              ? tx('적용 중...', 'Applying...')
-                              : p.isShared
-                                ? tx('공유 해제', 'Unshare')
-                                : tx('공유 개방', 'Share')}
+                            {busy && (
+                              <span
+                                className={
+                                  p.isShared
+                                    ? 'ahbi-btn-spinner ahbi-btn-spinner-sm ahbi-btn-spinner-dark'
+                                    : 'ahbi-btn-spinner ahbi-btn-spinner-sm'
+                                }
+                                aria-hidden="true"
+                              />
+                            )}
+                            <span>
+                              {busy
+                                ? tx('적용 중...', 'Applying...')
+                                : p.isShared
+                                  ? tx('공유 해제', 'Unshare')
+                                  : tx('공유 개방', 'Share')}
+                            </span>
                           </button>
                         </div>
                       )}

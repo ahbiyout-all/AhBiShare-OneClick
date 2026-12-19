@@ -112,10 +112,12 @@ const LAST_CLIENT_IDENTITY_KEY = 'ahbishare_last_client_identity_v1';
 const PEER_FILTER_PC_ONLY_KEY = 'ahbishare_peer_pc_only_v1';
 const MAX_TEMP_CLIENT_CREDS = 5;
 
+const PC_DEVICE_NAME_RE =
+  /^(?:desktop|laptop|win\d+|probook|elitebook|thinkpad|ideapad|zenbook|vivobook|galaxybook|galaxy-book|optiplex|latitude|inspiron|vostro)[-_.\s0-9]|(?:^|[-_.\s])(pc|desktop|laptop|notebook|workstation)(?:[-_.\s0-9]|$)/i;
 const PRINTER_DEVICE_NAME_RE =
-  /(?:^|[-_.\s])(hp|epson|canon|brother|xerox|ricoh|kyocera|konica|lexmark|sharp|oki|printer|mfp|mfc|laserjet|officejet|pixma)(?:[-_.\s0-9]|$)|(?:^|[-_])(prn|print|mfp|scx|clx|sl-[cm])/i;
+  /(?:^|[-_.\s])(epson|canon|brother|xerox|ricoh|kyocera|konica|lexmark|sharp|oki|printer|mfp|mfc|laserjet|officejet|deskjet|pagewide|ecotank|imageclass|workforce|pixma)(?:[-_.\s0-9]|$)|(?:^|[-_.\s])(hp[-_.](?:laser|officejet|deskjet|pagewide|envy-?prn|mfp|prn|print)|prn|print|mfp|scx|clx|sl-[cm])/i;
 const NAS_OR_APPLIANCE_NAME_RE =
-  /(?:^|[-_.\s])(synology|diskstation|ds\d+|rs\d+|qnap|ts-\d+|truenas|freenas|asustor|terramaster|wdmycloud|mycloud|buffalo|linkstation|terastation|iptime|asus|rt-|ax\d+|netgear|tp-?link|archer|deco|mikrotik|unifi|ubnt|omada|openwrt|samba|nas|storage|router|gateway|nvr|dvr|cctv|camera|bravia|webos|tizen|android|iphone|ipad|galaxy)(?:[-_.\s0-9]|$)|(?:^|[-_])(nas|router|ap|nvr)\b|^nas\d*$/i;
+  /(?:^|[-_.\s])(synology|diskstation|ds\d+|rs\d+|qnap|ts-\d+|truenas|freenas|asustor|terramaster|wdmycloud|mycloud|buffalo|linkstation|terastation|iptime|asus-?(?:router|ap|nas)|rt-(?:ac|ax|be|n)\d*|ax\d+|netgear|tp-?link|archer|deco|mikrotik|unifi|ubnt|omada|openwrt|samba|nas|storage|router|gateway|nvr|dvr|cctv|camera|bravia|webos|tizen|android|iphone|ipad)(?:[-_.\s0-9]|$)|(?:^|[-_])(nas|router|ap|nvr)\b|^nas\d*$/i;
 
 interface LastClientIdentity {
   targetHost: string;
@@ -956,16 +958,13 @@ export const ClientPanel: React.FC<ClientPanelProps> = ({
       let category: 'pc' | 'other' = 'pc';
       let deviceLabel = tx('PC', 'PC');
 
-      if (isKnownAppHost) {
-        category = 'pc';
-        deviceLabel = tx('PC', 'PC');
-      } else if (PRINTER_DEVICE_NAME_RE.test(hostNameClean)) {
+      if (PRINTER_DEVICE_NAME_RE.test(hostNameClean)) {
         category = 'other';
         deviceLabel = tx('프린터·복합기', 'Printer/MFP');
-      } else if (NAS_OR_APPLIANCE_NAME_RE.test(hostNameClean)) {
+      } else if (NAS_OR_APPLIANCE_NAME_RE.test(hostNameClean) && !PC_DEVICE_NAME_RE.test(hostNameClean)) {
         category = 'other';
         deviceLabel = tx('NAS·기타 장비', 'NAS/Other');
-      } else if (hostLower && hostLower !== ipLower) {
+      } else if (PC_DEVICE_NAME_RE.test(hostNameClean) || isKnownAppHost || (hostLower && hostLower !== ipLower)) {
         category = 'pc';
         deviceLabel = tx('PC', 'PC');
       } else if (
@@ -1487,15 +1486,24 @@ export const ClientPanel: React.FC<ClientPanelProps> = ({
       return;
     }
 
+    const previousHostNorm = configRef.current.targetHost.trim().toLowerCase();
+    const hostChanged = cleanHost.toLowerCase() !== previousHostNorm;
+
     setManualIpError(null);
     setValidationError(null);
     setPeerSelectionNotice(null);
+    setRemoteShareBrowseState(null);
+    if (hostChanged) {
+      setProbeResult(null);
+      setSmartResult(null);
+      completedProbeRef.current = null;
+    }
 
     let activeCfg: ClientTargetConfig = {
       ...configRef.current,
       targetHost: cleanHost,
       targetHostName: undefined,
-      shareName: parsedShare || configRef.current.shareName,
+      shareName: parsedShare || (hostChanged ? '' : configRef.current.shareName),
     };
 
     if (activeCfg.authMode === 'account' && (!activeCfg.username.trim() || !activeCfg.password)) {
@@ -1571,12 +1579,6 @@ export const ClientPanel: React.FC<ClientPanelProps> = ({
             password: activeCfg.password,
           });
         }
-        setRemoteShareBrowseState({
-          host: cleanHost,
-          shares: res.shares,
-          message: res.message,
-          isError: false,
-        });
         if (res.shares.length > 0) {
           onPeerSharesDiscovered?.(cleanHost, res.shares, activeCfg.authMode);
           if (res.shares.length === 1 && !configRef.current.shareName.trim()) {
@@ -2247,7 +2249,14 @@ export const ClientPanel: React.FC<ClientPanelProps> = ({
               )}
 
               {manualIpCheckResult &&
-                manualIpCheckResult.host.toLowerCase() === config.targetHost.trim().replace(/^[\\/]+|[\\/]+$/g, '').split('\\')[0].trim().toLowerCase() && (
+                manualIpCheckResult.host.toLowerCase() ===
+                  config.targetHost
+                    .trim()
+                    .replace(/\//g, '\\')
+                    .replace(/^[\\/]+|[\\/]+$/g, '')
+                    .split('\\')[0]
+                    .trim()
+                    .toLowerCase() && (
                   <div
                     id="client-manual-ip-result"
                     role="status"

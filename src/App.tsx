@@ -5586,6 +5586,7 @@ export const App: React.FC = () => {
               setBatchSetupOpen(false);
               setBatchPreset(null);
             }}
+            onOpenDrive={handleOpenPath}
             onCompleted={() => {
               void handleRefreshTab({ scanLan: false, inspectPolicy: false, tabLabel: tx('다중 일괄 연결', 'Batch Connect') });
             }}

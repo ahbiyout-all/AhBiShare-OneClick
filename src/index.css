@@ -367,6 +367,17 @@ body {
   border-left-color: rgba(14, 165, 233, 0.65);
 }
 
+.dark .ahbi-btn-spinner-dark {
+  border-color: rgba(129, 140, 248, 0.28);
+  border-top-color: #a5b4fc;
+  border-right-color: rgba(129, 140, 248, 0.85);
+}
+
+.dark .ahbi-btn-spinner-dark::before {
+  border-bottom-color: rgba(125, 211, 252, 0.9);
+  border-left-color: rgba(165, 180, 252, 0.72);
+}
+
 .ahbi-btn-success-pop {
   animation: ahbi-btn-pop 340ms cubic-bezier(0.22, 1, 0.36, 1);
 }
@@ -434,6 +445,124 @@ body {
 
 .ahbi-collapse-enter {
   animation: ahbi-tab-enter 180ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes ahbi-timeline-halo {
+  0% {
+    transform: scale(1);
+    opacity: 0.65;
+  }
+  70% {
+    transform: scale(1.75);
+    opacity: 0;
+  }
+  100% {
+    transform: scale(1.75);
+    opacity: 0;
+  }
+}
+
+@keyframes ahbi-timeline-error-settle {
+  0% {
+    transform: translateX(0);
+  }
+  25% {
+    transform: translateX(-3px);
+  }
+  55% {
+    transform: translateX(3px);
+  }
+  80% {
+    transform: translateX(-1.5px);
+  }
+  100% {
+    transform: translateX(0);
+  }
+}
+
+@keyframes ahbi-progress-shimmer {
+  0% {
+    transform: translateX(-120%);
+  }
+  100% {
+    transform: translateX(260%);
+  }
+}
+
+.ahbi-batch-progress-track {
+  position: relative;
+  overflow: hidden;
+  height: 8px;
+  border-radius: 9999px;
+}
+
+.ahbi-batch-progress-fill {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  border-radius: 9999px;
+  transform-origin: left center;
+  transition: transform 300ms cubic-bezier(0.22, 1, 0.36, 1), background-color 220ms ease;
+  overflow: hidden;
+}
+
+.ahbi-batch-progress-fill-active::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 45%;
+  height: 100%;
+  background: linear-gradient(
+    90deg,
+    rgba(255, 255, 255, 0) 0%,
+    rgba(255, 255, 255, 0.48) 50%,
+    rgba(255, 255, 255, 0) 100%
+  );
+  animation: ahbi-progress-shimmer 1.35s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+  pointer-events: none;
+}
+
+.ahbi-timeline-halo {
+  position: relative;
+}
+
+.ahbi-timeline-halo::after {
+  content: '';
+  position: absolute;
+  inset: -2px;
+  border-radius: 9999px;
+  border: 2px solid rgba(99, 102, 241, 0.6);
+  animation: ahbi-timeline-halo 1.45s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+  pointer-events: none;
+}
+
+.ahbi-timeline-error-pop {
+  animation: ahbi-timeline-error-settle 320ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.ahbi-timeline-row-enter {
+  animation: ahbi-tab-enter 200ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.ahbi-substep-enter {
+  animation: ahbi-tab-enter 160ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.ahbi-timeline-chevron {
+  transition: transform 180ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.ahbi-timeline-chevron-open {
+  transform: rotate(180deg);
+}
+
+.ahbi-segment-tile {
+  transition: transform 160ms cubic-bezier(0.22, 1, 0.36, 1), opacity 160ms ease, background-color 180ms ease;
+}
+
+.ahbi-segment-tile:hover {
+  transform: translateY(-1px);
 }
 
 @media (prefers-reduced-motion: reduce) {
