@@ -1,6 +1,6 @@
 {
   "name": "ahbishare-oneclick",
-  "version": "1.3.1",
+  "version": "1.5.0",
   "private": true,
   "license": "MIT",
   "main": "main.js",
@@ -29,6 +29,7 @@
     "tauri:build:lite": "node scripts/build_lite_exe.js --lite-only",
     "verify": "node scripts/verify_portable_release.js",
     "verify:share-oneclick": "node scripts/verify_portable_release.js",
+    "test:ui": "node scripts/verify_ui_workflows.js",
     "version:bump": "node scripts/bump_version.js"
   },
   "dependencies": {

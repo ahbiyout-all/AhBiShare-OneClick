@@ -3665,7 +3665,7 @@ try {
     'Tauri Lite must intercept target=_blank via on_new_window and launch URLs via non-blocking open::that_detached'
   );
 
-  // 27e. Documentation synchronization check (27 checks)
+  // 27e. Documentation synchronization check (28 checks)
   const docSyncTargets = [
     'README.md',
     'README.en.md',
@@ -3678,19 +3678,78 @@ try {
   ];
   for (const relDoc of docSyncTargets) {
     const body = fs.readFileSync(path.join(rootDir, relDoc), 'utf8');
-    assert(body.includes('27'), `${relDoc} must mention 27 verification checks`);
+    assert(body.includes('28'), `${relDoc} must mention 28 verification checks`);
     assert(
-      !/(?:25개|25대|26개|26대|26-suite)/.test(body),
-      `${relDoc} must not contain stale 25/26 verification counts`
+      !/(?:25개|25대|26개|26대|26-suite|27개|27대|27-suite)/.test(body),
+      `${relDoc} must not contain stale 25/26/27 verification counts`
     );
   }
   const latestPatchBody = fs.readFileSync(path.join(rootDir, 'docs', 'PATCH_NOTES.md'), 'utf8');
   assert(
-    latestPatchBody.includes('Check 27') && latestPatchBody.includes('27대 무결성'),
-    'docs/PATCH_NOTES.md must document Check 27 Deep Audit fixes and 27 verification checks'
+    latestPatchBody.includes('Check 27') &&
+      latestPatchBody.includes('Check 28') &&
+      latestPatchBody.includes('28대 무결성'),
+    'docs/PATCH_NOTES.md must document Check 27 Deep Audit fixes, Check 28 v1.5.0 workflows, and 28 verification checks'
   );
 
-  pass('Self-Reflection Deep Audit (strictSingleUser parity, preferredUsername isolation, ACL cleanup, UI & 27-suite docs sync) verified');
+  pass('Self-Reflection Deep Audit (strictSingleUser parity, preferredUsername isolation, ACL cleanup, UI & 28-suite docs sync) verified');
+}
+
+// =========================================================================
+// 28. Field-Tech Workflows, Point & Print 0x0000011b Fix, Progressive Disclosure & UI Tests (v1.5.0)
+// =========================================================================
+{
+  const fieldToolsSrc = fs.readFileSync(path.join(rootDir, 'src', 'services', 'fieldToolsBridge.ts'), 'utf8');
+  const batchModalSrc = fs.readFileSync(path.join(rootDir, 'src', 'components', 'BatchFieldSetupModal.tsx'), 'utf8');
+  const printerModalSrc = fs.readFileSync(path.join(rootDir, 'src', 'components', 'PrinterSharingModal.tsx'), 'utf8');
+  const appWorkflowSrc = fs.readFileSync(path.join(rootDir, 'src', 'App.tsx'), 'utf8');
+  const pkgWorkflowJson = JSON.parse(fs.readFileSync(path.join(rootDir, 'package.json'), 'utf8'));
+
+  assert(
+    fieldToolsSrc.includes('export const POINT_AND_PRINT_ERROR_RE') &&
+      fieldToolsSrc.includes('export function isPointAndPrintRpcError(') &&
+      fieldToolsSrc.includes('export async function applyPointAndPrintRpcFix(') &&
+      fieldToolsSrc.includes("rpc_printer_compat") &&
+      fieldToolsSrc.includes("rpc_printer_default"),
+    'fieldToolsBridge.ts must export Point and Print error detector and compat/default RPC fix helper'
+  );
+
+  assert(
+    batchModalSrc.includes('id="btn-batch-cancel"') &&
+      batchModalSrc.includes("'cancelled'") &&
+      batchModalSrc.includes('id="btn-batch-save-profile"') &&
+      batchModalSrc.includes('id="batch-save-profile-panel"') &&
+      batchModalSrc.includes('id="btn-batch-toggle-probe"') &&
+      batchModalSrc.includes('id="btn-batch-toggle-printers"') &&
+      batchModalSrc.includes('id={`btn-batch-rpc-fix-${row.id}`}'),
+    'BatchFieldSetupModal.tsx must provide cancel control, save-to-profile panel, progressive disclosure toggles, and inline RPC fix'
+  );
+
+  assert(
+    printerModalSrc.includes('id="btn-toggle-printer-manual-unc"') &&
+      printerModalSrc.includes('id="btn-toggle-printer-rpc-fix"') &&
+      printerModalSrc.includes('id="btn-apply-point-and-print-fix"') &&
+      printerModalSrc.includes('id="btn-restore-point-and-print-default"') &&
+      printerModalSrc.includes('rpcFixBusy'),
+    'PrinterSharingModal.tsx must provide collapsible manual UNC & Point and Print RPC fix/restore panels with busy lock'
+  );
+
+  assert(
+    appWorkflowSrc.includes('BatchSaveProfilePayload') &&
+      appWorkflowSrc.includes('handleSaveBatchQueueToProfile') &&
+      appWorkflowSrc.includes('onSaveQueueToProfile={handleSaveBatchQueueToProfile}') &&
+      appWorkflowSrc.includes('onPolicyRefresh={() => {'),
+    'App.tsx must wire handleSaveBatchQueueToProfile and onPolicyRefresh into modals'
+  );
+
+  assert(
+    fs.existsSync(path.join(rootDir, 'scripts', 'verify_ui_workflows.js')) &&
+      pkgWorkflowJson.scripts &&
+      pkgWorkflowJson.scripts['test:ui'] === 'node scripts/verify_ui_workflows.js',
+    'scripts/verify_ui_workflows.js and package.json test:ui script must exist'
+  );
+
+  pass('Field-tech workflows (batch cancel, save-to-profile, Point & Print 0x0000011b fix/restore, progressive disclosure & UI test suite) verified');
 }
 
 console.log('=======================================================');

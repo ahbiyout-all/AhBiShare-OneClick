@@ -4,6 +4,31 @@
 
 ## 📌 최신 변경 내역
 
+## 📅 v1.5.0 (2026-12-19) — [MINOR] 현장 기사 워크플로우 고도화 (일괄 연결 취소·프로필 저장, Point and Print 0x0000011b 복구, 점진적 공개 UI, UI 워크플로우 회귀 테스트 추가)
+- **변경 구분**: `MINOR` (하위 호환 신규 기능 추가 (MINOR))
+- **개발자 · 저작권**: AhBiYout · (주)청운정보시스템 (cisnet.co.kr)
+- **배포 파일**: `AhBi_Share_OneClick_v1.5.0.exe`, `AhBi_Share_OneClick-Lite_v1.5.0.exe`, `AhBi_Share_OneClick-Lite-Setup_v1.5.0.exe`, `AhBi_Share_OneClick_Win7_v1.5.0.exe`, `AhBi_Share_OneClick-Setup_v1.5.0.exe`
+
+### 주요 변경 및 특이점 기록
+1. **다중 일괄 연결 실행 취소 & `.location.json` 프로필 저장 (`BatchFieldSetupModal.tsx` · `App.tsx`)**: 일괄 실행 중 현재 항목 완료 후 나머지 대기 항목을 안전 중단하고 `'cancelled'` 상태로 분리 표시하는 취소 버튼(`#btn-batch-cancel`)과 상태 필터/타임라인 구간 점프(`bg-amber-400`)를 추가했습니다. 또한 현재 공유폴더 큐를 새 `.location.json` 프로필로 즉시 저장하는 인라인 폼(`#btn-batch-save-profile` / `#batch-save-profile-panel` → `handleSaveBatchQueueToProfile`)을 연동했습니다.
+2. **Point and Print(`0x0000011b` / `0x00000709`) 원클릭 호환 패치 및 기본 보안 원복 (`fieldToolsBridge.ts` · `PrinterSharingModal.tsx` · `BatchFieldSetupModal.tsx`)**: 기존 `buildOsCompatibilityPatchScript('rpc_printer_compat' | 'rpc_printer_default')`를 재사용해 `RpcAuthnLevelPrivacyEnabled`·`RpcUseNamedPipeProtocol`·`RpcProtocols`·Point and Print 정책·방화벽·`Spooler` 재시작을 원클릭 적용/복원하며, 오류 감지(`POINT_AND_PRINT_ERROR_RE`) 시 프린터 모달 복구 패널 자동 확장·강조 및 일괄 연결 실패 프린터 행 인라인 복구 버튼(`#btn-batch-rpc-fix-*`)과 작업 중 닫기/`Escape` 잠금(`rpcFixBusy`)을 제공합니다.
+3. **점진적 공개(Collapsible) UI 정돈 및 UI 워크플로우 회귀 테스트 (`scripts/verify_ui_workflows.js` · `Check 28`)**: `PrinterSharingModal`(수동 UNC 입력·RPC 복구 패널)과 `BatchFieldSetupModal`(포트 445 사전 점검·프린터 연결 큐) 보조 섹션을 기본 접힘 토글로 정돈하고, 별도 패키지 없이 실행 가능한 `npm run test:ui`(정규식 분류 정확도·일괄 취소/프로필 저장·Point and Print 오류 매칭·`ClientPanel` 잔류 상태 초기화·`FieldTechQuickBar`·Chromium 106 CSS 안전성) 및 **28대 무결성 검증 스위트(`Check 28`)** 를 추가했습니다.
+
+---
+
+## 📜 누적 릴리즈 기록 (`v1.0.0` ~ `v1.4.0`)
+
+## 📅 v1.4.0 (2026-12-19) — [MINOR] 다중 일괄 연결 인터랙티브 타임라인 · 수동 IP 검증 · LAN PC 전용 필터 · 역할별 프린터/일괄 탭 격리 · CI 발행 오류 수정 및 심층 감사
+- **변경 구분**: `MINOR` (하위 호환 신규 기능 추가 (MINOR))
+- **개발자 · 저작권**: AhBiYout · (주)청운정보시스템 (cisnet.co.kr)
+- **배포 파일**: `AhBi_Share_OneClick_v1.4.0.exe`, `AhBi_Share_OneClick-Lite_v1.4.0.exe`, `AhBi_Share_OneClick-Lite-Setup_v1.4.0.exe`, `AhBi_Share_OneClick_Win7_v1.4.0.exe`, `AhBi_Share_OneClick-Setup_v1.4.0.exe`
+
+### 주요 변경 및 특이점 기록
+1. 다중 공유폴더·프린터 일괄 연결(BatchFieldSetupModal) 고도화: 공유폴더·프린터 3단계 실시간 서브 파이프라인, 100ms 경과 타이머, 클릭형 진행 구간 점프 스트립, 상태 필터 탭(전체/성공/실패/대기)·자동 폴백, 세부 단계 전체 펼치기/접기, 단일/일괄 재시도 자격증명 가드, 유효 행 중복 드라이브 문자 충돌 차단, UNC/공유명 슬래시 정규화 및 완료 드라이브 열기 버튼을 추가했습니다.
+2. 수동 IP 공유PC 확인(#client-manual-ip-box) 및 LAN PC 전용 필터(#chk-peer-pc-only) 추가: 대상 호스트 TCP 445·공유목록 사전 검증 시 호스트 변경 잔류 상태(probeResult/smartResult/autoSwitched/isolatedCodeNotice)를 정리하고, HP JetDirect(NPI)·모델명(HP-Mxxx)·HP/ASUS/Galaxy Book 노트북이 프린터/NAS로 오분류되지 않도록 분류 정규식을 정교화했습니다.
+3. 역할별(Host/Client) 퀵바 및 프린터 모달 탭 격리(PrinterSharingModal): 내 PC 프린터 공유 개설(share) / 원격 공유 프린터 연결(connect) 단일 모드 전환, 진행 중 닫기/ESC/배경 클릭 잠금, 피어 변경 시 잔류 원격 프린터 초기화, 공유명 유효성 검증, Enter 키 제출 및 다크 모드 입력 대비를 보강했습니다.
+4. GitHub Actions CI electron-builder v26 암시적 발행 실패 수정: scripts/build_lite_exe.js, scripts/build_win7_exe.js, package.json(electron:build), .github/workflows/release.yml에 --publish never를 명시하고 패키징 단계의 불필요한 GH_TOKEN을 제거하여 기존 릴리즈 충돌 취소 오류를 해결했습니다.
+
 ## 📅 v1.3.1 (2026-12-01) — [PATCH] 한/영 다국어·MIT 라이선스 고지·네트워크 변경 자동 감지 & 끊긴 드라이브 복구·OS 매트릭스 4탭 개편·IP 바로가기 연결·Tauri WebView2 Lite 전환 & 심층 점검 정비
 - **변경 구분**: `PATCH` (버그 수정 · 보안 및 호환성 패치 (PATCH))
 - **개발자 · 저작권**: AhBiYout · (주)청운정보시스템 (cisnet.co.kr)
@@ -36,8 +61,6 @@
    - `docs/PATCH_NOTES.md` `## 📌 최신 변경 내역` 자동 누적(`bump_version.js`), `docs/blogger_post.html` 신설, `.gitignore` Tauri/런타임 제외 규칙 및 5종 배포·`README.md`/`README.en.md`/`docs/*` 전체(27대 무결성 스위트 기준) 동기화를 완료했습니다.
 
 ---
-
-## 📜 누적 릴리즈 기록 (`v1.0.0` ~ `v1.3.0`)
 
 ## 📅 v1.3.0 (2026-11-25) — [MINOR] `<appDir>/backup` 암호화 자동 백업·시점 복원 시스템 & OS 매트릭스·마법사 양방향 동기화
 - **변경 구분**: `MINOR` (하위 호환 신규 기능 추가 (MINOR))

@@ -254,7 +254,7 @@ function runBump({ level, summary, notes, dryRun = false, targetRoot = rootDir }
       const nextDoc = docSrc
         .replace(new RegExp(`(AhBi_Share_OneClick )v${curEsc}`, 'g'), `$1v${nextVersion}`)
         .replace(new RegExp(`(AhBi_Share_OneClick\\*\\* \\(\`?)v${curEsc}`, 'g'), `$1v${nextVersion}`)
-        .replace(new RegExp(`(AhBi_Share_OneClick(?:_Win7|-Lite|-Setup)?_)v${curEsc}`, 'g'), `$1v${nextVersion}`)
+        .replace(new RegExp(`(AhBi_Share_OneClick(?:_Win7|-Lite-Setup|-Lite|-Setup)?_)v${curEsc}`, 'g'), `$1v${nextVersion}`)
         .replace(new RegExp(`(최신 버전</strong>: (?:<code>)?)v${curEsc}`, 'g'), `$1v${nextVersion}`)
         .replace(new RegExp(`(현재 버전\\*\\*: )v${curEsc}`, 'g'), `$1v${nextVersion}`)
         .replace(new RegExp(`(최신 문서 갱신일\\*\\*: )\\d{4}-\\d{2}-\\d{2} \\(\`v${curEsc}\`\\)`, 'g'), `$1${dateStr} (\`v${nextVersion}\`)`)

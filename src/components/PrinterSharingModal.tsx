@@ -1,8 +1,10 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { X, Printer, RefreshCw, Search, Link2, Share2, CheckCircle2, AlertTriangle } from 'lucide-react';
+import { X, Printer, RefreshCw, Search, Link2, Share2, CheckCircle2, AlertTriangle, ChevronDown, ShieldAlert, RotateCcw } from 'lucide-react';
 import { DiscoveredPeer, SharedPrinterInfo } from '@/types/share';
 import {
+  applyPointAndPrintRpcFix,
   connectSharedPrinter,
+  isPointAndPrintRpcError,
   listLocalPrinters,
   listRemotePrinters,
   setPrinterSharing,
@@ -17,6 +19,7 @@ interface PrinterSharingModalProps {
   viewMode?: 'connect' | 'share' | 'both';
   onClose: () => void;
   onPrintersChanged?: (printers: SharedPrinterInfo[], spoolerRunning: boolean) => void;
+  onPolicyRefresh?: () => void;
   onNotify?: (msg: string) => void;
 }
 
@@ -28,6 +31,7 @@ export const PrinterSharingModal: React.FC<PrinterSharingModalProps> = ({
   viewMode = 'both',
   onClose,
   onPrintersChanged,
+  onPolicyRefresh,
   onNotify,
 }) => {
   const { tx } = useI18n();
@@ -46,6 +50,10 @@ export const PrinterSharingModal: React.FC<PrinterSharingModalProps> = ({
   const [scanningRemote, setScanningRemote] = useState(false);
   const [manualUnc, setManualUnc] = useState('');
   const [setDefaultOnConnect, setSetDefaultOnConnect] = useState(false);
+  const [manualUncOpen, setManualUncOpen] = useState(false);
+  const [rpcFixOpen, setRpcFixOpen] = useState(false);
+  const [rpcFixHighlighted, setRpcFixHighlighted] = useState(false);
+  const [rpcFixBusy, setRpcFixBusy] = useState<'compat' | 'default' | null>(null);
   const [statusMsg, setStatusMsg] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
 
   const refreshLocal = useCallback(async () => {
@@ -84,6 +92,7 @@ export const PrinterSharingModal: React.FC<PrinterSharingModalProps> = ({
       wasOpenRef.current = true;
       setTab(viewMode === 'both' ? initialTab : viewMode);
       setStatusMsg(null);
+      setRpcFixHighlighted(false);
       if (defaultHost && (!targetHost || prevDefaultHostRef.current !== defaultHost)) {
         setTargetHost(defaultHost);
         setRemotePrinters([]);
@@ -94,24 +103,27 @@ export const PrinterSharingModal: React.FC<PrinterSharingModalProps> = ({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isOpen, initialTab, viewMode, defaultHost]);
 
+  const isModalBusy = Boolean(busyPrinter) || scanningRemote || Boolean(rpcFixBusy);
+
   useEffect(() => {
     if (!isOpen) return;
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
+      if (e.key === 'Escape' && !isModalBusy) onClose();
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [isOpen, onClose]);
+  }, [isOpen, isModalBusy, onClose]);
 
   if (!isOpen) return null;
 
   const handleScanRemote = async (hostOverride?: string) => {
-    const host = (hostOverride ?? targetHost).trim();
+    const host = (hostOverride ?? targetHost).trim().replace(/^[\\/]+|[\\/]+$/g, '');
     if (!host) {
       setStatusMsg({ type: 'err', text: tx('대상 PC IP 또는 호스트명을 입력하세요.', 'Enter a target PC IP or hostname.') });
       return;
     }
     setScanningRemote(true);
+    setRemotePrinters([]);
     setStatusMsg(null);
     try {
       const res = await listRemotePrinters(host);
@@ -125,9 +137,16 @@ export const PrinterSharingModal: React.FC<PrinterSharingModalProps> = ({
           ),
         });
       } else {
+        const errText =
+          res.error ||
+          tx('원격 프린터를 조회할 수 없습니다. 방화벽·스풀러·인증 상태를 확인하세요.', 'Could not query remote printers. Check firewall, Spooler, and auth.');
+        if (isPointAndPrintRpcError(errText)) {
+          setRpcFixOpen(true);
+          setRpcFixHighlighted(true);
+        }
         setStatusMsg({
           type: 'err',
-          text: res.error || tx('원격 프린터를 조회할 수 없습니다. 방화벽·스풀러·인증 상태를 확인하세요.', 'Could not query remote printers. Check firewall, Spooler, and auth.'),
+          text: errText,
         });
       }
     } finally {
@@ -140,6 +159,10 @@ export const PrinterSharingModal: React.FC<PrinterSharingModalProps> = ({
     setStatusMsg(null);
     try {
       const res = await connectSharedPrinter(uncPath, setDefaultOnConnect);
+      if (!res.success && isPointAndPrintRpcError(res.error || res.message)) {
+        setRpcFixOpen(true);
+        setRpcFixHighlighted(true);
+      }
       setStatusMsg({ type: res.success ? 'ok' : 'err', text: res.message });
       onNotify?.(res.message);
       if (res.success) {
@@ -150,13 +173,46 @@ export const PrinterSharingModal: React.FC<PrinterSharingModalProps> = ({
     }
   };
 
+  const handleApplyPointAndPrintFix = async (mode: 'compat' | 'default') => {
+    if (rpcFixBusy) return;
+    setRpcFixBusy(mode);
+    setStatusMsg(null);
+    try {
+      const res = await applyPointAndPrintRpcFix(mode);
+      setStatusMsg({ type: res.success ? 'ok' : 'err', text: res.message });
+      if (res.success) {
+        setRpcFixHighlighted(false);
+        await refreshLocal();
+        onPolicyRefresh?.();
+      }
+      onNotify?.(res.message);
+    } finally {
+      setRpcFixBusy(null);
+    }
+  };
+
   const handleToggleShare = async (printer: SharedPrinterInfo) => {
     const nextEnable = !printer.isShared;
-    const shareName = (shareNameDrafts[printer.name] || printer.shareName || 'SharedPrinter').trim();
+    const rawDraft =
+      shareNameDrafts[printer.name] !== undefined
+        ? shareNameDrafts[printer.name]
+        : printer.shareName || '';
+    const shareName = rawDraft.trim();
+    if (nextEnable && (!shareName || /[\\/:*?"<>|]/.test(shareName))) {
+      setStatusMsg({
+        type: 'err',
+        text: tx(
+          '유효한 프린터 공유 이름을 입력하세요. (공백 불가 및 \\ / : * ? " < > | 제외)',
+          'Enter a valid printer share name (non-empty and no \\ / : * ? " < > |).'
+        ),
+      });
+      return;
+    }
+    const effectiveShareName = shareName || printer.shareName || 'SharedPrinter';
     setBusyPrinter(printer.name);
     setStatusMsg(null);
     try {
-      const res = await setPrinterSharing(printer.name, shareName, nextEnable);
+      const res = await setPrinterSharing(printer.name, effectiveShareName, nextEnable);
       setStatusMsg({ type: res.success ? 'ok' : 'err', text: res.message });
       onNotify?.(res.message);
       if (res.success) {
@@ -175,7 +231,7 @@ export const PrinterSharingModal: React.FC<PrinterSharingModalProps> = ({
       aria-labelledby="printer-sharing-modal-title"
       className="ahbi-modal-backdrop fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4"
       onClick={(e) => {
-        if (e.target === e.currentTarget) onClose();
+        if (e.target === e.currentTarget && !isModalBusy) onClose();
       }}
     >
       <div className="ahbi-modal-card w-full max-w-3xl rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 shadow-2xl overflow-hidden flex flex-col max-h-[90vh]">
@@ -216,9 +272,10 @@ export const PrinterSharingModal: React.FC<PrinterSharingModalProps> = ({
             </button>
             <button
               type="button"
+              disabled={isModalBusy}
               onClick={onClose}
               aria-label={tx('닫기', 'Close')}
-              className="p-1.5 text-slate-500 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 rounded-lg cursor-pointer"
+              className="p-1.5 text-slate-500 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 rounded-lg cursor-pointer disabled:opacity-40"
             >
               <X className="w-4 h-4" />
             </button>
@@ -382,46 +439,57 @@ export const PrinterSharingModal: React.FC<PrinterSharingModalProps> = ({
                 </div>
               )}
 
-              <div className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 space-y-2">
-                <label className="block text-xs font-bold text-slate-900 dark:text-white">
-                  {tx('2. UNC 경로 직접 입력 연결', '2. Direct Connect by UNC Path')}
-                </label>
-                <div className="flex flex-col sm:flex-row gap-2">
-                  <input
-                    id="input-printer-manual-unc"
-                    type="text"
-                    value={manualUnc}
-                    onChange={(e) => setManualUnc(e.target.value)}
-                    onKeyDown={(e) => {
-                      const trimmed = manualUnc.trim();
-                      if (e.key === 'Enter' && trimmed && busyPrinter !== trimmed) {
-                        e.preventDefault();
-                        void handleConnect(trimmed);
-                      }
-                    }}
-                    placeholder="\\192.168.0.10\Office_HP_M404"
-                    className="flex-1 px-3 py-2 text-xs rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-white font-mono"
-                  />
-                  {(() => {
-                    const trimmedUnc = manualUnc.trim();
-                    const manualBusy = Boolean(trimmedUnc) && busyPrinter === trimmedUnc;
-                    return (
-                      <button
-                        id="btn-connect-manual-printer"
-                        type="button"
-                        disabled={manualBusy || !trimmedUnc}
-                        aria-busy={manualBusy}
-                        onClick={() => void handleConnect(trimmedUnc)}
-                        className={`ahbi-btn-primary px-4 py-2 text-xs font-semibold text-white bg-indigo-600 hover:bg-indigo-500 rounded-lg inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50 ${
-                          manualBusy ? 'ahbi-btn-busy ahbi-btn-busy-wave' : ''
-                        }`}
-                      >
-                        {manualBusy && <span className="ahbi-btn-spinner ahbi-btn-spinner-sm" aria-hidden="true" />}
-                        <span>{manualBusy ? tx('연결 중...', 'Connecting...') : tx('직접 연결', 'Connect UNC')}</span>
-                      </button>
-                    );
-                  })()}
-                </div>
+              <div className="rounded-xl border border-slate-200 dark:border-slate-800 overflow-hidden">
+                <button
+                  id="btn-toggle-printer-manual-unc"
+                  type="button"
+                  aria-expanded={manualUncOpen}
+                  onClick={() => setManualUncOpen((v) => !v)}
+                  className="w-full px-4 py-3 flex items-center justify-between gap-2 text-left text-xs font-bold text-slate-900 dark:text-white bg-white dark:bg-slate-900/50 hover:bg-slate-50 dark:hover:bg-slate-800/50 cursor-pointer"
+                >
+                  <span>{tx('2. UNC 경로 직접 입력 연결 (고급)', '2. Direct Connect by UNC Path (Advanced)')}</span>
+                  <ChevronDown className={`w-4 h-4 text-slate-400 ahbi-timeline-chevron ${manualUncOpen ? 'ahbi-timeline-chevron-open' : ''}`} />
+                </button>
+                {manualUncOpen && (
+                  <div id="printer-manual-unc-panel" className="px-4 pb-4 pt-2 border-t border-slate-200 dark:border-slate-800 space-y-2 ahbi-collapse-enter">
+                    <div className="flex flex-col sm:flex-row gap-2">
+                      <input
+                        id="input-printer-manual-unc"
+                        type="text"
+                        value={manualUnc}
+                        onChange={(e) => setManualUnc(e.target.value)}
+                        onKeyDown={(e) => {
+                          const trimmed = manualUnc.trim();
+                          if (e.key === 'Enter' && trimmed && busyPrinter !== trimmed) {
+                            e.preventDefault();
+                            void handleConnect(trimmed);
+                          }
+                        }}
+                        placeholder="\\192.168.0.10\Office_HP_M404"
+                        className="flex-1 px-3 py-2 text-xs rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-white font-mono"
+                      />
+                      {(() => {
+                        const trimmedUnc = manualUnc.trim();
+                        const manualBusy = Boolean(trimmedUnc) && busyPrinter === trimmedUnc;
+                        return (
+                          <button
+                            id="btn-connect-manual-printer"
+                            type="button"
+                            disabled={manualBusy || !trimmedUnc}
+                            aria-busy={manualBusy}
+                            onClick={() => void handleConnect(trimmedUnc)}
+                            className={`ahbi-btn-primary px-4 py-2 text-xs font-semibold text-white bg-indigo-600 hover:bg-indigo-500 rounded-lg inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50 ${
+                              manualBusy ? 'ahbi-btn-busy ahbi-btn-busy-wave' : ''
+                            }`}
+                          >
+                            {manualBusy && <span className="ahbi-btn-spinner ahbi-btn-spinner-sm" aria-hidden="true" />}
+                            <span>{manualBusy ? tx('연결 중...', 'Connecting...') : tx('직접 연결', 'Connect UNC')}</span>
+                          </button>
+                        );
+                      })()}
+                    </div>
+                  </div>
+                )}
               </div>
             </div>
           ) : (
@@ -508,6 +576,85 @@ export const PrinterSharingModal: React.FC<PrinterSharingModalProps> = ({
               )}
             </div>
           )}
+
+          {/* Progressive disclosure: Point and Print 0x0000011b / 0x00000709 fix */}
+          <section
+            className={`rounded-xl border overflow-hidden transition-colors ${
+              rpcFixHighlighted
+                ? 'border-amber-500/60 bg-amber-500/8 dark:bg-amber-500/12'
+                : 'border-slate-200 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-950/30'
+            }`}
+          >
+            <button
+              id="btn-toggle-printer-rpc-fix"
+              type="button"
+              aria-expanded={rpcFixOpen}
+              onClick={() => setRpcFixOpen((v) => !v)}
+              className="w-full px-4 py-3 flex items-center justify-between gap-2 text-left text-xs font-bold text-slate-900 dark:text-white cursor-pointer"
+            >
+              <span className="inline-flex items-center gap-2">
+                <ShieldAlert className={`w-4 h-4 shrink-0 ${rpcFixHighlighted ? 'text-amber-600 dark:text-amber-400' : 'text-indigo-600 dark:text-indigo-400'}`} />
+                <span>
+                  {tx(
+                    'Point and Print 오류(0x0000011b · 0x00000709) 해결 도구',
+                    'Point and Print Fix (0x0000011b / 0x00000709)'
+                  )}
+                </span>
+                {rpcFixHighlighted && (
+                  <span className="text-[11px] font-semibold text-amber-700 dark:text-amber-300">
+                    {tx('권장', 'Recommended')}
+                  </span>
+                )}
+              </span>
+              <ChevronDown className={`w-4 h-4 text-slate-400 ahbi-timeline-chevron ${rpcFixOpen ? 'ahbi-timeline-chevron-open' : ''}`} />
+            </button>
+            {rpcFixOpen && (
+              <div id="printer-rpc-fix-panel" className="px-4 pb-4 pt-2 border-t border-slate-200/80 dark:border-slate-800 space-y-3 ahbi-collapse-enter">
+                <p className="text-[11px] leading-relaxed text-slate-600 dark:text-slate-300">
+                  {tx(
+                    'Windows 10·11 보안 업데이트 이후 발생하는 0x0000011b / 0x00000709 공유 프린터 연결 오류를 해결합니다. RpcAuthnLevelPrivacyEnabled=0, Named Pipes(RpcUseNamedPipeProtocol=1), 방화벽 규칙을 적용하고 인쇄 스풀러(Spooler)를 즉시 재시작합니다.',
+                    'Resolves 0x0000011b / 0x00000709 shared printer errors after Windows 10/11 security updates by setting RpcAuthnLevelPrivacyEnabled=0, Named Pipes (RpcUseNamedPipeProtocol=1), firewall access, and restarting Print Spooler.'
+                  )}
+                </p>
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    id="btn-apply-point-and-print-fix"
+                    type="button"
+                    disabled={Boolean(rpcFixBusy) || Boolean(busyPrinter)}
+                    aria-busy={rpcFixBusy === 'compat'}
+                    onClick={() => void handleApplyPointAndPrintFix('compat')}
+                    className={`ahbi-btn-primary px-3.5 py-1.5 text-xs font-semibold text-white bg-indigo-600 hover:bg-indigo-500 rounded-lg inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50 ${
+                      rpcFixBusy === 'compat' ? 'ahbi-btn-busy ahbi-btn-busy-wave' : ''
+                    }`}
+                  >
+                    {rpcFixBusy === 'compat' && <span className="ahbi-btn-spinner ahbi-btn-spinner-sm" aria-hidden="true" />}
+                    <span>
+                      {rpcFixBusy === 'compat'
+                        ? tx('적용 중...', 'Applying...')
+                        : tx('0x0000011b · 0x00000709 호환 적용', 'Apply 0x0000011b / 0x00000709 Fix')}
+                    </span>
+                  </button>
+                  <button
+                    id="btn-restore-point-and-print-default"
+                    type="button"
+                    disabled={Boolean(rpcFixBusy) || Boolean(busyPrinter)}
+                    aria-busy={rpcFixBusy === 'default'}
+                    onClick={() => void handleApplyPointAndPrintFix('default')}
+                    className={`ahbi-btn-secondary px-3 py-1.5 text-xs font-semibold text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-lg inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50 ${
+                      rpcFixBusy === 'default' ? 'ahbi-btn-busy' : ''
+                    }`}
+                  >
+                    {rpcFixBusy === 'default' ? (
+                      <span className="ahbi-btn-spinner ahbi-btn-spinner-sm ahbi-btn-spinner-dark" aria-hidden="true" />
+                    ) : (
+                      <RotateCcw className="w-3.5 h-3.5" />
+                    )}
+                    <span>{tx('기본 보안 복원', 'Restore Default Security')}</span>
+                  </button>
+                </div>
+              </div>
+            )}
+          </section>
         </div>
       </div>
     </div>

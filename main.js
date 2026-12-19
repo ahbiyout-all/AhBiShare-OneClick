@@ -31,9 +31,9 @@ const {
 } = require('./localeHelper');
 const APP_PKG_VERSION = (() => {
   try {
-    return require('./package.json').version || '1.3.1';
+    return require('./package.json').version || '1.5.0';
   } catch {
-    return '1.3.1';
+    return '1.5.0';
   }
 })();
 

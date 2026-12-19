@@ -1,0 +1,243 @@
+/**
+ * Standalone UI workflow & regression checks for AhBi_Share_OneClick (no extra dependencies).
+ * Verifies real regex logic, field-tech batch workflows, Point and Print RPC recovery,
+ * progressive disclosure toggles, ClientPanel stale-state/filter guards, and Chromium 106 CSS safety.
+ */
+const assert = require('assert');
+const fs = require('fs');
+const path = require('path');
+
+const rootDir = path.resolve(__dirname, '..');
+let passed = 0;
+
+function runCheck(name, fn) {
+  fn();
+  passed += 1;
+  console.log(`[PASS] ${passed}. ${name}`);
+}
+
+function readRel(relPath) {
+  return fs.readFileSync(path.join(rootDir, relPath), 'utf8');
+}
+
+function extractRegexLiteral(source, constName) {
+  const startIdx = source.indexOf(`const ${constName} =`);
+  assert(startIdx !== -1, `Could not find const ${constName}`);
+  const afterEq = source.slice(startIdx + `const ${constName} =`.length);
+  const match = afterEq.match(/^\s*\/([\s\S]+?)\/([gimsuy]*)\s*;/m);
+  assert(match, `Could not parse regex literal for ${constName}`);
+  return new RegExp(match[1], match[2]);
+}
+
+function collectSourceFiles(dir, exts) {
+  const results = [];
+  if (!fs.existsSync(dir)) return results;
+  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    const full = path.join(dir, entry.name);
+    if (entry.isDirectory()) {
+      results.push(...collectSourceFiles(full, exts));
+    } else if (exts.some((ext) => entry.name.endsWith(ext))) {
+      results.push(full);
+    }
+  }
+  return results;
+}
+
+const fieldToolsSrc = readRel('src/services/fieldToolsBridge.ts');
+const batchSrc = readRel('src/components/BatchFieldSetupModal.tsx');
+const printerSrc = readRel('src/components/PrinterSharingModal.tsx');
+const clientSrc = readRel('src/components/ClientPanel.tsx');
+const quickBarSrc = readRel('src/components/FieldTechQuickBar.tsx');
+const appSrc = readRel('src/App.tsx');
+
+// 1. POINT_AND_PRINT_ERROR_RE positive & negative matching (parsed from real source)
+runCheck('POINT_AND_PRINT_ERROR_RE accurately classifies Windows printer RPC errors', () => {
+  const re = extractRegexLiteral(fieldToolsSrc, 'POINT_AND_PRINT_ERROR_RE');
+  const positives = [
+    'Operation failed with error 0x0000011b',
+    'Connect to printer failed: 0x00000709',
+    '0x11b RPC privacy mismatch',
+    '0x709 default printer error',
+    '0000011b',
+    '00000709',
+    'Set RpcAuthnLevelPrivacyEnabled to 0',
+    'RpcUseNamedPipeProtocol is blocked',
+    'Point and Print Restrictions policy rejected driver',
+    'Point & Print driver installation blocked',
+    'Windows 프린터 RPC 연결 실패',
+    'RPC server unavailable (error 1722)',
+    'Invalid printer name (1801)',
+  ];
+  for (const sample of positives) {
+    assert.strictEqual(re.test(sample), true, `Expected positive match for: ${sample}`);
+  }
+
+  const negatives = [
+    'Access is denied (error 5)',
+    'Network path was not found (53)',
+    'Share name already exists',
+    'Invalid drive letter Z:',
+    'Port 445 closed on 192.168.0.10',
+    'Spooler started successfully',
+  ];
+  for (const sample of negatives) {
+    assert.strictEqual(re.test(sample), false, `Expected negative match for: ${sample}`);
+  }
+
+  assert(
+    fieldToolsSrc.includes('export function isPointAndPrintRpcError(') &&
+      fieldToolsSrc.includes('export async function applyPointAndPrintRpcFix(') &&
+      fieldToolsSrc.includes("mode === 'compat' ? 'rpc_printer_compat' : 'rpc_printer_default'"),
+    'fieldToolsBridge.ts must reuse rpc_printer_compat and rpc_printer_default patch modes'
+  );
+});
+
+// 2. BatchFieldSetupModal cancel, save-to-profile, progressive disclosure & inline 0x11b recovery
+runCheck('BatchFieldSetupModal exposes cancel, save-to-profile, progressive disclosure, and inline RPC fix', () => {
+  assert(
+    batchSrc.includes("status: 'pending' | 'running' | 'success' | 'error' | 'cancelled'"),
+    'BatchStepResult status must include cancelled'
+  );
+  assert(
+    batchSrc.includes('id="btn-batch-cancel"') &&
+      batchSrc.includes('cancelRequestedRef') &&
+      batchSrc.includes('handleRequestCancelBatch'),
+    'BatchFieldSetupModal must expose cancel button and clean cancellation guard'
+  );
+  assert(
+    batchSrc.includes('export interface BatchSaveProfilePayload') &&
+      batchSrc.includes('id="btn-batch-save-profile"') &&
+      batchSrc.includes('id="batch-save-profile-panel"') &&
+      batchSrc.includes('id="btn-batch-confirm-save-profile"') &&
+      batchSrc.includes('onSaveQueueToProfile'),
+    'BatchFieldSetupModal must support saving the current queue to a .location.json profile'
+  );
+  assert(
+    batchSrc.includes('id="btn-batch-toggle-probe"') &&
+      batchSrc.includes('id="btn-batch-toggle-printers"'),
+    'BatchFieldSetupModal must keep secondary probe and printer queue behind progressive disclosure toggles'
+  );
+  assert(
+    batchSrc.includes('isPointAndPrintRpcError(row.detail)') &&
+      batchSrc.includes('id={`btn-batch-rpc-fix-${row.id}`}') &&
+      batchSrc.includes("applyPointAndPrintRpcFix('compat')"),
+    'BatchFieldSetupModal must show inline Point and Print fix action on failed RPC printer rows'
+  );
+  assert(
+    batchSrc.includes("cancelled") && batchSrc.includes('bg-amber-400'),
+    'BatchFieldSetupModal timeline must render distinct styling for cancelled items'
+  );
+});
+
+// 3. PrinterSharingModal Point and Print 0x0000011b fix/restore, busy lock, auto-expand & progressive disclosure
+runCheck('PrinterSharingModal supports Point and Print fix/restore, auto-expand, busy lock, and progressive disclosure', () => {
+  assert(
+    printerSrc.includes('id="btn-toggle-printer-manual-unc"') &&
+      printerSrc.includes('id="printer-manual-unc-panel"'),
+    'PrinterSharingModal must collapse manual UNC input behind progressive disclosure'
+  );
+  assert(
+    printerSrc.includes('id="btn-toggle-printer-rpc-fix"') &&
+      printerSrc.includes('id="printer-rpc-fix-panel"') &&
+      printerSrc.includes('id="btn-apply-point-and-print-fix"') &&
+      printerSrc.includes('id="btn-restore-point-and-print-default"'),
+    'PrinterSharingModal must provide collapsible Point and Print fix and default restore actions'
+  );
+  assert(
+    printerSrc.includes('isPointAndPrintRpcError(errText)') &&
+      printerSrc.includes('isPointAndPrintRpcError(res.error || res.message)'),
+    'PrinterSharingModal must auto-expand RPC recovery panel when scan or connect errors match Point and Print'
+  );
+  assert(
+    printerSrc.includes('rpcFixBusy') && printerSrc.includes('isModalBusy'),
+    'PrinterSharingModal must lock modal close/Escape while applying or restoring RPC policy'
+  );
+});
+
+// 4. App.tsx wiring for batch profile saving & RPC policy refresh
+runCheck('App.tsx wires handleSaveBatchQueueToProfile and onPolicyRefresh callbacks', () => {
+  assert(
+    appSrc.includes('BatchSaveProfilePayload') &&
+      appSrc.includes('const handleSaveBatchQueueToProfile = useCallback(') &&
+      appSrc.includes('snapshot.clientTargets = clientTargets;') &&
+      appSrc.includes('onSaveQueueToProfile={handleSaveBatchQueueToProfile}'),
+    'App.tsx must wire handleSaveBatchQueueToProfile into BatchFieldSetupModal and populate snapshot.clientTargets'
+  );
+  const policyRefreshMatches = appSrc.match(/onPolicyRefresh=\{\(\) => \{/g) || [];
+  assert(
+    policyRefreshMatches.length >= 2,
+    'App.tsx must pass onPolicyRefresh to both PrinterSharingModal and BatchFieldSetupModal'
+  );
+});
+
+// 5. ClientPanel manual IP check, stale-state reset & PC-only filter regex accuracy
+runCheck('ClientPanel resets stale state on host change and accurately filters PC vs printer/NAS names', () => {
+  assert(
+    clientSrc.includes('const hostChanged = cleanHost.toLowerCase() !== previousHostNorm;') &&
+      clientSrc.includes('setAutoSwitchedTo(null);') &&
+      clientSrc.includes('setAutoSwitchedFrom(null);') &&
+      clientSrc.includes('setIsolatedCodeNotice(null);'),
+    'ClientPanel must clear autoSwitchedTo, autoSwitchedFrom, and isolatedCodeNotice when target host changes'
+  );
+
+  const pcRe = extractRegexLiteral(clientSrc, 'PC_DEVICE_NAME_RE');
+  const printerRe = extractRegexLiteral(clientSrc, 'PRINTER_DEVICE_NAME_RE');
+  const nasRe = extractRegexLiteral(clientSrc, 'NAS_OR_APPLIANCE_NAME_RE');
+
+  const isPcCandidate = (name) => !printerRe.test(name) && !nasRe.test(name);
+
+  for (const pcName of ['HP-PROBOOK', 'ASUS-PC', 'GalaxyBook-Pro', 'DESKTOP-ABC123', 'OFFICE-LAPTOP-01']) {
+    assert.strictEqual(isPcCandidate(pcName), true, `PC name should not be filtered out: ${pcName}`);
+    assert.strictEqual(pcRe.test(pcName), true, `Expected PC_DEVICE_NAME_RE match for: ${pcName}`);
+  }
+
+  for (const printerName of ['NPI1234AB', 'HP-M404', 'Epson-L3250', 'Canon-MF654', 'Brother-HL-L2375']) {
+    assert.strictEqual(printerRe.test(printerName), true, `Expected printer filter match for: ${printerName}`);
+    assert.strictEqual(isPcCandidate(printerName), false, `Printer should be excluded from PC-only list: ${printerName}`);
+  }
+
+  for (const nasName of ['Synology-DS920', 'QNAP-TS-464', 'TrueNAS-Main', 'ipTIME-A8004']) {
+    assert.strictEqual(nasRe.test(nasName), true, `Expected NAS/appliance filter match for: ${nasName}`);
+    assert.strictEqual(isPcCandidate(nasName), false, `NAS/appliance should be excluded from PC-only list: ${nasName}`);
+  }
+});
+
+// 6. FieldTechQuickBar role-scoped controls
+runCheck('FieldTechQuickBar exposes role-scoped printer label and optional batch setup trigger', () => {
+  assert(
+    quickBarSrc.includes("printerMode?: 'share' | 'connect' | 'both'") &&
+      quickBarSrc.includes("printerMode === 'share'") &&
+      quickBarSrc.includes("printerMode === 'connect'") &&
+      quickBarSrc.includes('{onOpenBatchSetup && ('),
+    'FieldTechQuickBar must render role-scoped printer labels and conditionally render Batch Connect'
+  );
+  assert(
+    quickBarSrc.includes('id="btn-quick-start-wizard"') &&
+      quickBarSrc.includes('id="btn-open-batch-setup"') &&
+      quickBarSrc.includes('id="btn-open-printer-sharing"') &&
+      quickBarSrc.includes('id="btn-open-site-report"') &&
+      quickBarSrc.includes('id="btn-open-health-check"'),
+    'FieldTechQuickBar must expose all core field-technician quick-action IDs'
+  );
+});
+
+// 7. Chromium 106 CSS compatibility guard (no oklch, color-mix, or @starting-style)
+runCheck('Source files stay free of Chromium 106+ incompatible CSS syntax', () => {
+  const files = [
+    ...collectSourceFiles(path.join(rootDir, 'src'), ['.css', '.ts', '.tsx']),
+    path.join(rootDir, 'index.html'),
+  ];
+  const forbidden = /\b(?:oklch|color-mix)\(|@starting-style/;
+  for (const filePath of files) {
+    const content = fs.readFileSync(filePath, 'utf8');
+    const rel = path.relative(rootDir, filePath);
+    assert(
+      !forbidden.test(content),
+      `Forbidden Chromium 106-incompatible CSS syntax found in ${rel}`
+    );
+  }
+});
+
+console.log('=======================================================');
+console.log(`[SUCCESS] All ${passed} UI workflow checks passed!`);
+console.log('=======================================================');

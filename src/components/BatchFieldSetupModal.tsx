@@ -18,11 +18,16 @@ import {
   ChevronDown,
   ExternalLink,
   Clock,
+  Square,
+  Save,
+  ShieldAlert,
 } from 'lucide-react';
 import { AuthMode, DiscoveredPeer, MountedDrive, PipelineStep, PortableHostShareEntry } from '@/types/share';
 import { shareBridge } from '@/services/shareBridge';
 import {
+  applyPointAndPrintRpcFix,
   connectSharedPrinter,
+  isPointAndPrintRpcError,
   listRemotePrinters,
   registerTempCmdkeyCredential,
 } from '@/services/fieldToolsBridge';
@@ -53,11 +58,25 @@ interface PrinterQueueItem {
   setDefault: boolean;
 }
 
+export interface BatchSaveProfilePayload {
+  locationName: string;
+  description: string;
+  targetHost: string;
+  authMode: AuthMode;
+  username: string;
+  password: string;
+  shares: Array<{
+    driveLetter: string;
+    shareName: string;
+    persistent: boolean;
+  }>;
+}
+
 interface BatchStepResult {
   id: string;
   kind: 'share' | 'printer';
   label: string;
-  status: 'pending' | 'running' | 'success' | 'error';
+  status: 'pending' | 'running' | 'success' | 'error' | 'cancelled';
   phaseText?: string;
   subSteps?: PipelineStep[];
   detail?: string;
@@ -75,6 +94,8 @@ interface BatchFieldSetupModalProps {
   initialBatchPreset?: BatchFieldPreset | null;
   onClose: () => void;
   onOpenDrive?: (targetPath: string) => void;
+  onSaveQueueToProfile?: (payload: BatchSaveProfilePayload) => Promise<boolean>;
+  onPolicyRefresh?: () => void;
   onCompleted?: (summary: { okCount: number; failCount: number }) => void;
   onNotify?: (msg: string) => void;
 }
@@ -105,6 +126,8 @@ export const BatchFieldSetupModal: React.FC<BatchFieldSetupModalProps> = ({
   initialBatchPreset = null,
   onClose,
   onOpenDrive,
+  onSaveQueueToProfile,
+  onPolicyRefresh,
   onCompleted,
   onNotify,
 }) => {
@@ -123,18 +146,27 @@ export const BatchFieldSetupModal: React.FC<BatchFieldSetupModalProps> = ({
   const [isLoadingShares, setIsLoadingShares] = useState(false);
   const [isLoadingPrinters, setIsLoadingPrinters] = useState(false);
   const [isRunning, setIsRunning] = useState(false);
+  const [isCancelling, setIsCancelling] = useState(false);
   const [results, setResults] = useState<BatchStepResult[]>([]);
   const [fetchMsg, setFetchMsg] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
   const [elapsedMs, setElapsedMs] = useState<number | null>(null);
   const [liveElapsedMs, setLiveElapsedMs] = useState<number>(0);
-  const [statusFilter, setStatusFilter] = useState<'all' | 'success' | 'error' | 'pending'>('all');
+  const [statusFilter, setStatusFilter] = useState<'all' | 'success' | 'error' | 'pending' | 'cancelled'>('all');
   const [expandedRowIds, setExpandedRowIds] = useState<Record<string, boolean>>({});
+  const [probeSectionOpen, setProbeSectionOpen] = useState(false);
+  const [printersSectionOpen, setPrintersSectionOpen] = useState(false);
+  const [saveProfileOpen, setSaveProfileOpen] = useState(false);
+  const [saveProfileName, setSaveProfileName] = useState('');
+  const [saveProfileDesc, setSaveProfileDesc] = useState('');
+  const [isSavingProfile, setIsSavingProfile] = useState(false);
+  const [rpcFixRowBusy, setRpcFixRowBusy] = useState<string | null>(null);
   const appliedPresetKeyRef = useRef<string>('');
   const wasOpenRef = useRef<boolean>(false);
   const resultsSectionRef = useRef<HTMLElement | null>(null);
   const activeRowRef = useRef<HTMLLIElement | null>(null);
   const rowRefs = useRef<Record<string, HTMLLIElement | null>>({});
   const runStartedAtRef = useRef<number>(0);
+  const cancelRequestedRef = useRef<boolean>(false);
 
   const hostPresets = useMemo(() => {
     const map = new Map<
@@ -278,6 +310,10 @@ export const BatchFieldSetupModal: React.FC<BatchFieldSetupModalProps> = ({
       setElapsedMs(null);
       setStatusFilter('all');
       setExpandedRowIds({});
+      setSaveProfileOpen(false);
+      setIsCancelling(false);
+      cancelRequestedRef.current = false;
+      setPrintersSectionOpen(printerQueue.length > 0);
     }
 
     if (initialBatchPreset && appliedPresetKeyRef.current !== initialBatchPreset.key) {
@@ -369,6 +405,7 @@ export const BatchFieldSetupModal: React.FC<BatchFieldSetupModalProps> = ({
   };
 
   const handleAddPrinterRow = () => {
+    setPrintersSectionOpen(true);
     setPrinterQueue((prev) => [
       ...prev,
       { id: `pr-${Date.now()}-${prev.length}`, shareOrUnc: '', setDefault: prev.length === 0 },
@@ -376,7 +413,7 @@ export const BatchFieldSetupModal: React.FC<BatchFieldSetupModalProps> = ({
   };
 
   const handleFetchRemoteShares = async () => {
-    const host = targetHost.trim();
+    const host = targetHost.trim().replace(/^[\\/]+|[\\/]+$/g, '');
     if (!host) {
       setFetchMsg({ type: 'err', text: tx('먼저 대상 PC/NAS IP를 입력하세요.', 'Enter a target host/NAS IP first.') });
       return;
@@ -424,7 +461,7 @@ export const BatchFieldSetupModal: React.FC<BatchFieldSetupModalProps> = ({
   };
 
   const handleFetchRemotePrinters = async () => {
-    const host = targetHost.trim();
+    const host = targetHost.trim().replace(/^[\\/]+|[\\/]+$/g, '');
     if (!host) {
       setFetchMsg({ type: 'err', text: tx('먼저 대상 PC IP를 입력하세요.', 'Enter a target PC IP first.') });
       return;
@@ -434,6 +471,7 @@ export const BatchFieldSetupModal: React.FC<BatchFieldSetupModalProps> = ({
     try {
       const res = await listRemotePrinters(host);
       if (res.success && res.printers.length > 0) {
+        setPrintersSectionOpen(true);
         setPrinterQueue(
           res.printers.map((p, idx) => ({
             id: `pr-auto-${Date.now()}-${idx}`,
@@ -463,11 +501,27 @@ export const BatchFieldSetupModal: React.FC<BatchFieldSetupModalProps> = ({
 
   const validShares = shareQueue.filter((s) => s.shareName.trim());
   const validPrinters = printerQueue.filter((p) => p.shareOrUnc.trim());
+  const validDuplicateDriveLetters = (() => {
+    const counts = new Map<string, number>();
+    for (const row of validShares) {
+      const key = row.driveLetter.toUpperCase();
+      counts.set(key, (counts.get(key) || 0) + 1);
+    }
+    const dupes = new Set<string>();
+    for (const [k, cnt] of counts.entries()) {
+      if (cnt > 1) dupes.add(k);
+    }
+    return dupes;
+  })();
+  const hasValidDuplicateLetter = validDuplicateDriveLetters.size > 0;
+  const hasRequiredAuth =
+    authMode === 'guest' || (username.trim().length > 0 && password.length > 0);
   const canExecute =
     !isRunning &&
     targetHost.trim().length > 0 &&
     (validShares.length > 0 || validPrinters.length > 0) &&
-    (authMode === 'guest' || (username.trim().length > 0 && password.length > 0));
+    hasRequiredAuth &&
+    !hasValidDuplicateLetter;
 
   const focusTimelineRow = (rowId: string, expand = true) => {
     if (expand) {
@@ -514,6 +568,9 @@ export const BatchFieldSetupModal: React.FC<BatchFieldSetupModalProps> = ({
     }
 
     let latestResultsSnapshot: BatchStepResult[] = [];
+    let wasCancelled = false;
+    cancelRequestedRef.current = false;
+    setIsCancelling(false);
     const updateRow = (id: string, updater: (row: BatchStepResult) => BatchStepResult) => {
       setResults((prev) => {
         const next = prev.map((r) => (r.id === id ? updater(r) : r));
@@ -522,7 +579,27 @@ export const BatchFieldSetupModal: React.FC<BatchFieldSetupModalProps> = ({
       });
     };
 
-    for (const item of itemsToRun) {
+    for (let idx = 0; idx < itemsToRun.length; idx++) {
+      if (cancelRequestedRef.current) {
+        wasCancelled = true;
+        const remainingIds = new Set(itemsToRun.slice(idx).map((it) => it.id));
+        setResults((prev) => {
+          const next = prev.map((r) =>
+            remainingIds.has(r.id)
+              ? {
+                  ...r,
+                  status: 'cancelled' as const,
+                  phaseText: undefined,
+                  detail: tx('사용자 요청으로 실행이 취소되었습니다.', 'Cancelled by user.'),
+                }
+              : r
+          );
+          latestResultsSnapshot = next;
+          return next;
+        });
+        break;
+      }
+      const item = itemsToRun[idx];
       const itemStart = performance.now();
       setExpandedRowIds((prev) => ({ ...prev, [item.id]: true }));
 
@@ -743,15 +820,104 @@ export const BatchFieldSetupModal: React.FC<BatchFieldSetupModalProps> = ({
     setElapsedMs(totalMs);
     setLiveElapsedMs(totalMs);
     setIsRunning(false);
+    setIsCancelling(false);
+    cancelRequestedRef.current = false;
 
     const okCount = latestResultsSnapshot.filter((r) => r.status === 'success').length;
     const failCount = latestResultsSnapshot.filter((r) => r.status === 'error').length;
-    const summaryText = tx(
-      `일괄 연결 완료: 성공 ${okCount}건 · 실패 ${failCount}건 (${(totalMs / 1000).toFixed(1)}초)`,
-      `Batch connect complete: ${okCount} succeeded · ${failCount} failed (${(totalMs / 1000).toFixed(1)}s)`
-    );
+    const cancelledCount = latestResultsSnapshot.filter((r) => r.status === 'cancelled').length;
+    const summaryText = wasCancelled
+      ? tx(
+          `일괄 연결 취소됨: 성공 ${okCount}건 · 실패 ${failCount}건 · 취소 ${cancelledCount}건 (${(totalMs / 1000).toFixed(1)}초)`,
+          `Batch connect cancelled: ${okCount} succeeded · ${failCount} failed · ${cancelledCount} cancelled (${(totalMs / 1000).toFixed(1)}s)`
+        )
+      : tx(
+          `일괄 연결 완료: 성공 ${okCount}건 · 실패 ${failCount}건 (${(totalMs / 1000).toFixed(1)}초)`,
+          `Batch connect complete: ${okCount} succeeded · ${failCount} failed (${(totalMs / 1000).toFixed(1)}s)`
+        );
     onNotify?.(summaryText);
     onCompleted?.({ okCount, failCount });
+  };
+
+  const handleRequestCancelBatch = () => {
+    if (!isRunning || cancelRequestedRef.current) return;
+    cancelRequestedRef.current = true;
+    setIsCancelling(true);
+    setFetchMsg({
+      type: 'ok',
+      text: tx(
+        '취소를 요청했습니다. 현재 진행 중인 항목이 안전하게 완료된 뒤 중지됩니다.',
+        'Cancellation requested. Batch will stop safely after the active item completes.'
+      ),
+    });
+  };
+
+  const handleSaveQueueProfile = async () => {
+    if (!onSaveQueueToProfile || isSavingProfile) return;
+    const host = targetHost.trim().replace(/^[\\/]+|[\\/]+$/g, '');
+    const cleanName = saveProfileName.trim();
+    if (!host || validShares.length === 0) {
+      setFetchMsg({
+        type: 'err',
+        text: tx(
+          '저장할 대상 PC IP와 공유폴더 항목이 최소 1개 이상 필요합니다.',
+          'Enter a target host and at least one shared folder row before saving.'
+        ),
+      });
+      return;
+    }
+    if (!cleanName) {
+      setFetchMsg({
+        type: 'err',
+        text: tx('사용장소 프로필 이름을 입력하세요.', 'Enter a location profile name.'),
+      });
+      return;
+    }
+    setIsSavingProfile(true);
+    try {
+      const ok = await onSaveQueueToProfile({
+        locationName: cleanName,
+        description: saveProfileDesc.trim(),
+        targetHost: host,
+        authMode,
+        username: authMode === 'account' ? username.trim() : '',
+        password: authMode === 'account' ? password : '',
+        shares: validShares.map((s) => ({
+          driveLetter: s.driveLetter,
+          shareName: s.shareName.trim().replace(/^[\\/]+|[\\/]+$/g, ''),
+          persistent: s.persistent,
+        })),
+      });
+      if (ok) {
+        setSaveProfileOpen(false);
+        setSaveProfileName('');
+        setSaveProfileDesc('');
+        setFetchMsg({
+          type: 'ok',
+          text: tx(
+            `'${cleanName}' 사용장소 프로필(.location.json)에 현재 대기열 ${validShares.length}개를 저장했습니다.`,
+            `Saved ${validShares.length} queued share(s) to location profile '${cleanName}'.`
+          ),
+        });
+      }
+    } finally {
+      setIsSavingProfile(false);
+    }
+  };
+
+  const handleInlineRpcFix = async (rowId: string) => {
+    if (rpcFixRowBusy) return;
+    setRpcFixRowBusy(rowId);
+    try {
+      const res = await applyPointAndPrintRpcFix('compat');
+      setFetchMsg({ type: res.success ? 'ok' : 'err', text: res.message });
+      onNotify?.(res.message);
+      if (res.success) {
+        onPolicyRefresh?.();
+      }
+    } finally {
+      setRpcFixRowBusy(null);
+    }
   };
 
   const handleExecuteBatch = async () => {
@@ -759,17 +925,20 @@ export const BatchFieldSetupModal: React.FC<BatchFieldSetupModalProps> = ({
     if (!canExecute || !host) return;
 
     const plan: BatchStepResult[] = [
-      ...validShares.map((s) => ({
-        id: s.id,
-        kind: 'share' as const,
-        label: `${s.driveLetter} → \\\\${host}\\${s.shareName.trim()}`,
-        status: 'pending' as const,
-        retryShare: {
-          driveLetter: s.driveLetter,
-          shareName: s.shareName.trim(),
-          persistent: s.persistent,
-        },
-      })),
+      ...validShares.map((s) => {
+        const cleanShareName = s.shareName.trim().replace(/^[\\/]+|[\\/]+$/g, '');
+        return {
+          id: s.id,
+          kind: 'share' as const,
+          label: `${s.driveLetter} → \\\\${host}\\${cleanShareName}`,
+          status: 'pending' as const,
+          retryShare: {
+            driveLetter: s.driveLetter,
+            shareName: cleanShareName,
+            persistent: s.persistent,
+          },
+        };
+      }),
       ...validPrinters.map((p) => {
         const cleanRawUnc = p.shareOrUnc.trim().replace(/\//g, '\\');
         const unc = cleanRawUnc.startsWith('\\\\')
@@ -798,7 +967,7 @@ export const BatchFieldSetupModal: React.FC<BatchFieldSetupModalProps> = ({
       const currentShare = shareQueue.find((s) => s.id === r.id);
       if (currentShare && !currentShare.shareName.trim()) return null;
       const driveLetter = currentShare?.driveLetter || r.retryShare?.driveLetter || 'Z:';
-      const shareName = currentShare?.shareName.trim() || r.retryShare?.shareName || '';
+      const shareName = (currentShare?.shareName.trim() || r.retryShare?.shareName || '').replace(/^[\\/]+|[\\/]+$/g, '');
       const persistent = currentShare ? currentShare.persistent : (r.retryShare?.persistent ?? true);
       if (!shareName) return null;
       return {
@@ -830,9 +999,21 @@ export const BatchFieldSetupModal: React.FC<BatchFieldSetupModalProps> = ({
     };
   };
 
+  const ensureRetryCredentials = (): boolean => {
+    if (hasRequiredAuth) return true;
+    setFetchMsg({
+      type: 'err',
+      text: tx(
+        '보안 계정 모드에서 재시도하려면 사용자 ID와 비밀번호를 모두 입력하세요.',
+        'Enter both username and password before retrying in account mode.'
+      ),
+    });
+    return false;
+  };
+
   const handleRetryFailed = async () => {
     const host = targetHost.trim().replace(/^[\\/]+|[\\/]+$/g, '');
-    if (isRunning || !host) return;
+    if (isRunning || !host || !ensureRetryCredentials()) return;
     const syncedFailedRows: BatchStepResult[] = [];
     for (const r of results) {
       if (r.status !== 'error') continue;
@@ -849,7 +1030,7 @@ export const BatchFieldSetupModal: React.FC<BatchFieldSetupModalProps> = ({
 
   const handleRetrySingleRow = async (rowId: string) => {
     const host = targetHost.trim().replace(/^[\\/]+|[\\/]+$/g, '');
-    if (isRunning || !host) return;
+    if (isRunning || !host || !ensureRetryCredentials()) return;
     const targetRow = results.find((r) => r.id === rowId);
     if (!targetRow) return;
     const synced = buildSyncedRetryRow(targetRow, host);
@@ -1017,7 +1198,23 @@ export const BatchFieldSetupModal: React.FC<BatchFieldSetupModalProps> = ({
               </div>
             )}
 
-            <Port445ProbeBar targetHost={targetHost} autoProbe={false} />
+            <div className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-950/30 overflow-hidden">
+              <button
+                id="btn-batch-toggle-probe"
+                type="button"
+                aria-expanded={probeSectionOpen}
+                onClick={() => setProbeSectionOpen((v) => !v)}
+                className="w-full px-3.5 py-2 flex items-center justify-between gap-2 text-left text-[11px] font-semibold text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white cursor-pointer"
+              >
+                <span>{tx('TCP 445 포트 연결 사전 점검 (선택 사항)', 'TCP 445 Port Pre-Check (Optional)')}</span>
+                <ChevronDown className={`w-3.5 h-3.5 text-slate-400 ahbi-timeline-chevron ${probeSectionOpen ? 'ahbi-timeline-chevron-open' : ''}`} />
+              </button>
+              {probeSectionOpen && (
+                <div className="px-3.5 pb-3 pt-1 border-t border-slate-200/70 dark:border-slate-800 ahbi-collapse-enter">
+                  <Port445ProbeBar targetHost={targetHost} autoProbe={false} />
+                </div>
+              )}
+            </div>
           </div>
 
           {fetchMsg && (
@@ -1157,13 +1354,20 @@ export const BatchFieldSetupModal: React.FC<BatchFieldSetupModalProps> = ({
             </div>
           </section>
 
-          {/* Multi-printer queue */}
+          {/* Multi-printer queue (progressive disclosure) */}
           <section className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-950/40 overflow-hidden">
-            <div className="px-4 py-2.5 border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-2 text-xs font-semibold text-slate-800 dark:text-slate-100">
+            <div className="px-4 py-2.5 flex flex-wrap items-center justify-between gap-2">
+              <button
+                id="btn-batch-toggle-printers"
+                type="button"
+                aria-expanded={printersSectionOpen}
+                onClick={() => setPrintersSectionOpen((v) => !v)}
+                className="flex items-center gap-2 text-xs font-semibold text-slate-800 dark:text-slate-100 cursor-pointer"
+              >
                 <Printer className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400" />
-                <span>{tx('공유 프린터 연결 목록', 'Shared Printers Queue')} ({printerQueue.length})</span>
-              </div>
+                <span>{tx('공유 프린터 연결 목록 (선택)', 'Shared Printers Queue (Optional)')} ({printerQueue.length})</span>
+                <ChevronDown className={`w-3.5 h-3.5 text-slate-400 ahbi-timeline-chevron ${printersSectionOpen ? 'ahbi-timeline-chevron-open' : ''}`} />
+              </button>
               <div className="flex items-center gap-1.5">
                 <button
                   id="btn-batch-fetch-printers"
@@ -1193,7 +1397,8 @@ export const BatchFieldSetupModal: React.FC<BatchFieldSetupModalProps> = ({
                 </button>
               </div>
             </div>
-            <div className="p-3 space-y-2">
+            {printersSectionOpen && (
+            <div className="p-3 border-t border-slate-200 dark:border-slate-800 space-y-2 ahbi-collapse-enter">
               {printerQueue.length === 0 ? (
                 <p className="text-[11px] text-slate-500 dark:text-slate-400">
                   {tx('선택 사항: 프린터를 함께 연결하려면 [프린터 불러오기] 또는 [추가]를 누르세요.', 'Optional: click Fetch Printers or Add to connect shared printers in the same pass.')}
@@ -1264,13 +1469,72 @@ export const BatchFieldSetupModal: React.FC<BatchFieldSetupModalProps> = ({
                 })
               )}
             </div>
+            )}
           </section>
+
+          {onSaveQueueToProfile && saveProfileOpen && (
+            <section
+              id="batch-save-profile-panel"
+              className="rounded-xl border border-indigo-500/35 bg-indigo-500/5 dark:bg-indigo-500/10 p-4 space-y-3 ahbi-collapse-enter"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <div className="inline-flex items-center gap-1.5 text-xs font-bold text-slate-900 dark:text-white">
+                  <Save className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400" />
+                  <span>{tx('현재 대기열을 사용장소 프로필(.location.json)로 저장', 'Save Queue to Location Profile (.location.json)')}</span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setSaveProfileOpen(false)}
+                  className="text-[11px] text-slate-500 hover:text-slate-800 dark:hover:text-slate-200 cursor-pointer"
+                >
+                  {tx('접기', 'Hide')}
+                </button>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <input
+                  id="input-batch-profile-name"
+                  type="text"
+                  value={saveProfileName}
+                  onChange={(e) => setSaveProfileName(e.target.value)}
+                  placeholder={tx('장소 이름 (예: 본사 사무실, A고객사)', 'Location name (e.g. Main Office)')}
+                  className="px-3 py-1.5 text-xs bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                />
+                <input
+                  id="input-batch-profile-desc"
+                  type="text"
+                  value={saveProfileDesc}
+                  onChange={(e) => setSaveProfileDesc(e.target.value)}
+                  placeholder={tx('메모 (선택 사항)', 'Description (optional)')}
+                  className="px-3 py-1.5 text-xs bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                />
+              </div>
+              <div className="flex items-center justify-between gap-2 text-[11px] text-slate-600 dark:text-slate-300">
+                <span>
+                  {tx(
+                    `저장 대상: ${targetHost.trim() || '-'} · 공유폴더 ${validShares.length}개 (AES-256-GCM 암호화)`,
+                    `Will save: ${targetHost.trim() || '-'} · ${validShares.length} share(s) (AES-256-GCM encrypted)`
+                  )}
+                </span>
+                <button
+                  id="btn-batch-confirm-save-profile"
+                  type="button"
+                  disabled={isSavingProfile || !saveProfileName.trim() || validShares.length === 0 || !targetHost.trim()}
+                  onClick={() => void handleSaveQueueProfile()}
+                  className="ahbi-btn-primary px-3 py-1.5 text-xs font-semibold text-white bg-indigo-600 hover:bg-indigo-500 rounded-lg inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                >
+                  {isSavingProfile && <span className="ahbi-btn-spinner ahbi-btn-spinner-sm" aria-hidden="true" />}
+                  <span>{tx('프로필 저장', 'Save Profile')}</span>
+                </button>
+              </div>
+            </section>
+          )}
 
           {results.length > 0 && (() => {
             const totalCount = results.length;
             const successCount = results.filter((r) => r.status === 'success').length;
             const errorCount = results.filter((r) => r.status === 'error').length;
-            const finishedCount = successCount + errorCount;
+            const cancelledCount = results.filter((r) => r.status === 'cancelled').length;
+            const finishedCount = successCount + errorCount + cancelledCount;
             const pendingCount = results.filter((r) => r.status === 'pending').length;
             const runningRow = results.find((r) => r.status === 'running');
             const runningSubRatio = (() => {
@@ -1288,16 +1552,24 @@ export const BatchFieldSetupModal: React.FC<BatchFieldSetupModalProps> = ({
             );
             const fillColorClass = isRunning
               ? 'bg-indigo-600 ahbi-batch-progress-fill-active'
-              : errorCount === 0
+              : errorCount === 0 && cancelledCount === 0
                 ? 'bg-emerald-600'
                 : successCount > 0
                   ? 'bg-amber-500'
-                  : 'bg-rose-600';
+                  : cancelledCount > 0 && errorCount === 0
+                    ? 'bg-slate-500'
+                    : 'bg-rose-600';
 
+            const effectiveFilter =
+              statusFilter === 'pending' && pendingCount === 0
+                ? 'all'
+                : statusFilter === 'cancelled' && cancelledCount === 0
+                  ? 'all'
+                  : statusFilter;
             const filteredResults = results.filter((r) => {
-              if (statusFilter === 'all') return true;
-              if (statusFilter === 'pending') return r.status === 'pending' || r.status === 'running';
-              return r.status === statusFilter;
+              if (effectiveFilter === 'all') return true;
+              if (effectiveFilter === 'pending') return r.status === 'pending' || r.status === 'running';
+              return r.status === effectiveFilter;
             });
             const anyExpanded = filteredResults.some((r) => Boolean(expandedRowIds[r.id]));
             const toggleAllExpanded = () => {
@@ -1334,14 +1606,14 @@ export const BatchFieldSetupModal: React.FC<BatchFieldSetupModalProps> = ({
                                 `실행 타임라인 진행 중 (${finishedCount}/${totalCount})`,
                                 `Running Timeline (${finishedCount}/${totalCount})`
                               )
-                            : errorCount === 0
+                            : errorCount === 0 && cancelledCount === 0
                               ? tx(
                                   `전체 연결 성공 (${successCount}/${totalCount})`,
                                   `All Connected (${successCount}/${totalCount})`
                                 )
                               : tx(
-                                  `실행 결과: 성공 ${successCount}건 · 실패 ${errorCount}건`,
-                                  `Completed: ${successCount} succeeded · ${errorCount} failed`
+                                  `실행 결과: 성공 ${successCount}건 · 실패 ${errorCount}건${cancelledCount > 0 ? ` · 취소 ${cancelledCount}건` : ''}`,
+                                  `Completed: ${successCount} succeeded · ${errorCount} failed${cancelledCount > 0 ? ` · ${cancelledCount} cancelled` : ''}`
                                 )}
                         </div>
                         {isRunning && runningRow && (
@@ -1405,7 +1677,9 @@ export const BatchFieldSetupModal: React.FC<BatchFieldSetupModalProps> = ({
                               ? 'bg-rose-500 hover:bg-rose-400'
                               : r.status === 'running'
                                 ? 'bg-indigo-500 hover:bg-indigo-400'
-                                : 'bg-slate-300 dark:bg-slate-700 hover:bg-slate-400 dark:hover:bg-slate-600';
+                                : r.status === 'cancelled'
+                                  ? 'bg-amber-400 dark:bg-amber-600 hover:bg-amber-300'
+                                  : 'bg-slate-300 dark:bg-slate-700 hover:bg-slate-400 dark:hover:bg-slate-600';
                         const statusWord =
                           r.status === 'success'
                             ? tx('성공', 'Success')
@@ -1413,7 +1687,9 @@ export const BatchFieldSetupModal: React.FC<BatchFieldSetupModalProps> = ({
                               ? tx('실패', 'Failed')
                               : r.status === 'running'
                                 ? tx('실행 중', 'Running')
-                                : tx('대기', 'Pending');
+                                : r.status === 'cancelled'
+                                  ? tx('취소됨', 'Cancelled')
+                                  : tx('대기', 'Pending');
                         return (
                           <button
                             key={`seg-${r.id}`}
@@ -1443,10 +1719,10 @@ export const BatchFieldSetupModal: React.FC<BatchFieldSetupModalProps> = ({
                       <button
                         type="button"
                         role="tab"
-                        aria-selected={statusFilter === 'all'}
+                        aria-selected={effectiveFilter === 'all'}
                         onClick={() => setStatusFilter('all')}
                         className={`px-2 py-1 rounded-md cursor-pointer tabular-data transition-colors ${
-                          statusFilter === 'all'
+                          effectiveFilter === 'all'
                             ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-white shadow-sm'
                             : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
                         }`}
@@ -1456,10 +1732,10 @@ export const BatchFieldSetupModal: React.FC<BatchFieldSetupModalProps> = ({
                       <button
                         type="button"
                         role="tab"
-                        aria-selected={statusFilter === 'success'}
+                        aria-selected={effectiveFilter === 'success'}
                         onClick={() => setStatusFilter('success')}
                         className={`px-2 py-1 rounded-md cursor-pointer tabular-data transition-colors ${
-                          statusFilter === 'success'
+                          effectiveFilter === 'success'
                             ? 'bg-white dark:bg-slate-800 text-emerald-700 dark:text-emerald-400 shadow-sm'
                             : 'text-slate-600 dark:text-slate-400 hover:text-emerald-700 dark:hover:text-emerald-300'
                         }`}
@@ -1469,10 +1745,10 @@ export const BatchFieldSetupModal: React.FC<BatchFieldSetupModalProps> = ({
                       <button
                         type="button"
                         role="tab"
-                        aria-selected={statusFilter === 'error'}
+                        aria-selected={effectiveFilter === 'error'}
                         onClick={() => setStatusFilter('error')}
                         className={`px-2 py-1 rounded-md cursor-pointer tabular-data transition-colors ${
-                          statusFilter === 'error'
+                          effectiveFilter === 'error'
                             ? 'bg-white dark:bg-slate-800 text-rose-700 dark:text-rose-400 shadow-sm'
                             : errorCount > 0
                               ? 'text-rose-600 dark:text-rose-400 hover:text-rose-700'
@@ -1485,15 +1761,30 @@ export const BatchFieldSetupModal: React.FC<BatchFieldSetupModalProps> = ({
                         <button
                           type="button"
                           role="tab"
-                          aria-selected={statusFilter === 'pending'}
+                          aria-selected={effectiveFilter === 'pending'}
                           onClick={() => setStatusFilter('pending')}
                           className={`px-2 py-1 rounded-md cursor-pointer tabular-data transition-colors ${
-                            statusFilter === 'pending'
+                            effectiveFilter === 'pending'
                               ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-white shadow-sm'
                               : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
                           }`}
                         >
                           {tx(`대기 ${pendingCount}`, `Wait ${pendingCount}`)}
+                        </button>
+                      )}
+                      {cancelledCount > 0 && (
+                        <button
+                          type="button"
+                          role="tab"
+                          aria-selected={effectiveFilter === 'cancelled'}
+                          onClick={() => setStatusFilter('cancelled')}
+                          className={`px-2 py-1 rounded-md cursor-pointer tabular-data transition-colors ${
+                            effectiveFilter === 'cancelled'
+                              ? 'bg-white dark:bg-slate-800 text-amber-700 dark:text-amber-300 shadow-sm'
+                              : 'text-amber-600 dark:text-amber-400 hover:text-amber-700'
+                          }`}
+                        >
+                          {tx(`취소 ${cancelledCount}`, `Cancelled ${cancelledCount}`)}
                         </button>
                       )}
                     </div>
@@ -1637,7 +1928,9 @@ export const BatchFieldSetupModal: React.FC<BatchFieldSetupModalProps> = ({
                                           ? tx('성공', 'Success')
                                           : isErrorRow
                                             ? tx('실패', 'Failed')
-                                            : tx('대기', 'Pending')}
+                                            : row.status === 'cancelled'
+                                              ? tx('취소됨', 'Cancelled')
+                                              : tx('대기', 'Pending')}
                                     </span>
                                     <ChevronDown
                                       className={`w-3.5 h-3.5 text-slate-400 ahbi-timeline-chevron ${
@@ -1690,9 +1983,21 @@ export const BatchFieldSetupModal: React.FC<BatchFieldSetupModalProps> = ({
                                 )}
                               </button>
 
-                              {!isRunning && (isErrorRow || (isSuccessRow && row.kind === 'share' && onOpenDrive && row.retryShare)) && (
-                                <div className="flex items-center gap-1 shrink-0 pt-0.5">
-                                  {isErrorRow && (
+                              {!isRunning && (isErrorRow || row.status === 'cancelled' || (isSuccessRow && row.kind === 'share' && onOpenDrive && row.retryShare)) && (
+                                <div className="flex flex-wrap items-center justify-end gap-1 shrink-0 pt-0.5">
+                                  {isErrorRow && row.kind === 'printer' && isPointAndPrintRpcError(row.detail) && (
+                                    <button
+                                      id={`btn-batch-rpc-fix-${row.id}`}
+                                      type="button"
+                                      disabled={Boolean(rpcFixRowBusy)}
+                                      onClick={() => void handleInlineRpcFix(row.id)}
+                                      className="ahbi-btn-secondary px-2 py-1 text-[11px] font-semibold rounded border border-amber-500/45 bg-amber-500/10 hover:bg-amber-500/20 text-amber-800 dark:text-amber-300 inline-flex items-center gap-1 cursor-pointer whitespace-nowrap disabled:opacity-50"
+                                    >
+                                      <ShieldAlert className="w-3 h-3" />
+                                      <span>{rpcFixRowBusy === row.id ? tx('적용 중...', 'Fixing...') : tx('0x11b 해결', 'Fix 0x11b')}</span>
+                                    </button>
+                                  )}
+                                  {(isErrorRow || row.status === 'cancelled') && (
                                     <button
                                       id={`btn-batch-retry-item-${row.id}`}
                                       type="button"
@@ -1700,7 +2005,7 @@ export const BatchFieldSetupModal: React.FC<BatchFieldSetupModalProps> = ({
                                       className="ahbi-btn-secondary ahbi-btn-icon-spin px-2 py-1 text-[11px] font-semibold rounded border border-rose-500/40 bg-white dark:bg-slate-900 hover:bg-rose-50 dark:hover:bg-rose-950/40 text-rose-700 dark:text-rose-300 inline-flex items-center gap-1 cursor-pointer whitespace-nowrap"
                                     >
                                       <RotateCcw className="w-3 h-3" />
-                                      <span>{tx('재시도', 'Retry')}</span>
+                                      <span>{row.status === 'cancelled' ? tx('실행', 'Run') : tx('재시도', 'Retry')}</span>
                                     </button>
                                   )}
                                   {isSuccessRow && row.kind === 'share' && onOpenDrive && row.retryShare && (
@@ -1804,7 +2109,14 @@ export const BatchFieldSetupModal: React.FC<BatchFieldSetupModalProps> = ({
 
         <div className="px-6 py-4 border-t border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/50 flex flex-wrap items-center justify-between gap-3">
           <div className="text-xs text-slate-600 dark:text-slate-400 tabular-data">
-            {isRunning
+            {hasValidDuplicateLetter ? (
+              <span className="font-semibold text-amber-700 dark:text-amber-300">
+                {tx(
+                  `중복 드라이브 문자(${Array.from(validDuplicateDriveLetters).join(', ')})를 수정하세요.`,
+                  `Resolve duplicate drive letter(s): ${Array.from(validDuplicateDriveLetters).join(', ')}.`
+                )}
+              </span>
+            ) : isRunning
               ? tx(
                   `실행 경과 ${(liveElapsedMs / 1000).toFixed(1)}초`,
                   `Elapsed ${(liveElapsedMs / 1000).toFixed(1)}s`
@@ -1816,7 +2128,39 @@ export const BatchFieldSetupModal: React.FC<BatchFieldSetupModalProps> = ({
                     `Queued: ${validShares.length} share(s) · ${validPrinters.length} printer(s)`
                   )}
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            {onSaveQueueToProfile && !isRunning && (
+              <button
+                id="btn-batch-save-profile"
+                type="button"
+                disabled={validShares.length === 0 || !targetHost.trim()}
+                onClick={() => {
+                  if (!saveProfileOpen && !saveProfileName.trim()) {
+                    const matchedPreset = hostPresets.find(
+                      (p) => p.host.toLowerCase() === targetHost.trim().toLowerCase()
+                    );
+                    setSaveProfileName(matchedPreset?.hostName || targetHost.trim());
+                  }
+                  setSaveProfileOpen((v) => !v);
+                }}
+                className="ahbi-btn-secondary px-3 py-2 text-xs font-semibold rounded-lg border border-indigo-500/35 bg-indigo-500/10 hover:bg-indigo-500/20 text-indigo-700 dark:text-indigo-300 inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+              >
+                <Save className="w-3.5 h-3.5 shrink-0" />
+                <span>{tx('프로필 저장', 'Save to Profile')}</span>
+              </button>
+            )}
+            {isRunning && (
+              <button
+                id="btn-batch-cancel"
+                type="button"
+                disabled={isCancelling}
+                onClick={handleRequestCancelBatch}
+                className="ahbi-btn-secondary px-4 py-2 text-xs font-semibold rounded-lg border border-rose-500/45 bg-rose-500/10 hover:bg-rose-500/20 text-rose-700 dark:text-rose-300 inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+              >
+                <Square className="w-3 h-3 fill-current shrink-0" />
+                <span>{isCancelling ? tx('취소 요청됨...', 'Cancelling...') : tx('실행 취소', 'Cancel')}</span>
+              </button>
+            )}
             <button
               type="button"
               disabled={isRunning}

@@ -39,10 +39,11 @@ GitHub 저장소에는 앱 빌드·실행·배포·문서화에 꼭 필요한 **
 
 ## GitHub Actions 릴리즈 자산 규칙 (빌드 버전 번호 파일 전용)
 - **워크플로 위치**: [`.github/workflows/release.yml`](../.github/workflows/release.yml)
-- **사전 검증 게이트**: `npm run lint` (`tsc --noEmit`) 및 `npm run verify` (`scripts/verify_portable_release.js` 27개 무결성·보안·백업·양방향 동기화·i18n·라이선스·1:1/팀원 격리·Tauri WebView2 Lite·IP 바로가기·NAS 조회·심층 점검·SemVer 검증 스위트 통과 필수)
+- **사전 검증 게이트**: `npm run lint` (`tsc --noEmit`), `npm run test:ui` (`scripts/verify_ui_workflows.js`) 및 `npm run verify` (`scripts/verify_portable_release.js` 28개 무결성·보안·백업·양방향 동기화·i18n·라이선스·1:1/팀원 격리·Tauri WebView2 Lite·IP 바로가기·NAS 조회·현장 워크플로우·심층 점검·SemVer 검증 스위트 통과 필수)
 - **빌드 툴체인**: Windows x64 Node.js 22 (`Electron` 표준·Win7 빌드) + **Rust (`x86_64-pc-windows-msvc`) / Tauri v2 CLI (`WebView2` Lite 빌드)**
 - **지원 플랫폼**: **Windows x64 전용** (APK/iOS 모바일 빌드 제외)
 - **릴리즈 본문**: `docs/PATCH_NOTES.md`(`## 📌 최신 변경 내역` 포함)를 자동 추출하여 릴리즈 노트에 반영합니다.
+- **CI 패키징 안전 규칙 (`electron-builder` v26)**: `scripts/build_lite_exe.js`, `scripts/build_win7_exe.js`, `package.json`(`electron:build`), `.github/workflows/release.yml` NSIS 폴백에는 모두 `--publish never`를 명시하고 빌드 단계에는 `GH_TOKEN`을 주입하지 않아 `CI=true` 환경에서 기존 릴리즈(`draft`/`release`) 충돌로 인한 암시적 발행 취소 오류를 방지합니다. 업로드는 `softprops/action-gh-release@v2` 단일 단계에서만 수행합니다.
 - **버전 동기화**: 버전 승격 시 `npm run version:bump`가 `package.json`, `public/config.json`, `src/version.ts`, `main.js`, `installer/setup.iss`, `src-tauri/tauri.conf.json`, `src-tauri/Cargo.toml`, `build.bat`, `build_release.bat`, `push_github.bat`, `README.md`, `README.en.md`, `docs/*`를 일괄 동기화합니다.
 - **릴리즈 첨부 파일 규칙**: GitHub Releases에는 **버전 번호(`_vX.Y.Z`)가 붙은 실행 파일만** 생성·첨부되며 구버전/비버전 자산은 자동 정리(`gh release delete-asset`)됩니다:
   - `AhBi_Share_OneClick_v<version>.exe` (표준 Electron 포터블)

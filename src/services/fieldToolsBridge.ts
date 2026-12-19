@@ -4,6 +4,7 @@ import {
   buildDeleteTempCmdkeyScript,
   buildListLocalPrintersScript,
   buildListRemotePrintersScript,
+  buildOsCompatibilityPatchScript,
   buildRegisterTempCmdkeyScript,
   buildSetNetworkProfileScript,
   buildSetPrinterSharingScript,
@@ -537,3 +538,120 @@ export async function probeHostPort445(targetHost: string, timeoutMs = 1500): Pr
     error: res.error || tx('포트 445 점검 실행 실패', 'Failed to run port 445 probe'),
   };
 }
+
+export const POINT_AND_PRINT_ERROR_RE =
+  /0x0*11b|0x0*709|RpcAuthnLevelPrivacyEnabled|RpcUseNamedPipeProtocol|Point\s*(?:and|&)\s*Print|프린터\s*RPC|\b(?:1722|1801)\b|0000011b|00000709/i;
+
+export function isPointAndPrintRpcError(message?: string): boolean {
+  if (!message) return false;
+  return POINT_AND_PRINT_ERROR_RE.test(String(message));
+}
+
+export async function applyPointAndPrintRpcFix(
+  mode: 'compat' | 'default' = 'compat'
+): Promise<{
+  success: boolean;
+  mode: 'compat' | 'default';
+  actions: string[];
+  spoolerRestartFailed: boolean;
+  message: string;
+  error?: string;
+}> {
+  const patchMode = mode === 'compat' ? 'rpc_printer_compat' : 'rpc_printer_default';
+  if (hasNativeRunner()) {
+    const res = await window.ahbiShareElectron!.runPowerShell(buildOsCompatibilityPatchScript(patchMode));
+    if (res.output) {
+      const parsed = parseLastJson<{
+        appliedActions?: string[];
+        restartedServices?: string[];
+        spoolerRestartFailed?: boolean;
+        error?: string;
+      }>(res.output);
+      if (parsed && Array.isArray(parsed.appliedActions)) {
+        const spoolerFailed = Boolean(parsed.spoolerRestartFailed);
+        return {
+          success: true,
+          mode,
+          actions: parsed.appliedActions,
+          spoolerRestartFailed: spoolerFailed,
+          message:
+            mode === 'compat'
+              ? spoolerFailed
+                ? tx(
+                    '0x0000011b / 0x00000709 호환 정책을 적용했습니다. Spooler 재시작에 실패해 재부팅 후 프린터를 다시 연결하세요.',
+                    'Applied 0x0000011b / 0x00000709 compatibility fix. Print Spooler restart failed; reboot before reconnecting.'
+                  )
+                : tx(
+                    'Point and Print(0x0000011b / 0x00000709) 호환 패치 및 Spooler 재시작을 완료했습니다. 이제 프린터를 다시 연결하세요.',
+                    'Applied Point and Print (0x0000011b / 0x00000709) fix and restarted Spooler. Retry connecting now.'
+                  )
+              : tx(
+                  '프린터 RPC 및 Point and Print 기본 보안 정책을 복원했습니다.',
+                  'Restored default printer RPC and Point and Print security policies.'
+                ),
+        };
+      }
+      if (parsed?.error) {
+        return {
+          success: false,
+          mode,
+          actions: [],
+          spoolerRestartFailed: false,
+          error: parsed.error,
+          message: parsed.error,
+        };
+      }
+    }
+    return {
+      success: false,
+      mode,
+      actions: [],
+      spoolerRestartFailed: false,
+      error: res.error,
+      message:
+        res.error ||
+        tx(
+          '프린터 RPC 정책 적용에 실패했습니다. 관리자 권한 실행 여부를 확인하세요.',
+          'Failed to apply printer RPC policy. Confirm Administrator privileges.'
+        ),
+    };
+  }
+
+  await new Promise((r) => setTimeout(r, 250));
+  return {
+    success: true,
+    mode,
+    actions:
+      mode === 'compat'
+        ? [
+            tx(
+              'RpcAuthnLevelPrivacyEnabled=0 (0x0000011b 해결)',
+              'RpcAuthnLevelPrivacyEnabled=0 (0x0000011b fix)'
+            ),
+            tx(
+              'RpcUseNamedPipeProtocol=1, RpcProtocols=7 (0x00000709 해결)',
+              'RpcUseNamedPipeProtocol=1, RpcProtocols=7 (0x00000709 fix)'
+            ),
+            tx('Print Spooler 서비스 재시작 (시뮬레이션)', 'Restarted Print Spooler (Preview)'),
+          ]
+        : [
+            tx(
+              'RpcAuthnLevelPrivacyEnabled=1 기본 보안 복원',
+              'Restored RpcAuthnLevelPrivacyEnabled=1 default security'
+            ),
+            tx('Print Spooler 서비스 재시작 (시뮬레이션)', 'Restarted Print Spooler (Preview)'),
+          ],
+    spoolerRestartFailed: false,
+    message:
+      mode === 'compat'
+        ? tx(
+            'Point and Print(0x0000011b / 0x00000709) 호환 패치를 적용했습니다. (웹 프리뷰)',
+            'Applied Point and Print (0x0000011b / 0x00000709) fix. (Preview)'
+          )
+        : tx(
+            '프린터 RPC 기본 보안 정책을 복원했습니다. (웹 프리뷰)',
+            'Restored default printer RPC security policy. (Preview)'
+          ),
+  };
+}
+

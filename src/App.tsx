@@ -66,7 +66,7 @@ import { FieldTechQuickBar } from '@/components/FieldTechQuickBar';
 import { WorkProgressModal, ProgressJobState } from './components/WorkProgressModal';
 import type { LicenseModalTab } from '@/components/LicenseNoticesModal';
 import type { SuggestedPingTarget } from './components/DiagnosticsModal';
-import type { BatchFieldPreset } from '@/components/BatchFieldSetupModal';
+import type { BatchFieldPreset, BatchSaveProfilePayload } from '@/components/BatchFieldSetupModal';
 import { useI18n } from '@/i18n/I18nContext';
 
 const RollbackPanel = React.lazy(() => import('@/components/RollbackPanel').then((m) => ({ default: m.RollbackPanel })));
@@ -4163,6 +4163,89 @@ export const App: React.FC = () => {
     [netInfo, hostDraft, shares, clientDraft, mounts, activeLocationProfile, refreshLocationProfiles, refreshBackupStatus, appendLog, showToast, tx]
   );
 
+  const handleSaveBatchQueueToProfile = useCallback(
+    async (payload: BatchSaveProfilePayload): Promise<boolean> => {
+      const cleanName = payload.locationName.trim();
+      const targetHost = payload.targetHost.trim();
+      if (!cleanName) {
+        showToast(tx('사용장소 이름을 입력해 주세요.', 'Please enter a location profile name.'));
+        return false;
+      }
+      if (!targetHost || payload.shares.length === 0) {
+        showToast(tx('저장할 대상 호스트와 공유폴더 항목이 필요합니다.', 'Target host and at least one share item are required.'));
+        return false;
+      }
+
+      const snapshot = shareBridge.buildLocationProfileSnapshot({
+        locationName: cleanName,
+        description: payload.description.trim(),
+        netInfo,
+        includeHost: false,
+        includeClient: false,
+        includeNetworkHint: true,
+        hostConfig: hostDraft,
+        activeShares: shares,
+        clientConfig: clientDraft,
+        mountedDrives: mounts,
+      });
+
+      const seenLetters = new Set<string>();
+      const clientTargets = payload.shares
+        .map((item) => {
+          const shareName = item.shareName.trim();
+          const dl = (item.driveLetter || '').replace(/:?$/, ':').toUpperCase();
+          if (!shareName || !/^[A-Z]:$/.test(dl) || seenLetters.has(dl)) return null;
+          seenLetters.add(dl);
+          const cleanUser = payload.username.trim();
+          return {
+            targetHost,
+            shareName,
+            driveLetter: dl,
+            authMode: payload.authMode,
+            ...(cleanUser ? { username: cleanUser } : {}),
+            ...(payload.authMode === 'account' && payload.password ? { password: payload.password } : {}),
+            persistent: item.persistent !== false,
+          };
+        })
+        .filter((entry): entry is NonNullable<typeof entry> => Boolean(entry));
+
+      if (clientTargets.length === 0) {
+        showToast(tx('저장할 유효한 공유폴더 드라이브 항목이 없습니다.', 'No valid share queue items to save.'));
+        return false;
+      }
+
+      snapshot.clientTargets = clientTargets;
+
+      const res = await shareBridge.saveLocationProfile(snapshot);
+      if (!res.success || !res.profile) {
+        const msg = res.error || tx('일괄 큐 프로필 저장에 실패했습니다.', 'Failed to save batch queue profile.');
+        appendLog(tx('사용장소', 'Location'), msg, 'error');
+        showToast(msg);
+        return false;
+      }
+
+      setActiveLocationProfile(res.profile);
+      await refreshLocationProfiles();
+      void refreshBackupStatus();
+      appendLog(
+        tx('사용장소', 'Location'),
+        tx(
+          `다중 연결 큐 ${clientTargets.length}건을 '${res.profile.locationName}' 프로필(${res.profile.profileId}.location.json)로 저장했습니다.`,
+          `Saved ${clientTargets.length} batch share target(s) to profile '${res.profile.locationName}' (${res.profile.profileId}.location.json).`
+        ),
+        'success'
+      );
+      showToast(
+        tx(
+          `'${res.profile.locationName}' 프로필에 공유폴더 ${clientTargets.length}건을 저장했습니다.`,
+          `Saved ${clientTargets.length} share(s) to profile '${res.profile.locationName}'.`
+        )
+      );
+      return true;
+    },
+    [netInfo, hostDraft, shares, clientDraft, mounts, refreshLocationProfiles, refreshBackupStatus, appendLog, showToast, tx]
+  );
+
   const handleExportLocationProfile = useCallback(
     async (profileId: string) => {
       const loaded = await shareBridge.loadLocationProfile(profileId);
@@ -5570,6 +5653,13 @@ export const App: React.FC = () => {
               setLocalPrinters(list);
               setSpoolerRunning(spRunning);
             }}
+            onPolicyRefresh={() => {
+              void handleRefreshTab({
+                scanLan: false,
+                inspectPolicy: true,
+                tabLabel: tx('프린터 RPC 정책', 'Printer RPC Policy'),
+              });
+            }}
             onNotify={showToast}
           />
         )}
@@ -5587,6 +5677,14 @@ export const App: React.FC = () => {
               setBatchPreset(null);
             }}
             onOpenDrive={handleOpenPath}
+            onSaveQueueToProfile={handleSaveBatchQueueToProfile}
+            onPolicyRefresh={() => {
+              void handleRefreshTab({
+                scanLan: false,
+                inspectPolicy: true,
+                tabLabel: tx('프린터 RPC 정책', 'Printer RPC Policy'),
+              });
+            }}
             onCompleted={() => {
               void handleRefreshTab({ scanLan: false, inspectPolicy: false, tabLabel: tx('다중 일괄 연결', 'Batch Connect') });
             }}

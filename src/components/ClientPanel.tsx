@@ -113,9 +113,9 @@ const PEER_FILTER_PC_ONLY_KEY = 'ahbishare_peer_pc_only_v1';
 const MAX_TEMP_CLIENT_CREDS = 5;
 
 const PC_DEVICE_NAME_RE =
-  /^(?:desktop|laptop|win\d+|probook|elitebook|thinkpad|ideapad|zenbook|vivobook|galaxybook|galaxy-book|optiplex|latitude|inspiron|vostro)[-_.\s0-9]|(?:^|[-_.\s])(pc|desktop|laptop|notebook|workstation)(?:[-_.\s0-9]|$)/i;
+  /(?:^|[-_.\s])(?:desktop|laptop|win\d+|probook|elitebook|thinkpad|ideapad|zenbook|vivobook|galaxybook|galaxy-book|optiplex|latitude|inspiron|vostro)(?:[-_.\s0-9]|$)|(?:^|[-_.\s])(pc|desktop|laptop|notebook|workstation)(?:[-_.\s0-9]|$)/i;
 const PRINTER_DEVICE_NAME_RE =
-  /(?:^|[-_.\s])(epson|canon|brother|xerox|ricoh|kyocera|konica|lexmark|sharp|oki|printer|mfp|mfc|laserjet|officejet|deskjet|pagewide|ecotank|imageclass|workforce|pixma)(?:[-_.\s0-9]|$)|(?:^|[-_.\s])(hp[-_.](?:laser|officejet|deskjet|pagewide|envy-?prn|mfp|prn|print)|prn|print|mfp|scx|clx|sl-[cm])/i;
+  /^npi[0-9a-f]{4,}$|(?:^|[-_.\s])(epson|canon|brother|xerox|ricoh|kyocera|konica|lexmark|sharp|oki|printer|mfp|mfc|laserjet|officejet|deskjet|pagewide|ecotank|imageclass|workforce|pixma)(?:[-_.\s0-9]|$)|(?:^|[-_.\s])(hp[-_.](?:m\d{3,4}|laser|officejet|deskjet|pagewide|envy-?prn|mfp|prn|print)|prn|print|mfp|scx|clx|sl-[cm])/i;
 const NAS_OR_APPLIANCE_NAME_RE =
   /(?:^|[-_.\s])(synology|diskstation|ds\d+|rs\d+|qnap|ts-\d+|truenas|freenas|asustor|terramaster|wdmycloud|mycloud|buffalo|linkstation|terastation|iptime|asus-?(?:router|ap|nas)|rt-(?:ac|ax|be|n)\d*|ax\d+|netgear|tp-?link|archer|deco|mikrotik|unifi|ubnt|omada|openwrt|samba|nas|storage|router|gateway|nvr|dvr|cctv|camera|bravia|webos|tizen|android|iphone|ipad)(?:[-_.\s0-9]|$)|(?:^|[-_])(nas|router|ap|nvr)\b|^nas\d*$/i;
 
@@ -1496,6 +1496,9 @@ export const ClientPanel: React.FC<ClientPanelProps> = ({
     if (hostChanged) {
       setProbeResult(null);
       setSmartResult(null);
+      setAutoSwitchedTo(null);
+      setAutoSwitchedFrom(null);
+      setIsolatedCodeNotice(null);
       completedProbeRef.current = null;
     }
 

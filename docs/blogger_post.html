@@ -1,4 +1,4 @@
-<!-- Google Blogger HTML 편집 모드 전용 문서 (v1.3.1) -->
+<!-- Google Blogger HTML 편집 모드 전용 문서 (v1.5.0) -->
 <!-- 글쓰기 화면 상단 왼쪽 [<> HTML 보기] 모드로 전환한 뒤 아래 전체 코드를 복사·붙여넣기 하세요. -->
 <div id="ahbishare-blogger-post" style="font-family: 'Malgun Gothic', 'Apple SD Gothic Neo', 'Noto Sans KR', sans-serif; color: #1e293b; line-height: 1.75; max-width: 860px; margin: 0 auto; padding: 12px 6px; font-size: 15px; word-break: keep-all;">
 
@@ -8,7 +8,7 @@
       Windows 7 SP1 ~ 11 26H2 · 무료 오픈소스 포터블 유틸리티
     </div>
     <h1 style="color: #312e81; font-size: 24px; line-height: 1.38; margin: 0;">
-      AhBi_Share_OneClick v1.3.1 — Windows 7~11 원클릭 공유폴더 · 자료 자동 백업 · 사용장소 프로필 유틸리티
+      AhBi_Share_OneClick v1.5.0 — Windows 7~11 원클릭 공유폴더 · 자료 자동 백업 · 사용장소 프로필 유틸리티
     </h1>
   </header>
 
@@ -33,15 +33,24 @@
     </div>
   </section>
 
-  <!-- 3. 업데이트 (최신 v1.3.1 패치노트) -->
+  <!-- 3. 업데이트 (최신 v1.5.0 패치노트) -->
   <section style="background: #eef2ff; border: 1px solid #c7d2fe; border-left: 5px solid #4f46e5; border-radius: 8px; padding: 18px 20px; margin-bottom: 26px;">
     <h2 style="color: #312e81; font-size: 18px; margin: 0 0 12px 0;">
-      ✨ 이번 업데이트 주요 내용 (v1.3.1 · 2026-12-01 · PATCH)
+      ✨ 이번 업데이트 주요 내용 (v1.5.0 · 2026-12-19 · MINOR)
     </h2>
     <p style="margin: 0 0 10px 0; color: #3730a3; font-size: 14px;">
-      <strong>Lite 에디션 Tauri v2 WebView2(~6–8 MB) 전환·2-PC 1:1/팀원 격리 공유·한/영 다국어·MIT 고지 모달·네트워크 감시 &amp; 드라이브 복구·OS 매트릭스 4탭 개편·IP 바로가기·NAS 목록 조회·심층 점검 및 27대 검증 스위트 정비(<code>v1.3.1</code>)</strong>와 함께 <code>v1.3.0</code>의 <strong>자료 자동 백업 및 시점 복원 시스템</strong> 및 <strong>OS 매트릭스 ↔ 마법사 양방향 실시간 동기화</strong>가 안정적으로 제공됩니다.
+      <strong>현장 기사 워크플로우 고도화(일괄 연결 취소·프로필 저장 · Point and Print <code>0x0000011b</code> 복구 · 점진적 공개 UI · UI 회귀 테스트, <code>v1.5.0</code>)</strong>와 함께 <code>v1.4.0</code>의 <strong>다중 일괄 연결 타임라인 · 수동 IP 검증 · LAN PC 전용 필터 · CI 수정</strong>, <code>v1.3.1</code>의 <strong>Tauri WebView2 Lite · 2-PC 1:1/팀원 격리 공유</strong> 및 <code>v1.3.0</code>의 <strong>자료 자동 백업 및 시점 복원</strong>이 안정적으로 제공됩니다.
     </p>
     <ul style="margin: 0; padding-left: 20px;">
+      <li style="margin-bottom: 8px;">
+        <strong>다중 일괄 연결 실행 취소·프로필 저장 · Point and Print <code>0x0000011b</code> 복구 · 점진적 공개 UI (<code>v1.5.0</code>)</strong>: 일괄 실행 중 현재 항목 완료 후 안전 중단하는 취소 버튼(<code>#btn-batch-cancel</code> · <code>cancelled</code> 상태 분리)과 현재 공유폴더 큐를 <code>.location.json</code> 프로필로 저장하는 인라인 폼(<code>#btn-batch-save-profile</code>)을 추가했습니다. 또한 <strong>Point and Print(<code>0x0000011b</code> / <code>0x00000709</code>) 원클릭 호환 패치 및 기본 보안 원복</strong>(오류 감지 시 프린터 모달 자동 확장·일괄 실패 행 인라인 복구·작업 중 닫기 잠금), 보조 섹션 기본 접힘(Collapsible) 정돈 및 <code>npm run test:ui</code> · <strong>28대 무결성 검증 스위트</strong>를 추가했습니다.
+      </li>
+      <li style="margin-bottom: 8px;">
+        <strong>다중 공유폴더·프린터 일괄 연결 인터랙티브 타임라인(<code>BatchFieldSetupModal</code>) (<code>v1.4.0</code>)</strong>: 공유폴더와 공유 프린터(3단계 UNC/Spooler 점검·연결·기본 지정) <strong>실시간 서브 파이프라인</strong>, 100ms 경과 타이머, 클릭형 구간 점프 스트립, 상태 필터 탭(<code>전체</code>/<code>성공</code>/<code>실패</code>/<code>대기</code> + 빈 필터 자동 폴백), 전체 펼치기/접기, 단일/일괄 재시도 자격증명 가드, 유효 행 중복 드라이브 문자 충돌 차단, UNC/공유명 슬래시 정규화 및 완료 드라이브 <code>열기</code> 버튼을 제공합니다.
+      </li>
+      <li style="margin-bottom: 8px;">
+        <strong>수동 IP 공유PC 확인 · LAN PC 전용 필터 · 역할별 프린터 모달 탭 격리 · CI 발행 수정 (<code>v1.4.0</code>)</strong>: 수동 IP 확인 시 호스트 변경 잔류 상태(<code>probeResult</code>/<code>smartResult</code>/<code>autoSwitched</code>/<code>isolatedCodeNotice</code>)를 초기화하고, HP JetDirect(<code>NPI</code>)·모델명(<code>HP-Mxxx</code>)·노트북(HP/ASUS/Galaxy Book) 분류 정규식을 정교화했습니다. 역할별(<code>Host</code>/<code>Client</code>) 퀵바·프린터 모달 탭 격리(진행 중 닫기/<code>ESC</code> 잠금·피어 변경 시 잔류 목록 초기화·공유명 검증·<code>Enter</code> 제출) 및 <strong>GitHub Actions CI <code>electron-builder</code> v26 <code>--publish never</code> 암시적 발행 실패 수정</strong>을 완료했습니다.
+      </li>
       <li style="margin-bottom: 8px;">
         <strong>2-PC 1:1 상대 전용 격리(<code>single_peer</code>) &amp; 사무실 팀원 N명 개별 격리 공유(<code>multi_peer</code>) (<code>v1.3.1</code>)</strong>: 보안 계정 모드에서 지정한 상대 PC 1명 또는 팀원 N명에게 <code>ABPeer_*</code> 고유 계정·강력 암호를 자동 발급하고 멤버별 <code>전체</code>/<code>읽기</code> 권한 및 대상 PC 호스트명을 지정할 수 있습니다. <code>icacls /inheritance:r</code>로 상속을 끊고 <code>Everyone</code>·<code>Users</code>·<code>Authenticated Users</code>·<code>Guests</code>·<code>Anonymous</code>를 SMB/NTFS 양측에서 차단(시스템 루트 보호 가드·미사용 계정 자동 정리 포함)하며, USB <code>.portable.json</code> 호스트명 자동 매칭·<strong>23개 드라이브(<code>Z:</code>~<code>D:</code>) 다중 연결</strong>·<code>Error 1219</code> 사전 경고를 제공합니다.
       </li>
@@ -55,7 +64,7 @@
         <strong>네트워크 변경 자동 감지 &amp; 끊긴 드라이브 복구 · OS 매트릭스 4탭 개편 (<code>v1.3.1</code>)</strong>: 현장 점검 USB 환경에서 네트워크 대역/IP 변경을 자동 감지해 끊긴 드라이브를 원클릭 복구하고, OS 호환성 매트릭스를 1줄 핵심 상태 요약과 4개 목적별 하위 탭(빠른 진단·패치, 양단 비교, 보안 감사, 이력) 중심의 차분한 화면으로 개편했습니다.
       </li>
       <li style="margin-bottom: 8px;">
-        <strong>탐색된 LAN 공유 PC IP 바로가기(<code>.lnk</code>) 생성 · NAS 원격 <code>목록 조회</code> &amp; 심층 점검 버그 수정 (<code>v1.3.1</code>)</strong>: <code>탐색된 로컬 네트워크 공유 PC</code> 행에서 <code>IP 바로가기</code>(<code>\\IP</code>), <code>IP 열기</code>(탐색기), <code>\\IP\&lt;share&gt; 바로가기</code>를 즉시 만들 수 있으며, NAS 미확인 폴더 기본값 자동 채움을 제거하고 계정 인증 <code>목록 조회</code>·<code>Error 67</code> 진단 분리·WebView2 런타임 사전 확인·표준↔Lite 교차 업그레이드 정리를 반영했습니다. 또한 <code>portableStore.js</code> 호스트 정책 4필드 보존, <code>main.js</code> <code>scan-lan-peers</code>/<code>open-backup-folder</code>/장소 로케일 보강, <code>targetHostName</code> 정합성, PS 2.0 <code>NullString</code> 가드 및 27대 무결성 검증 스위트·문서 자동화를 완료했습니다.
+        <strong>탐색된 LAN 공유 PC IP 바로가기(<code>.lnk</code>) 생성 · NAS 원격 <code>목록 조회</code> &amp; 심층 점검 버그 수정 (<code>v1.3.1</code>)</strong>: <code>탐색된 로컬 네트워크 공유 PC</code> 행에서 <code>IP 바로가기</code>(<code>\\IP</code>), <code>IP 열기</code>(탐색기), <code>\\IP\&lt;share&gt; 바로가기</code>를 즉시 만들 수 있으며, NAS 미확인 폴더 기본값 자동 채움을 제거하고 계정 인증 <code>목록 조회</code>·<code>Error 67</code> 진단 분리·WebView2 런타임 사전 확인·표준↔Lite 교차 업그레이드 정리를 반영했습니다. 또한 <code>portableStore.js</code> 호스트 정책 4필드 보존, <code>main.js</code> <code>scan-lan-peers</code>/<code>open-backup-folder</code>/장소 로케일 보강, <code>targetHostName</code> 정합성, PS 2.0 <code>NullString</code> 가드 및 28대 무결성 검증 스위트·문서 자동화를 완료했습니다.
       </li>
       <li style="margin-bottom: 8px;">
         <strong>앱 하위 <code>backup</code> 폴더 자동 생성 및 전체 자료 AES-256-GCM 암호화 백업</strong>: 실행 폴더 하위 <code>backup</code> 디렉터리에 포터블 설정(<code>.portable.json</code>), 사용장소 프로필(<code>.location.json</code>), USB 오류 티켓(<code>troubleshootTickets</code>) 전체를 기존 AES-256-GCM 암호화 상태로 안전하게 스냅샷 저장합니다.
@@ -109,7 +118,7 @@
     </p>
     <p style="margin: 0 0 16px 0;">
       <a href="https://github.com/ahbiyout-all/AhBiShare-OneClick/releases/latest" target="_blank" rel="noopener noreferrer" style="display: inline-block; background: #4f46e5; color: #ffffff; padding: 12px 24px; border-radius: 8px; text-decoration: none; font-weight: 700; font-size: 15px;">
-        AhBi_Share_OneClick v1.3.1 공식 다운로드 (GitHub Releases)
+        AhBi_Share_OneClick v1.5.0 공식 다운로드 (GitHub Releases)
       </a>
     </p>
     <table style="width: 100%; border-collapse: collapse; font-size: 14px; margin: 0;">
@@ -122,27 +131,27 @@
       </thead>
       <tbody>
         <tr>
-          <td style="padding: 9px 12px; border: 1px solid #cbd5e1;"><code>AhBi_Share_OneClick_v1.3.1.exe</code></td>
+          <td style="padding: 9px 12px; border: 1px solid #cbd5e1;"><code>AhBi_Share_OneClick_v1.5.0.exe</code></td>
           <td style="padding: 9px 12px; border: 1px solid #cbd5e1;">Windows 10 / 11 (x64)</td>
           <td style="padding: 9px 12px; border: 1px solid #cbd5e1;">표준 단일 포터블 실행 파일 (Electron · 무설치 USB 휴대 실행)</td>
         </tr>
         <tr style="background: #f8fafc;">
-          <td style="padding: 9px 12px; border: 1px solid #cbd5e1;"><code>AhBi_Share_OneClick-Lite_v1.3.1.exe</code></td>
+          <td style="padding: 9px 12px; border: 1px solid #cbd5e1;"><code>AhBi_Share_OneClick-Lite_v1.5.0.exe</code></td>
           <td style="padding: 9px 12px; border: 1px solid #cbd5e1;">Windows 10 / 11 (x64, WebView2)</td>
           <td style="padding: 9px 12px; border: 1px solid #cbd5e1;"><strong>Tauri v2 WebView2</strong> 네이티브 초경량 포터블 (~6–8 MB 단일 EXE)</td>
         </tr>
         <tr>
-          <td style="padding: 9px 12px; border: 1px solid #cbd5e1;"><code>AhBi_Share_OneClick-Lite-Setup_v1.3.1.exe</code></td>
+          <td style="padding: 9px 12px; border: 1px solid #cbd5e1;"><code>AhBi_Share_OneClick-Lite-Setup_v1.5.0.exe</code></td>
           <td style="padding: 9px 12px; border: 1px solid #cbd5e1;">Windows 10 / 11 (x64, WebView2)</td>
           <td style="padding: 9px 12px; border: 1px solid #cbd5e1;"><strong>Tauri v2 WebView2</strong> 경량 Inno Setup 설치형 (WebView2 사전 확인·방화벽 등록)</td>
         </tr>
         <tr style="background: #f8fafc;">
-          <td style="padding: 9px 12px; border: 1px solid #cbd5e1;"><code>AhBi_Share_OneClick_Win7_v1.3.1.exe</code></td>
+          <td style="padding: 9px 12px; border: 1px solid #cbd5e1;"><code>AhBi_Share_OneClick_Win7_v1.5.0.exe</code></td>
           <td style="padding: 9px 12px; border: 1px solid #cbd5e1;">Windows 7 SP1 / 8 / 8.1 (x64)</td>
           <td style="padding: 9px 12px; border: 1px solid #cbd5e1;">구형 OS 전용 Electron 21 기반 호환 포터블 빌드</td>
         </tr>
         <tr>
-          <td style="padding: 9px 12px; border: 1px solid #cbd5e1;"><code>AhBi_Share_OneClick-Setup_v1.3.1.exe</code></td>
+          <td style="padding: 9px 12px; border: 1px solid #cbd5e1;"><code>AhBi_Share_OneClick-Setup_v1.5.0.exe</code></td>
           <td style="padding: 9px 12px; border: 1px solid #cbd5e1;">Windows 7 ~ 11 (x64)</td>
           <td style="padding: 9px 12px; border: 1px solid #cbd5e1;">표준 Electron Inno Setup 설치형 (시작 메뉴·바탕 화면·방화벽 자동 등록)</td>
         </tr>
@@ -156,10 +165,10 @@
       🏷️ 버전정보
     </h2>
     <ul style="margin: 0; padding-left: 20px;">
-      <li style="margin-bottom: 6px;"><strong>최신 버전</strong>: <code>v1.3.1</code> (Semantic Versioning: <code>MAJOR.MINOR.PATCH</code> 체계)</li>
-      <li style="margin-bottom: 6px;"><strong>릴리즈 구분</strong>: <code>PATCH</code> — 2-PC 1:1/팀원 격리 공유·Tauri WebView2 Lite 전환·한/영 다국어·MIT 고지·네트워크 감시/드라이브 복구·OS 매트릭스 4탭 개편·IP 바로가기·NAS 목록 조회·<code>portableStore</code>/<code>store.rs</code>/<code>preferredUsername</code>/NTFS 복구/구형 OS 매칭 심층 감사(Deep Audit) &amp; 27대 검증 스위트 정비 (<code>v1.3.0</code> 암호화 백업 &amp; 양방향 동기화 포함)</li>
-      <li style="margin-bottom: 6px;"><strong>릴리즈 일자</strong>: 2026-12-01</li>
-      <li style="margin-bottom: 6px;"><strong>배포 파일</strong>: <code>AhBi_Share_OneClick_v1.3.1.exe</code> · <code>AhBi_Share_OneClick-Lite_v1.3.1.exe</code> · <code>AhBi_Share_OneClick-Lite-Setup_v1.3.1.exe</code> · <code>AhBi_Share_OneClick_Win7_v1.3.1.exe</code> · <code>AhBi_Share_OneClick-Setup_v1.3.1.exe</code></li>
+      <li style="margin-bottom: 6px;"><strong>최신 버전</strong>: <code>v1.5.0</code> (Semantic Versioning: <code>MAJOR.MINOR.PATCH</code> 체계)</li>
+      <li style="margin-bottom: 6px;"><strong>릴리즈 구분</strong>: <code>MINOR</code> — 다중 일괄 연결 인터랙티브 타임라인 · 수동 IP 검증 · LAN PC 전용 필터 · 역할별 프린터/일괄 탭 격리 · GitHub Actions CI <code>--publish never</code> 발행 오류 수정 &amp; 심층 감사(Deep Audit) 보강 (<code>v1.3.1</code> Tauri WebView2 Lite &amp; 격리 공유 · <code>v1.3.0</code> 암호화 백업 포함)</li>
+      <li style="margin-bottom: 6px;"><strong>릴리즈 일자</strong>: 2026-12-19</li>
+      <li style="margin-bottom: 6px;"><strong>배포 파일</strong>: <code>AhBi_Share_OneClick_v1.5.0.exe</code> · <code>AhBi_Share_OneClick-Lite_v1.5.0.exe</code> · <code>AhBi_Share_OneClick-Lite-Setup_v1.5.0.exe</code> · <code>AhBi_Share_OneClick_Win7_v1.5.0.exe</code> · <code>AhBi_Share_OneClick-Setup_v1.5.0.exe</code></li>
       <li style="margin-bottom: 0;"><strong>보안 · 무결성</strong>: AES-256-GCM 암호화 저장소(<code>.portable.json</code> · <code>.location.json</code> · <code>backup/*.backup.json</code>), 공식 GitHub 도메인·Windows PE(<code>MZ</code>) 헤더 검증 자가 업데이트</li>
     </ul>
   </section>
@@ -199,13 +208,32 @@
     </h2>
 
     <div style="margin-bottom: 14px;">
+      <p style="margin: 0 0 4px 0; font-weight: 700; color: #312e81;">v1.5.0 (2026-12-19 · MINOR)</p>
+      <ul style="margin: 0; padding-left: 20px;">
+        <li>다중 일괄 연결 실행 취소(<code>#btn-batch-cancel</code> · <code>cancelled</code> 상태) 및 현재 큐 <code>.location.json</code> 프로필 즉시 저장(<code>#btn-batch-save-profile</code>) 추가</li>
+        <li>Point and Print(<code>0x0000011b</code> / <code>0x00000709</code>) 원클릭 호환 패치 및 기본 보안 원복 패널(오류 감지 자동 확장·실패 행 인라인 복구·작업 중 닫기 잠금) 추가</li>
+        <li>보조 진단·수동 UNC·프린터 큐·RPC 복구 섹션 점진적 공개(Collapsible) UI 정돈, <code>npm run test:ui</code> 회귀 테스트 및 28대 무결성 스위트 추가</li>
+      </ul>
+    </div>
+
+    <div style="margin-bottom: 14px;">
+      <p style="margin: 0 0 4px 0; font-weight: 700; color: #312e81;">v1.4.0 (2026-12-19 · MINOR)</p>
+      <ul style="margin: 0; padding-left: 20px;">
+        <li>다중 공유폴더·프린터 일괄 연결(<code>BatchFieldSetupModal</code>) 실시간 서브 파이프라인(공유폴더·프린터 3단계), 100ms 경과 타이머, 클릭형 구간 점프 스트립, 상태 필터 탭/폴백, 전체 펼치기/접기, 단일/일괄 재시도 자격증명 가드, 유효 행 중복 드라이브 문자 차단, UNC/공유명 슬래시 정규화 및 완료 드라이브 열기 버튼 추가</li>
+        <li>수동 IP 공유PC 사전 확인(잔류 상태 초기화) 및 LAN PC 전용 필터(<code>NPI</code>/<code>HP-Mxxx</code>/노트북 분류 정규식 정교화) 추가</li>
+        <li>역할별(<code>Host</code>/<code>Client</code>) 퀵바 &amp; 프린터 모달 탭 격리(<code>PrinterSharingModal</code>), 진행 중 닫기/<code>ESC</code>/배경 클릭 잠금, 피어 변경 시 잔류 목록 초기화, 공유명 검증, <code>Enter</code> 제출 및 다크 모드 대비 보강</li>
+        <li>GitHub Actions CI <code>electron-builder</code> v26 <code>--publish never</code> 명시 및 패키징 단계 <code>GH_TOKEN</code> 제거로 기존 릴리즈 충돌 취소 오류 해결</li>
+      </ul>
+    </div>
+
+    <div style="margin-bottom: 14px;">
       <p style="margin: 0 0 4px 0; font-weight: 700; color: #312e81;">v1.3.1 (2026-12-01 · PATCH)</p>
       <ul style="margin: 0; padding-left: 20px;">
         <li><strong>Lite 에디션(<code>AhBi_Share_OneClick-Lite_v1.3.1.exe</code> · <code>AhBi_Share_OneClick-Lite-Setup_v1.3.1.exe</code>) Tauri v2 WebView2 전환</strong> (~6–8 MB 단일 EXE · Standard와 100% 동일한 IPC/AES-256-GCM/자가 교체 호환)</li>
         <li>한국어/영어(<code>ko</code>/<code>en</code>) 실시간 전환, <strong>AhBiYout</strong> MIT 라이선스·<code>THIRD-PARTY-NOTICES.txt</code> 자동 생성 및 앱 내 <code>LicenseNoticesModal</code> 통합</li>
         <li>네트워크 변경 자동 감지 &amp; 끊긴 드라이브 원클릭 복구, OS 호환성 매트릭스 1줄 요약 + 4탭 차분한 UI 개편 및 탐색된 LAN 공유 PC <code>IP 바로가기</code>(<code>.lnk</code>) · <code>\\IP</code> 탐색기 열기 추가</li>
         <li><strong>2-PC 1:1 상대 전용 격리(<code>single_peer</code>) &amp; 팀원 N명 개별 격리(<code>multi_peer</code>)</strong>: <code>ABPeer_*</code> 자동 발급·NTFS 상속 제거·USB 호스트명 매칭·23개 드라이브(<code>Z:</code>~<code>D:</code>) 다중 연결·<code>Error 1219</code> 경고 추가</li>
-        <li>NAS 미확인 공유폴더 기본값 자동 채움 제거·자격증명 원격 <code>목록 조회</code>·<code>Error 67</code> 분리, <code>portableStore</code>/<code>store.rs</code> <code>strictSingleUser</code>·<code>preferredUsername</code> 교차 암호 차단·구형 OS USB 매칭·NTFS 상속 복구 등 심층 감사(Deep Audit) 수정 및 27대 무결성 스위트·문서 자동화 정비</li>
+        <li>NAS 미확인 공유폴더 기본값 자동 채움 제거·자격증명 원격 <code>목록 조회</code>·<code>Error 67</code> 분리, <code>portableStore</code>/<code>store.rs</code> <code>strictSingleUser</code>·<code>preferredUsername</code> 교차 암호 차단·구형 OS USB 매칭·NTFS 상속 복구 등 심층 감사(Deep Audit) 수정 및 28대 무결성 스위트·문서 자동화 정비</li>
       </ul>
     </div>
 

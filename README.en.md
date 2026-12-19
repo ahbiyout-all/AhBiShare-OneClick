@@ -1,6 +1,6 @@
-# AhBi_Share_OneClick v1.3.1
+# AhBi_Share_OneClick v1.5.0
 
-[![Version](https://img.shields.io/badge/version-v1.3.1-4f46e5?style=flat-square)](https://github.com/ahbiyout-all/AhBiShare-OneClick/releases/latest)
+[![Version](https://img.shields.io/badge/version-v1.5.0-4f46e5?style=flat-square)](https://github.com/ahbiyout-all/AhBiShare-OneClick/releases/latest)
 [![Platform](https://img.shields.io/badge/Windows-7%20SP1%20~%2011%2026H2%20(x64)-0284c7?style=flat-square)](#edition-overview)
 [![License](https://img.shields.io/badge/license-MIT-16a34a?style=flat-square)](LICENSE)
 [![Docs](https://img.shields.io/badge/docs-docs%2FREADME.md-0f766e?style=flat-square)](docs/README.md)
@@ -11,15 +11,15 @@
 
 ---
 
-## 📦 Edition Overview (`v1.3.1`)
+## 📦 Edition Overview (`v1.5.0`)
 
 | Deliverable | Target OS | Description |
 | :--- | :--- | :--- |
-| **`AhBi_Share_OneClick_v1.3.1.exe`** | Windows 10 / 11 (x64) | Standard standalone portable executable (Electron · zero-install USB use) |
-| **`AhBi_Share_OneClick-Lite_v1.3.1.exe`** | Windows 10 / 11 (x64, WebView2) | **Tauri v2 WebView2** ultra-lightweight native portable (~6–8 MB single EXE) |
-| **`AhBi_Share_OneClick-Lite-Setup_v1.3.1.exe`** | Windows 10 / 11 (x64, WebView2) | **Tauri v2 WebView2** Lite Inno Setup installer (with WebView2 runtime check) |
-| **`AhBi_Share_OneClick_Win7_v1.3.1.exe`** | Windows 7 SP1 / 8 / 8.1 (x64) | Legacy OS Electron 21 compatible portable build |
-| **`AhBi_Share_OneClick-Setup_v1.3.1.exe`** | Windows 7 ~ 11 (x64) | Standard Electron Inno Setup installer (shortcuts & Windows Firewall rules) |
+| **`AhBi_Share_OneClick_v1.5.0.exe`** | Windows 10 / 11 (x64) | Standard standalone portable executable (Electron · zero-install USB use) |
+| **`AhBi_Share_OneClick-Lite_v1.5.0.exe`** | Windows 10 / 11 (x64, WebView2) | **Tauri v2 WebView2** ultra-lightweight native portable (~6–8 MB single EXE) |
+| **`AhBi_Share_OneClick-Lite-Setup_v1.5.0.exe`** | Windows 10 / 11 (x64, WebView2) | **Tauri v2 WebView2** Lite Inno Setup installer (with WebView2 runtime check) |
+| **`AhBi_Share_OneClick_Win7_v1.5.0.exe`** | Windows 7 SP1 / 8 / 8.1 (x64) | Legacy OS Electron 21 compatible portable build |
+| **`AhBi_Share_OneClick-Setup_v1.5.0.exe`** | Windows 7 ~ 11 (x64) | Standard Electron Inno Setup installer (shortcuts & Windows Firewall rules) |
 
 ---
 
@@ -48,6 +48,9 @@
   - Auto-detects Windows OS locale (`localeHelper.js`) with instant Top Bar `KO / EN` switching and synchronized backend localized IPC messages.
   - Bundles `LICENSE`, `NOTICE`, and `THIRD-PARTY-NOTICES.md` (`AhBiYout` exclusive MIT copyright) into portable/installer builds with an offline **`LicenseNoticesModal`** viewer.
   - Checks GitHub Releases (REST API + fault-tolerant Atom/`expanded_assets` fallback), verifies official GitHub URLs and Windows PE (`MZ`) headers with cancel-race protection, enforces **USB write-safety (`wx` probes with `exit 4` guard, AV-lock safe `loadPortableData`)**, and **replaces and relaunches the running portable EXE** while preserving all user data.
+- **Field-Technician Workflows (`v1.5.0`)**:
+  - **Batch Multi-Share & Printer Setup (`BatchFieldSetupModal`)**: Interactive 3-step sub-pipelines, **clean mid-run Cancel (`#btn-batch-cancel`, `'cancelled'` status)**, **Save Queue to `.location.json` Profile (`#btn-batch-save-profile`)**, and collapsible progressive disclosure for secondary probe/printer sections.
+  - **Shared Printer & Point and Print (`0x0000011b` / `0x00000709`) Fix (`PrinterSharingModal`)**: One-click `rpc_printer_compat` / `rpc_printer_default` apply & restore, auto-expand on matching RPC errors, inline recovery inside failed batch printer rows, and busy-lock close/`Escape` guards.
 
 ---
 
@@ -57,19 +60,20 @@
 npm install
 npm run dev                  # Vite web dev server (http://localhost:3000)
 npm run lint                 # TypeScript type-check (tsc --noEmit)
+npm run test:ui              # UI workflow & Point and Print / regex / CSS safety regression tests
 npm run build                # Production bundle (dist/, Chromium 106 compatible)
-npm run verify               # 27-suite integrity, security, backup, sync, i18n, license, peer isolation, Tauri Lite & audit verifier
-npm run electron:build       # Standard portable & NSIS EXE (AhBi_Share_OneClick_v1.3.1.exe)
-npm run tauri:build:lite     # Tauri v2 WebView2 ultra-compact Lite portable EXE (AhBi_Share_OneClick-Lite_v1.3.1.exe, ~6–8 MB)
+npm run verify               # 28-suite integrity, security, backup, sync, i18n, license, peer isolation, Tauri Lite, field-workflow & audit verifier
+npm run electron:build       # Standard portable & NSIS EXE (AhBi_Share_OneClick_v1.5.0.exe)
+npm run tauri:build:lite     # Tauri v2 WebView2 ultra-compact Lite portable EXE (AhBi_Share_OneClick-Lite_v1.5.0.exe, ~6–8 MB)
 npm run electron:build:lite  # Alias for tauri:build:lite (builds Tauri WebView2 Lite portable EXE)
-npm run electron:build:win7  # Windows 7 SP1~8.1 portable EXE (AhBi_Share_OneClick_Win7_v1.3.1.exe)
+npm run electron:build:win7  # Windows 7 SP1~8.1 portable EXE (AhBi_Share_OneClick_Win7_v1.5.0.exe)
 npm run electron:build:all   # Build Standard (Electron) + Lite (Tauri WebView2) EXEs and compare file sizes
 npm run version:bump -- patch --summary "Summary" --note "Detail"  # SemVer sync + patch notes
 ```
 
-On Windows, running root `build.bat` verifies dependencies, executes `lint` and `verify`, builds Standard (Electron), Lite (Tauri WebView2), and Win 7 (Electron 21) portable EXEs plus Standard & Lite Inno Setup installers (`AhBi_Share_OneClick-Setup_v1.3.1.exe`, `AhBi_Share_OneClick-Lite-Setup_v1.3.1.exe`) with metadata-synced version suffixes, and opens the `release\` output folder.
+On Windows, running root `build.bat` verifies dependencies, executes `lint` and `verify`, builds Standard (Electron), Lite (Tauri WebView2), and Win 7 (Electron 21) portable EXEs plus Standard & Lite Inno Setup installers (`AhBi_Share_OneClick-Setup_v1.5.0.exe`, `AhBi_Share_OneClick-Lite-Setup_v1.5.0.exe`) with metadata-synced version suffixes, and opens the `release\` output folder.
 
-### Lite Edition (`AhBi_Share_OneClick-Lite_v1.3.1.exe`) Ultra-Compact Tauri WebView2 Architecture
+### Lite Edition (`AhBi_Share_OneClick-Lite_v1.5.0.exe`) Ultra-Compact Tauri WebView2 Architecture
 - **Eliminates Bundled Electron/Chromium**: Powered by **Tauri v2 (Rust)** and the Windows 10/11 system **Microsoft Edge WebView2 Runtime**, shrinking the standalone portable EXE from ~140 MB down to **~6–8 MB**. (Windows 7/8.1 continues to be served by the dedicated Electron 21 `Win7` build.)
 - **100% Feature & Data Parity**: `src/services/tauriBridgeShim.ts` transparently bridges all 33 Tauri IPC commands onto `window.ahbiShareElectron`, sharing identical `scrypt` + `AES-256-GCM` portable encryption, `ABSHARE://` tokens, 20-cap `<appDir>/backup` snapshots, daily logs, PowerShell 2.0/5.1 execution, LAN discovery, and GitHub portable self-replacement with Standard Electron builds.
 - **Self-Contained Portable Execution**: Manifest-elevated (`requireAdministrator`) with embedded legal notices (`LICENSE`, `NOTICE`, `THIRD-PARTY-NOTICES.md`) and `upgradedHostGuestUnblock.bat` fallback so the single EXE runs anywhere out of the box.
@@ -84,7 +88,8 @@ On Windows, running root `build.bat` verifies dependencies, executes `lint` and 
 ├── installer/setup.iss             # Inno Setup multi-file installer script (with Lite WebView2 runtime check)
 ├── scripts/
 │   ├── bump_version.js             # 3-tier SemVer bump + Tauri/Electron metadata & PATCH_NOTES.md auto-sync
-│   ├── verify_portable_release.js  # 27-suite integrity, security, backup, sync, i18n, peer isolation, Tauri Lite & audit verifier
+│   ├── verify_portable_release.js  # 28-suite integrity, security, backup, sync, i18n, peer isolation, Tauri Lite, field-workflow & audit verifier
+│   ├── verify_ui_workflows.js      # UI workflow regression tests (batch cancel, save-to-profile, 0x0000011b, regex & CSS safety)
 │   ├── build_lite_exe.js           # Standard (Electron) / Lite (Tauri WebView2) portable build orchestrator
 │   ├── build_win7_exe.js           # Windows 7 SP1~8.1 Electron 21 isolated build
 │   └── upgradedHostGuestUnblock.bat# Win 11 24H2–26H2 coexistence & blank-password/guest unblocker
@@ -108,7 +113,7 @@ On Windows, running root `build.bat` verifies dependencies, executes `lint` and 
 | Document | Purpose |
 | :--- | :--- |
 | [**`docs/README.md`**](docs/README.md) | Documentation hub & SemVer / verification quick reference |
-| [**`docs/PATCH_NOTES.md`**](docs/PATCH_NOTES.md) | Latest changes & full `v1.0.0`–`v1.3.1` patch notes (CI release notes source) |
+| [**`docs/PATCH_NOTES.md`**](docs/PATCH_NOTES.md) | Latest changes & full `v1.0.0`–`v1.5.0` patch notes (CI release notes source) |
 | [**`docs/VERSIONING.md`**](docs/VERSIONING.md) | Semantic Versioning (`MAJOR.MINOR.PATCH`) 3-tier policy |
 | [**`docs/github_release_post.md`**](docs/github_release_post.md) | GitHub Releases & repository technical overview |
 | [**`docs/github_release_guide.md`**](docs/github_release_guide.md) | Core Tree `.gitignore` rules & GitHub Actions CI release guide |
