@@ -7,16 +7,16 @@
 
 ## 1️⃣ [작성 모드 (서식 있는 텍스트)]
 
-# AhBiShare OneClick v1.3.1 — Windows 7~11 원클릭 공유폴더 · 자료 자동 백업 · 사용장소 프로필 유틸리티
+# AhBi_Share_OneClick v1.3.1 — Windows 7~11 원클릭 공유폴더 · 자료 자동 백업 · 사용장소 프로필 유틸리티
 
 ## 프로그램 소개
-**AhBiShare OneClick**은 Windows PC 간 폴더 공유 개설(메인 PC), 네트워크 드라이브 연결(클라이언트 PC), 사용장소별(사무실·집·현장) 설정 파일 저장 및 원클릭 일괄 적용, Windows 10·11 정책 불일치 자동 정렬, 그리고 Windows 7·8·8.1 구형 OS 호환 브릿지 및 오프라인 스크립트 생성을 클릭 한 번으로 해결하는 **무료 오픈소스 유틸리티**입니다.
+**AhBi_Share_OneClick**은 Windows PC 간 폴더 공유 개설(메인 PC), 네트워크 드라이브 연결(클라이언트 PC), 사용장소별(사무실·집·현장) 설정 파일 저장 및 원클릭 일괄 적용, Windows 10·11 정책 불일치 자동 정렬, 그리고 Windows 7·8·8.1 구형 OS 호환 브릿지 및 오프라인 스크립트 생성을 클릭 한 번으로 해결하는 **무료 오픈소스 유틸리티**입니다.
 
 ---
 
 ## ✨ 이번 업데이트 주요 내용 (v1.3.1 · 2026-12-01)
 - **Tauri v2 WebView2 Lite 전환 (~6–8 MB) · 한/영 다국어 · MIT 고지 모달 · 네트워크 감시 & 드라이브 복구 · OS 매트릭스 4탭 개편 · IP 바로가기 & 심층 점검 정비 (`v1.3.1 · PATCH`)**:
-  - **경량 Lite 에디션(`AhBiShare_OneClick-Lite_v1.3.1.exe` · `AhBiShare_OneClick-Lite-Setup_v1.3.1.exe`) Tauri v2 WebView2 전환**: Windows 10/11 시스템 Edge WebView2 런타임과 Rust 네이티브 코어(`src-tauri/` · `tauriBridgeShim.ts`)를 사용해 단일 실행 파일 용량을 ~6–8 MB로 대폭 줄였으며, Standard · Win 7 Electron 에디션과 동일한 AES-256-GCM 저장·백업·PowerShell·자가 교체 기능을 제공합니다.
+  - **경량 Lite 에디션(`AhBi_Share_OneClick-Lite_v1.3.1.exe` · `AhBi_Share_OneClick-Lite-Setup_v1.3.1.exe`) Tauri v2 WebView2 전환**: Windows 10/11 시스템 Edge WebView2 런타임과 Rust 네이티브 코어(`src-tauri/` · `tauriBridgeShim.ts`)를 사용해 단일 실행 파일 용량을 ~6–8 MB로 대폭 줄였으며, Standard · Win 7 Electron 에디션과 동일한 AES-256-GCM 저장·백업·PowerShell·자가 교체 기능을 제공합니다.
   - 상단 바 **한국어/영어(ko/en) 실시간 전환**, **AhBiYout** MIT 라이선스·`THIRD-PARTY-NOTICES.txt` 자동 생성·앱 내 **라이선스 및 오픈소스 고지 모달(`LicenseNoticesModal`)**을 통합했습니다.
   - 현장 점검 USB 환경용 **네트워크 변경 자동 감지 & 끊긴 드라이브 원클릭 복구**, **OS 호환성 매트릭스 1줄 핵심 요약 + 4개 목적별 하위 탭(여백·구분선 중심 차분한 UI)** 개편, 탐색된 로컬 네트워크 공유 PC의 **`IP 바로가기`(`.lnk`) · `IP 열기`(`\\IP`) · `\\IP\<share> 바로가기`**, NAS 계정 인증 **원격 공유폴더 `목록 조회`(`Error 67` 진단 분리)**를 추가했으며, **2-PC 1:1 상대 전용 격리(`single_peer`) & 사무실 팀원 N명 개별 격리 공유(`multi_peer`)**(`ABPeer_*` 자동 발급·멤버별 `전체`/`읽기` 권한 및 PC 지정·`icacls /inheritance:r` NTFS/SMB 차단·시스템 경로 가드·Node/Rust AES-256-GCM 암호화·USB 호스트명 자동 매칭·`Z:`~`D:` 23개 드라이브 다중 연결·`Error 1219` 경고), `portableStore`/`store.rs` `strictSingleUser` 정합성·`preferredUsername` 멤버별 자격증명 격리·구형 OS USB 매칭·`buildRestoreFolderInheritanceScript` 상속 복구·사전 검증 SAM/중복 검사·`main.js` `scan-lan-peers`/`open-backup-folder` 등 심층 감사(Deep Audit) 버그 수정·**27대 무결성 검증 스위트**·문서/블로거 HTML 자동화를 완료했습니다.
 - **자료 자동 백업 & 시점 복원 시스템 (`<appDir>/backup`) · OS 매트릭스 ↔ 마법사 양방향 동기화 (`v1.3.0 · MINOR`)**:
@@ -60,27 +60,27 @@
 ## 📦 배포 파일 안내 (5종)
 | 배포 파일명 | 권장 운영체제 | 설명 |
 | :--- | :--- | :--- |
-| **`AhBiShare_OneClick_v1.3.1.exe`** | Windows 10 / 11 (x64) | 표준 단일 포터블 실행 파일 (Electron · 무설치 USB 휴대 실행) |
-| **`AhBiShare_OneClick-Lite_v1.3.1.exe`** | Windows 10 / 11 (x64, WebView2) | **Tauri v2 WebView2** 네이티브 초경량 포터블 (~6–8 MB 단일 EXE) |
-| **`AhBiShare_OneClick-Lite-Setup_v1.3.1.exe`** | Windows 10 / 11 (x64, WebView2) | **Tauri v2 WebView2** 경량 Inno Setup 설치형 (WebView2 사전 확인) |
-| **`AhBiShare_OneClick_Win7_v1.3.1.exe`** | Windows 7 SP1 / 8 / 8.1 (x64) | 구형 OS 전용 Electron 21 기반 호환 포터블 빌드 |
-| **`AhBiShare_OneClick-Setup_v1.3.1.exe`** | Windows 7 ~ 11 (x64) | 표준 Electron Inno Setup 설치형 (바로가기 및 방화벽 자동 등록) |
+| **`AhBi_Share_OneClick_v1.3.1.exe`** | Windows 10 / 11 (x64) | 표준 단일 포터블 실행 파일 (Electron · 무설치 USB 휴대 실행) |
+| **`AhBi_Share_OneClick-Lite_v1.3.1.exe`** | Windows 10 / 11 (x64, WebView2) | **Tauri v2 WebView2** 네이티브 초경량 포터블 (~6–8 MB 단일 EXE) |
+| **`AhBi_Share_OneClick-Lite-Setup_v1.3.1.exe`** | Windows 10 / 11 (x64, WebView2) | **Tauri v2 WebView2** 경량 Inno Setup 설치형 (WebView2 사전 확인) |
+| **`AhBi_Share_OneClick_Win7_v1.3.1.exe`** | Windows 7 SP1 / 8 / 8.1 (x64) | 구형 OS 전용 Electron 21 기반 호환 포터블 빌드 |
+| **`AhBi_Share_OneClick-Setup_v1.3.1.exe`** | Windows 7 ~ 11 (x64) | 표준 Electron Inno Setup 설치형 (바로가기 및 방화벽 자동 등록) |
 
 ---
 
 ## 🖼️ 앱 미리보기 (스크린샷)
-> [이곳에 AhBiShare OneClick 메인 워크스페이스, 사용장소 프로필 바, 포터블 자동 교체 업데이트 확인창 실행 화면 캡처를 삽입하세요]
+> [이곳에 AhBi_Share_OneClick 메인 워크스페이스, 사용장소 프로필 바, 포터블 자동 교체 업데이트 확인창 실행 화면 캡처를 삽입하세요]
 
 ---
 
 ## 📥 공식 다운로드
-- 🔗 **[AhBiShare OneClick v1.3.1 공식 다운로드 (GitHub Releases)](https://github.com/ahbiyout-all/AhBiShare-OneClick/releases/latest)**
+- 🔗 **[AhBi_Share_OneClick v1.3.1 공식 다운로드 (GitHub Releases)](https://github.com/ahbiyout-all/AhBiShare-OneClick/releases/latest)**
 
 ---
 
 ## 🏷️ 버전 및 시스템 요구 사항
 - **현재 버전**: v1.3.1 (Semantic Versioning: `MAJOR.MINOR.PATCH`)
-- **배포 파일**: `AhBiShare_OneClick_v1.3.1.exe`, `AhBiShare_OneClick-Lite_v1.3.1.exe`, `AhBiShare_OneClick-Lite-Setup_v1.3.1.exe`, `AhBiShare_OneClick_Win7_v1.3.1.exe`, `AhBiShare_OneClick-Setup_v1.3.1.exe`
+- **배포 파일**: `AhBi_Share_OneClick_v1.3.1.exe`, `AhBi_Share_OneClick-Lite_v1.3.1.exe`, `AhBi_Share_OneClick-Lite-Setup_v1.3.1.exe`, `AhBi_Share_OneClick_Win7_v1.3.1.exe`, `AhBi_Share_OneClick-Setup_v1.3.1.exe`
 - **지원 운영체제**: Windows 7 SP1, Windows 8 / 8.1, Windows 10, Windows 11 (21H2 ~ 26H2, x64)
 - **실행 권한**: 관리자 권한 필수 (SMB 서비스, 방화벽 TCP 445·139 및 레지스트리 정책 적용)
 
@@ -97,7 +97,7 @@
 
 ## 📜 전체 업데이트 누적 이력
 - **v1.3.1 (2026-12-01 · PATCH)**
-  - **Lite 에디션(`AhBiShare_OneClick-Lite_v1.3.1.exe` · `AhBiShare_OneClick-Lite-Setup_v1.3.1.exe`) Tauri v2 WebView2 전환 (~6–8 MB 단일 EXE & 100% IPC/AES-256-GCM 호환)**
+  - **Lite 에디션(`AhBi_Share_OneClick-Lite_v1.3.1.exe` · `AhBi_Share_OneClick-Lite-Setup_v1.3.1.exe`) Tauri v2 WebView2 전환 (~6–8 MB 단일 EXE & 100% IPC/AES-256-GCM 호환)**
   - 한국어/영어(`ko`/`en`) 실시간 전환, **AhBiYout** MIT 라이선스·`THIRD-PARTY-NOTICES.txt` 자동 생성 및 앱 내 라이선스 고지 모달(`LicenseNoticesModal`) 통합
   - 네트워크 변경 자동 감지 & 끊긴 드라이브 원클릭 복구, OS 호환성 매트릭스 1줄 요약 + 4개 목적별 하위 탭 차분한 UI 개편 및 **탐색된 LAN 공유 PC IP 바로가기(`.lnk`) 생성 · `\\IP` 탐색기 열기** 추가
   - **2-PC 1:1 상대 전용 격리(`single_peer`) & 사무실 팀원 N명 개별 격리(`multi_peer`)**: `ABPeer_*` 계정/암호 자동 발급·NTFS 상속 제거·USB 호스트명 자동 매칭·23개 드라이브(`Z:`~`D:`) 다중 연결·`Error 1219` 충돌 경고 추가
@@ -129,7 +129,7 @@
   - GitHub Releases 업데이트 확인창 및 기존 포터블 종료·제거 후 새 포터블 자동 교체·재실행(Self-Replace) 기능 추가
   - Win 7 Chromium 106 CSS(`oklch()`) 호환성, PowerShell 2.0 가드, USB 루트 경로, 다운로드 스트림 취소 동기화 등 심층 오류 수정 및 저장소 Core Tree·문서 체계 정비
 - **v1.0.0 (2026-11-16 · MAJOR)**
-  - AhBiShare OneClick 단독 독립형 애플리케이션 정립 및 Win 7~11 전 세대 통합 지원
+  - AhBi_Share_OneClick 단독 독립형 애플리케이션 정립 및 Win 7~11 전 세대 통합 지원
   - 구형 OS 공유 2단계(메인·클라이언트) 통합 원클릭·오프라인 `.bat`/`.reg` 4종 키트·양방향 JSON 데이터 브릿지 추가
   - 표준·경량 Lite·Win 7 전용 포터블 EXE 및 Inno Setup 인스톨러·GitHub 실시간 업데이트 알림 구축
 
@@ -147,17 +147,17 @@ AhBiShare, 폴더공유, 윈도우공유, SMB공유, 네트워크드라이브, �
 ```html
 <div style="font-family: 'Malgun Gothic', 'Apple SD Gothic Neo', sans-serif; color: #1e293b; line-height: 1.75; max-width: 840px; margin: 0 auto; font-size: 15px;">
   <h2 style="color: #4338ca; border-bottom: 2px solid #4f46e5; padding-bottom: 12px; margin-bottom: 18px; line-height: 1.4;">
-    AhBiShare OneClick v1.3.1 — Windows 7~11 원클릭 공유폴더 · 자료 자동 백업 · 사용장소 프로필 유틸리티
+    AhBi_Share_OneClick v1.3.1 — Windows 7~11 원클릭 공유폴더 · 자료 자동 백업 · 사용장소 프로필 유틸리티
   </h2>
 
   <p style="margin-bottom: 18px;">
-    <strong>AhBiShare OneClick</strong>은 Windows PC 간 폴더 공유 개설(메인 PC), 네트워크 드라이브 연결(클라이언트 PC), 사용장소별(사무실·집·현장) 설정 파일 저장 및 원클릭 일괄 적용, Windows 10·11 정책 불일치 자동 정렬, 그리고 Windows 7·8·8.1 구형 OS 호환 브릿지 및 오프라인 스크립트 생성을 클릭 한 번으로 해결하는 <strong>무료 오픈소스 유틸리티</strong>입니다.
+    <strong>AhBi_Share_OneClick</strong>은 Windows PC 간 폴더 공유 개설(메인 PC), 네트워크 드라이브 연결(클라이언트 PC), 사용장소별(사무실·집·현장) 설정 파일 저장 및 원클릭 일괄 적용, Windows 10·11 정책 불일치 자동 정렬, 그리고 Windows 7·8·8.1 구형 OS 호환 브릿지 및 오프라인 스크립트 생성을 클릭 한 번으로 해결하는 <strong>무료 오픈소스 유틸리티</strong>입니다.
   </p>
 
   <div style="background: #eef2ff; border-left: 4px solid #4f46e5; border-radius: 6px; padding: 16px 18px; margin: 20px 0;">
     <h3 style="color: #312e81; margin: 0 0 10px 0; font-size: 17px;">✨ 이번 업데이트 주요 내용 (v1.3.1 · 2026-12-01)</h3>
     <ul style="margin: 0; padding-left: 20px;">
-      <li style="margin-bottom: 8px;"><strong>Tauri v2 WebView2 Lite 전환 (~6–8 MB) · 2-PC 1:1/팀원 격리 공유 · 한/영 다국어 · MIT 고지 모달 · 네트워크 감시 &amp; 드라이브 복구 · OS 매트릭스 4탭 개편 · IP 바로가기 · NAS 목록 조회 &amp; 심층 점검 (v1.3.1 · PATCH)</strong>: <strong>Lite 에디션(<code>AhBiShare_OneClick-Lite_v1.3.1.exe</code> · <code>AhBiShare_OneClick-Lite-Setup_v1.3.1.exe</code>)을 Electron에서 Tauri v2(Rust + 시스템 Edge WebView2)로 전환</strong>해 ~6–8 MB 초경량 단일 실행 파일과 100% 동일한 암호화·백업·PowerShell·자가 교체 호환성을 확보했습니다(Standard · Win 7 Electron 에디션 유지). 또한 보안 계정 모드에 <strong>2-PC 1:1 상대 전용 격리(<code>single_peer</code>) &amp; 사무실 팀원 N명 개별 격리(<code>multi_peer</code>)</strong>(<code>ABPeer_*</code> 계정/암호 자동 발급·멤버별 권한/PC 지정·<code>icacls /inheritance:r</code> NTFS/SMB 차단·시스템 경로 가드·Node/Rust AES-256-GCM 암호화·USB 호스트명 매칭·<code>Z:</code>~<code>D:</code> 23개 드라이브 다중 연결·<code>Error 1219</code> 경고), 상단 바 한국어/영어(<code>ko</code>/<code>en</code>) 실시간 전환, <strong>AhBiYout</strong> MIT 라이선스·<code>THIRD-PARTY-NOTICES.txt</code> 자동 생성 및 <code>LicenseNoticesModal</code>을 통합하고, <strong>네트워크 변경 자동 감지 &amp; 끊긴 드라이브 원클릭 복구</strong>, <strong>1줄 요약 + 4탭 차분한 OS 호환성 매트릭스 UI 개편</strong>, 탐색된 LAN 공유 PC의 <strong><code>IP 바로가기</code>(<code>.lnk</code>) · <code>IP 열기</code>(<code>\\IP</code>)</strong> 생성, NAS 계정 인증 <strong>원격 공유폴더 <code>목록 조회</code> 및 <code>Error 67</code> 진단 분리</strong>를 추가했으며, <code>portableStore</code>/<code>store.rs</code> <code>strictSingleUser</code> 정합성·<code>preferredUsername</code> 교차 암호 차단·구형 OS USB 매칭·NTFS 상속 복구·사전 검증 SAM/중복 검사·<code>main.js</code>/PS 2.0/인스톨러/매트릭스 심층 감사(Deep Audit) 수정·문서/블로거 HTML 자동화·<strong>27대 무결성 스위트</strong> 정비를 완료했습니다.</li>
+      <li style="margin-bottom: 8px;"><strong>Tauri v2 WebView2 Lite 전환 (~6–8 MB) · 2-PC 1:1/팀원 격리 공유 · 한/영 다국어 · MIT 고지 모달 · 네트워크 감시 &amp; 드라이브 복구 · OS 매트릭스 4탭 개편 · IP 바로가기 · NAS 목록 조회 &amp; 심층 점검 (v1.3.1 · PATCH)</strong>: <strong>Lite 에디션(<code>AhBi_Share_OneClick-Lite_v1.3.1.exe</code> · <code>AhBi_Share_OneClick-Lite-Setup_v1.3.1.exe</code>)을 Electron에서 Tauri v2(Rust + 시스템 Edge WebView2)로 전환</strong>해 ~6–8 MB 초경량 단일 실행 파일과 100% 동일한 암호화·백업·PowerShell·자가 교체 호환성을 확보했습니다(Standard · Win 7 Electron 에디션 유지). 또한 보안 계정 모드에 <strong>2-PC 1:1 상대 전용 격리(<code>single_peer</code>) &amp; 사무실 팀원 N명 개별 격리(<code>multi_peer</code>)</strong>(<code>ABPeer_*</code> 계정/암호 자동 발급·멤버별 권한/PC 지정·<code>icacls /inheritance:r</code> NTFS/SMB 차단·시스템 경로 가드·Node/Rust AES-256-GCM 암호화·USB 호스트명 매칭·<code>Z:</code>~<code>D:</code> 23개 드라이브 다중 연결·<code>Error 1219</code> 경고), 상단 바 한국어/영어(<code>ko</code>/<code>en</code>) 실시간 전환, <strong>AhBiYout</strong> MIT 라이선스·<code>THIRD-PARTY-NOTICES.txt</code> 자동 생성 및 <code>LicenseNoticesModal</code>을 통합하고, <strong>네트워크 변경 자동 감지 &amp; 끊긴 드라이브 원클릭 복구</strong>, <strong>1줄 요약 + 4탭 차분한 OS 호환성 매트릭스 UI 개편</strong>, 탐색된 LAN 공유 PC의 <strong><code>IP 바로가기</code>(<code>.lnk</code>) · <code>IP 열기</code>(<code>\\IP</code>)</strong> 생성, NAS 계정 인증 <strong>원격 공유폴더 <code>목록 조회</code> 및 <code>Error 67</code> 진단 분리</strong>를 추가했으며, <code>portableStore</code>/<code>store.rs</code> <code>strictSingleUser</code> 정합성·<code>preferredUsername</code> 교차 암호 차단·구형 OS USB 매칭·NTFS 상속 복구·사전 검증 SAM/중복 검사·<code>main.js</code>/PS 2.0/인스톨러/매트릭스 심층 감사(Deep Audit) 수정·문서/블로거 HTML 자동화·<strong>27대 무결성 스위트</strong> 정비를 완료했습니다.</li>
       <li style="margin-bottom: 8px;"><strong>자료 자동 백업 &amp; 시점 복원 시스템(<code>&lt;appDir&gt;/backup</code>) · OS 매트릭스 ↔ 마법사 양방향 동기화 (v1.3.0 · MINOR)</strong>: 실행 폴더 하위 <code>backup</code> 폴더에 포터블 설정(<code>.portable.json</code>)·사용장소 프로필(<code>.location.json</code>)·USB 오류 티켓 전체를 AES-256-GCM 암호화 상태로 자동/수동 백업하고, 삭제·변경·초기화·복원 직전 자동 안전 백업 및 최근 20개 스냅샷 회전 보관(<code>BACKUP_MAX_SNAPSHOTS = 20</code>)을 적용했습니다. 전용 <strong>백업·복원 모달(<code>BackupRestoreModal</code>)</strong>에서 목록 조회·필터·수동 백업 생성·원클릭 시점 복원·폴더 열기를 지원하며, 상단 바 및 실행 이력 화면에서 즉시 실행할 수 있습니다. 또한 <code>SyncAwarePolicyBadge</code>를 통해 이미 시스템 패치로 충족된 마법사 단계를 자동 완료·건너뛰기 처리합니다.</li>
       <li style="margin-bottom: 8px;"><strong>10대 보안 원복 감사 · 프로필 수정 · 사전 검증 · 스마트 인증 감지 · 탐색기 UNC 열기 · USB 쓰기 안전성 · USB 양방향 오류 전달 마법사 &amp; 7~17차 심층 점검 (v1.2.1)</strong>: 보안 원복 후 10개 핵심 항목 감사 보고서·항목별 색상 배지·<strong>전문가 레지스트리 좌우 비교 뷰</strong>, 저장된 <code>.location.json</code> <strong>프로필 직접 수정 에디터</strong>, <strong>일괄 적용 사전 검증 모달</strong>, 클라이언트 <strong>비밀번호 눈 아이콘 토글</strong>·<strong>5종 숫자 암호 프리셋</strong>·<strong>전 6개 탭 새로고침 버튼</strong>·<strong><code>ActiveShare</code> <code>탐색기에서 열기</code></strong>(<code>\\IP\공유명</code> UNC 바로 열기), 유효 IPv4 자동 <code>probeSmbTarget</code> <code>useEffect</code>·30초 TTL 캐시·자격증명 조합 제안·<code>1219</code> 세션 정리를 결합한 <strong>스마트 인증 감지(<code>detectSmartShareAuth</code> · <code>ShareAuthProbeBar</code>)</strong>, <strong>USB 쓰기 안전성 강화</strong>(쓰기 금지 비주입 검증·비파괴 <code>wx</code> 프로브·<code>atomicWriteBuffer</code>·<code>exit 4</code> 가드) 및 <strong>USB 양방향 오류 전달 &amp; 3단계 해결 마법사</strong>(기존 <code>AhBiShare_OneClick.portable.json</code> 내 <code>troubleshootTickets</code> 평문 마스킹 통합 저장 · 반대편 PC 자동 매칭 상단 배너 및 3단계 마법사 자동 오픈 · 수동 정리까지 이력 보존)를 도입했으며, 제17차 점검(<code>evaluateSmartAuthDecision</code> 엄격 준수·패널 억제 동기화·<code>pendingClientAuthMode</code> 배너 유지·<code>loadPortableData</code> AV 잠금 <code>.corrupt</code> 오인 격리 방지) 및 <code>IPC$</code> 오탐·<code>onBlur/onSubmit</code> 경합·구형 OS 토폴로지/방화벽/<code>.bat</code> <code>[char]34</code>/<code>Error 58</code>·모달 <code>onCloseRef</code>·업데이터 취소 경합·NTLM 복원 등 7~17차 심층 점검 오류를 수정했습니다.</li>
       <li style="margin-bottom: 8px;"><strong>실시간 작업 진행 모션창(WorkProgressModal) &amp; 6차 자아성찰 심층 점검 안정화 (v1.2.0 · MINOR)</strong>: 공유 개설·해제, 드라이브 연결·해제, OS 정책 변경·자동 정렬, 구형 OS 통합, 사용장소 일괄 적용, 보안 원복 등 주요 작업 11종에 <strong>듀얼 링 모션 · 실시간 단계 목록 · 경과 시간 표시창</strong>(실행 중 배경·포커스 잠금, 성공 1.5초 자동 닫힘, 오류 수동 확인)을 도입하고, <code>prefers-reduced-motion</code> 깜빡임 방지·만료 보안 원복/OS 패치 실패 판정·<code>validShares</code> 일괄 적용 인덱스 일치를 반영했습니다.</li>
@@ -182,27 +182,27 @@ AhBiShare, 폴더공유, 윈도우공유, SMB공유, 네트워크드라이브, �
     </thead>
     <tbody>
       <tr>
-        <td style="padding: 9px 12px; border: 1px solid #cbd5e1;"><code>AhBiShare_OneClick_v1.3.1.exe</code></td>
+        <td style="padding: 9px 12px; border: 1px solid #cbd5e1;"><code>AhBi_Share_OneClick_v1.3.1.exe</code></td>
         <td style="padding: 9px 12px; border: 1px solid #cbd5e1;">Windows 10 / 11 (x64)</td>
         <td style="padding: 9px 12px; border: 1px solid #cbd5e1;">표준 단일 포터블 실행 파일 (Electron · 무설치 USB 휴대 실행)</td>
       </tr>
       <tr style="background: #f8fafc;">
-        <td style="padding: 9px 12px; border: 1px solid #cbd5e1;"><code>AhBiShare_OneClick-Lite_v1.3.1.exe</code></td>
+        <td style="padding: 9px 12px; border: 1px solid #cbd5e1;"><code>AhBi_Share_OneClick-Lite_v1.3.1.exe</code></td>
         <td style="padding: 9px 12px; border: 1px solid #cbd5e1;">Windows 10 / 11 (x64, WebView2)</td>
         <td style="padding: 9px 12px; border: 1px solid #cbd5e1;"><strong>Tauri v2 WebView2</strong> 네이티브 초경량 포터블 (~6–8 MB 단일 EXE)</td>
       </tr>
       <tr>
-        <td style="padding: 9px 12px; border: 1px solid #cbd5e1;"><code>AhBiShare_OneClick-Lite-Setup_v1.3.1.exe</code></td>
+        <td style="padding: 9px 12px; border: 1px solid #cbd5e1;"><code>AhBi_Share_OneClick-Lite-Setup_v1.3.1.exe</code></td>
         <td style="padding: 9px 12px; border: 1px solid #cbd5e1;">Windows 10 / 11 (x64, WebView2)</td>
         <td style="padding: 9px 12px; border: 1px solid #cbd5e1;"><strong>Tauri v2 WebView2</strong> 경량 Inno Setup 설치형 (WebView2 사전 확인)</td>
       </tr>
       <tr style="background: #f8fafc;">
-        <td style="padding: 9px 12px; border: 1px solid #cbd5e1;"><code>AhBiShare_OneClick_Win7_v1.3.1.exe</code></td>
+        <td style="padding: 9px 12px; border: 1px solid #cbd5e1;"><code>AhBi_Share_OneClick_Win7_v1.3.1.exe</code></td>
         <td style="padding: 9px 12px; border: 1px solid #cbd5e1;">Windows 7 SP1 / 8 / 8.1 (x64)</td>
         <td style="padding: 9px 12px; border: 1px solid #cbd5e1;">구형 OS 전용 Electron 21 기반 호환 포터블 빌드</td>
       </tr>
       <tr>
-        <td style="padding: 9px 12px; border: 1px solid #cbd5e1;"><code>AhBiShare_OneClick-Setup_v1.3.1.exe</code></td>
+        <td style="padding: 9px 12px; border: 1px solid #cbd5e1;"><code>AhBi_Share_OneClick-Setup_v1.3.1.exe</code></td>
         <td style="padding: 9px 12px; border: 1px solid #cbd5e1;">Windows 7 ~ 11 (x64)</td>
         <td style="padding: 9px 12px; border: 1px solid #cbd5e1;">표준 Electron Inno Setup 설치형 (바로가기·방화벽 자동 등록)</td>
       </tr>
@@ -211,18 +211,18 @@ AhBiShare, 폴더공유, 윈도우공유, SMB공유, 네트워크드라이브, �
 
   <h3 style="color: #312e81; margin-top: 24px; font-size: 17px;">🖼️ 앱 미리보기 (스크린샷)</h3>
   <div style="background: #f8fafc; border: 1px dashed #94a3b8; border-radius: 10px; padding: 26px; text-align: center; margin: 12px 0 22px 0;">
-    <p style="margin: 0; color: #64748b; font-size: 13px;">[이곳에 AhBiShare OneClick 메인 화면 / 사용장소 프로필 바 / 포터블 자동 업데이트 창 스크린샷 이미지를 삽입하세요]</p>
+    <p style="margin: 0; color: #64748b; font-size: 13px;">[이곳에 AhBi_Share_OneClick 메인 화면 / 사용장소 프로필 바 / 포터블 자동 업데이트 창 스크린샷 이미지를 삽입하세요]</p>
   </div>
 
   <h3 style="color: #312e81; margin-top: 24px; font-size: 17px;">📥 공식 다운로드</h3>
   <p style="margin: 12px 0 22px 0;">
-    <a href="https://github.com/ahbiyout-all/AhBiShare-OneClick/releases/latest" target="_blank" rel="noopener noreferrer" style="display: inline-block; background: #4f46e5; color: #ffffff; padding: 12px 24px; border-radius: 8px; text-decoration: none; font-weight: bold;">AhBiShare OneClick v1.3.1 공식 다운로드 (GitHub Releases)</a>
+    <a href="https://github.com/ahbiyout-all/AhBiShare-OneClick/releases/latest" target="_blank" rel="noopener noreferrer" style="display: inline-block; background: #4f46e5; color: #ffffff; padding: 12px 24px; border-radius: 8px; text-decoration: none; font-weight: bold;">AhBi_Share_OneClick v1.3.1 공식 다운로드 (GitHub Releases)</a>
   </p>
 
   <h3 style="color: #312e81; margin-top: 24px; font-size: 17px;">🏷️ 버전 및 시스템 요구 사항</h3>
   <ul style="padding-left: 20px;">
     <li><strong>최신 버전</strong>: v1.3.1 (Semantic Versioning: MAJOR.MINOR.PATCH)</li>
-    <li><strong>배포 파일</strong>: <code>AhBiShare_OneClick_v1.3.1.exe</code> · <code>AhBiShare_OneClick-Lite_v1.3.1.exe</code> · <code>AhBiShare_OneClick-Lite-Setup_v1.3.1.exe</code> · <code>AhBiShare_OneClick_Win7_v1.3.1.exe</code> · <code>AhBiShare_OneClick-Setup_v1.3.1.exe</code></li>
+    <li><strong>배포 파일</strong>: <code>AhBi_Share_OneClick_v1.3.1.exe</code> · <code>AhBi_Share_OneClick-Lite_v1.3.1.exe</code> · <code>AhBi_Share_OneClick-Lite-Setup_v1.3.1.exe</code> · <code>AhBi_Share_OneClick_Win7_v1.3.1.exe</code> · <code>AhBi_Share_OneClick-Setup_v1.3.1.exe</code></li>
     <li><strong>운영체제</strong>: Windows 7 SP1, Windows 8 / 8.1, Windows 10, Windows 11 (21H2 ~ 26H2, x64)</li>
     <li><strong>실행 권한</strong>: 관리자 권한 필수 (SMB 서비스, 방화벽 TCP 445·139 및 레지스트리 정책 적용)</li>
   </ul>
@@ -239,7 +239,7 @@ AhBiShare, 폴더공유, 윈도우공유, SMB공유, 네트워크드라이브, �
   <h3 style="color: #312e81; margin-top: 24px; font-size: 17px;">📜 전체 업데이트 누적 이력</h3>
   <p style="margin-bottom: 6px;"><strong>v1.3.1 (2026-12-01 · PATCH)</strong></p>
   <ul style="padding-left: 20px; margin-top: 0;">
-    <li><strong>Lite 에디션(<code>AhBiShare_OneClick-Lite_v1.3.1.exe</code> · <code>AhBiShare_OneClick-Lite-Setup_v1.3.1.exe</code>) Tauri v2 WebView2 전환 (~6–8 MB 단일 EXE &amp; 100% IPC/AES-256-GCM 호환)</strong></li>
+    <li><strong>Lite 에디션(<code>AhBi_Share_OneClick-Lite_v1.3.1.exe</code> · <code>AhBi_Share_OneClick-Lite-Setup_v1.3.1.exe</code>) Tauri v2 WebView2 전환 (~6–8 MB 단일 EXE &amp; 100% IPC/AES-256-GCM 호환)</strong></li>
     <li>한국어/영어(<code>ko</code>/<code>en</code>) 실시간 전환, <strong>AhBiYout</strong> MIT 라이선스·<code>THIRD-PARTY-NOTICES.txt</code> 자동 생성 및 앱 내 <code>LicenseNoticesModal</code> 통합</li>
     <li>네트워크 변경 자동 감지 &amp; 끊긴 드라이브 복구, OS 호환성 매트릭스 1줄 요약 + 4탭 차분한 UI 개편 및 탐색된 LAN 공유 PC <code>IP 바로가기</code>(<code>.lnk</code>) · <code>\\IP</code> 탐색기 열기 추가</li>
     <li><strong>2-PC 1:1 상대 전용 격리(<code>single_peer</code>) &amp; 팀원 N명 개별 격리(<code>multi_peer</code>)</strong>: <code>ABPeer_*</code> 자동 발급·NTFS 상속 제거·USB 호스트명 매칭·23개 드라이브(<code>Z:</code>~<code>D:</code>) 다중 연결·<code>Error 1219</code> 경고 추가</li>
@@ -289,7 +289,7 @@ AhBiShare, 폴더공유, 윈도우공유, SMB공유, 네트워크드라이브, �
   </ul>
   <p style="margin-bottom: 6px;"><strong>v1.0.0 (2026-11-16 · MAJOR)</strong></p>
   <ul style="padding-left: 20px; margin-top: 0;">
-    <li>AhBiShare OneClick 단독 독립형 애플리케이션 출범 및 Win 7~11 전 세대 호환 파이프라인 정립</li>
+    <li>AhBi_Share_OneClick 단독 독립형 애플리케이션 출범 및 Win 7~11 전 세대 호환 파이프라인 정립</li>
     <li>구형 OS 공유 2단계(메인·클라이언트) 통합 원클릭 및 순정 Win 7 오프라인 <code>.bat</code>/<code>.reg</code> 4종 키트 생성기 추가</li>
     <li>Win 10·11 ⇄ Win 7·8 간 공유 설정 양방향 JSON 데이터 브릿지 동기화 기능 추가</li>
     <li>표준·경량 Lite·Win 7 전용 포터블 EXE 및 방화벽 자동 등록 Inno Setup 인스톨러 구축</li>

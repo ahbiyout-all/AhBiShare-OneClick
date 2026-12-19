@@ -1,6 +1,6 @@
-# 📚 AhBiShare OneClick 공식 문서 모음 (`docs/`)
+# 📚 AhBi_Share_OneClick 공식 문서 모음 (`docs/`)
 
-이 폴더는 **AhBiShare OneClick** (`v1.3.1`)의 GitHub 배포·릴리즈·운영·Google Blogger 홍보·패치 이력 및 Semantic Versioning 문서를 한곳에 모아 관리하기 위한 공식 문서 허브입니다.
+이 폴더는 **AhBi_Share_OneClick** (`v1.3.1`)의 GitHub 배포·릴리즈·운영·Google Blogger 홍보·패치 이력 및 Semantic Versioning 문서를 한곳에 모아 관리하기 위한 공식 문서 허브입니다.
 
 [⬅️ 루트 `README.md` (한국어)](../README.md) · [English README (`README.en.md`)](../README.en.md) · [최신 GitHub Releases (`v1.3.1`)](https://github.com/ahbiyout-all/AhBiShare-OneClick/releases/latest)
 

@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "Default capabilities for AhBiShare OneClick Lite main window",
+  "description": "Default capabilities for AhBi_Share_OneClick Lite main window",
   "windows": ["main"],
   "permissions": [
     "core:default",

@@ -190,7 +190,7 @@ export function buildLegacyScriptBundle(options: LegacyScriptOptions): LegacyScr
   const regApplyLines: string[] = [
     'Windows Registry Editor Version 5.00',
     '',
-    `; AhBiShare OneClick - ${osLabel} Cross-Generation Sharing Patch (Apply)`,
+    `; AhBi_Share_OneClick - ${osLabel} Cross-Generation Sharing Patch (Apply)`,
     `; Direction: ${dirLabel}`,
     '; Compatible with Windows 7 SP1 / 8 / 8.1 & Windows 10 / 11',
     '',
@@ -235,7 +235,7 @@ export function buildLegacyScriptBundle(options: LegacyScriptOptions): LegacyScr
   const regRollbackLines: string[] = [
     'Windows Registry Editor Version 5.00',
     '',
-    `; AhBiShare OneClick - ${osLabel} Security Restore (Rollback)`,
+    `; AhBi_Share_OneClick - ${osLabel} Security Restore (Rollback)`,
     `; Direction: ${dirLabel}`,
     '',
     '[HKEY_LOCAL_MACHINE\\SYSTEM\\CurrentControlSet\\Services\\LanmanServer\\Parameters]',
@@ -302,9 +302,9 @@ export function buildLegacyScriptBundle(options: LegacyScriptOptions): LegacyScr
   const applyBatLines: string[] = [
     '@echo off',
     'setlocal EnableExtensions',
-    'title AhBiShare OneClick - Legacy OS Sharing Apply - ' + osLabel,
+    'title AhBi_Share_OneClick - Legacy OS Sharing Apply - ' + osLabel,
     'echo ========================================================================',
-    'echo   AhBiShare OneClick - ' + osLabel + ' Legacy Sharing Apply',
+    'echo   AhBi_Share_OneClick - ' + osLabel + ' Legacy Sharing Apply',
     'echo   Direction: ' + dirLabel,
     'echo ========================================================================',
     'net session >nul 2>&1',
@@ -404,9 +404,9 @@ export function buildLegacyScriptBundle(options: LegacyScriptOptions): LegacyScr
   const rollbackBatLines: string[] = [
     '@echo off',
     'setlocal EnableExtensions',
-    'title AhBiShare OneClick - Legacy OS Sharing Rollback',
+    'title AhBi_Share_OneClick - Legacy OS Sharing Rollback',
     'echo ========================================================================',
-    'echo   AhBiShare OneClick - ' + osLabel + ' Security Rollback',
+    'echo   AhBi_Share_OneClick - ' + osLabel + ' Security Rollback',
     'echo ========================================================================',
     'net session >nul 2>&1',
     'if %errorlevel% neq 0 (',

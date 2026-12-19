@@ -605,6 +605,15 @@ function getDefaultMockPeers(): DiscoveredPeer[] {
       authModeHint: 'account',
       lastSeen: justNow,
     },
+    {
+      hostName: 'OFFICE-NAS',
+      ipAddress: '192.168.0.50',
+      latencyMs: 3,
+      smbPortOpen: true,
+      availableShares: ['Public', 'Backup'],
+      authModeHint: 'account',
+      lastSeen: justNow,
+    },
   ];
 }
 
@@ -4859,7 +4868,7 @@ Write-Output 'SMB_SESSION_CLEANED'
     const mounts = this.getSavedMounts();
     const snapshot = this.getPortableSnapshot();
     const bridgePayload = {
-      app: 'AhBiShare OneClick',
+      app: 'AhBi_Share_OneClick',
       version: APP_VERSION,
       exportedAt: new Date().toISOString(),
       shares,

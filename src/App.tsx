@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback, useRef } from 'react';
+import React, { useState, useEffect, useCallback, useRef, useMemo, Suspense } from 'react';
 import { Server, Laptop, Sun, Moon, ShieldAlert, Usb, AlertTriangle, Clock, RotateCcw, X, Zap, RefreshCw, FolderOpen, Archive } from 'lucide-react';
 import {
   RoleMode,
@@ -38,6 +38,8 @@ import {
   RestoreBackupResult,
   NetworkChangeEvent,
   OfflineDriveRecoveryPlan,
+  SharedPrinterInfo,
+  HealthCheckActionKey,
 } from '@/types/share';
 import { isElectronRuntime, shareBridge, sortPortableEntriesForClient } from '@/services/shareBridge';
 import { APP_VERSION } from '@/version';
@@ -53,23 +55,36 @@ import {
   reclassifyTroubleshootTicketOnRetryFailure,
   recomputeTroubleshootTicketStatus,
 } from '@/services/troubleshootPlaybook';
+import { evaluateSiteHealth } from '@/services/healthCheckMonitor';
+import { listLocalPrinters, setNetworkProfile } from '@/services/fieldToolsBridge';
 import { TopBar } from '@/components/TopBar';
 import { HostPanel } from '@/components/HostPanel';
 import { ClientPanel } from '@/components/ClientPanel';
-import { RollbackPanel } from '@/components/RollbackPanel';
-import { NetworkMatrixPanel } from '@/components/NetworkMatrixPanel';
-import { LegacySharingPanel } from '@/components/LegacySharingPanel';
 import { LocationProfileBar } from '@/components/LocationProfileBar';
-import { LocationManagerModal } from '@/components/LocationManagerModal';
-import { LocationPreflightModal } from '@/components/LocationPreflightModal';
 import { TroubleshootHandoffBanner } from '@/components/TroubleshootHandoffBanner';
-import { TroubleshootWizardModal } from '@/components/TroubleshootWizardModal';
-import { BackupRestoreModal } from '@/components/BackupRestoreModal';
-import { LicenseNoticesModal, LicenseModalTab } from '@/components/LicenseNoticesModal';
-import { DiagnosticsModal, SuggestedPingTarget } from './components/DiagnosticsModal';
-import { UpdateModal } from './components/UpdateModal';
+import { FieldTechQuickBar } from '@/components/FieldTechQuickBar';
 import { WorkProgressModal, ProgressJobState } from './components/WorkProgressModal';
+import type { LicenseModalTab } from '@/components/LicenseNoticesModal';
+import type { SuggestedPingTarget } from './components/DiagnosticsModal';
+import type { BatchFieldPreset } from '@/components/BatchFieldSetupModal';
 import { useI18n } from '@/i18n/I18nContext';
+
+const RollbackPanel = React.lazy(() => import('@/components/RollbackPanel').then((m) => ({ default: m.RollbackPanel })));
+const NetworkMatrixPanel = React.lazy(() => import('@/components/NetworkMatrixPanel').then((m) => ({ default: m.NetworkMatrixPanel })));
+const LegacySharingPanel = React.lazy(() => import('@/components/LegacySharingPanel').then((m) => ({ default: m.LegacySharingPanel })));
+const LocationManagerModal = React.lazy(() => import('@/components/LocationManagerModal').then((m) => ({ default: m.LocationManagerModal })));
+const LocationPreflightModal = React.lazy(() => import('@/components/LocationPreflightModal').then((m) => ({ default: m.LocationPreflightModal })));
+const TroubleshootWizardModal = React.lazy(() => import('@/components/TroubleshootWizardModal').then((m) => ({ default: m.TroubleshootWizardModal })));
+const BackupRestoreModal = React.lazy(() => import('@/components/BackupRestoreModal').then((m) => ({ default: m.BackupRestoreModal })));
+const LicenseNoticesModal = React.lazy(() => import('@/components/LicenseNoticesModal').then((m) => ({ default: m.LicenseNoticesModal })));
+const DiagnosticsModal = React.lazy(() => import('./components/DiagnosticsModal').then((m) => ({ default: m.DiagnosticsModal })));
+const UpdateModal = React.lazy(() => import('./components/UpdateModal').then((m) => ({ default: m.UpdateModal })));
+const QuickStartFieldWizard = React.lazy(() => import('@/components/QuickStartFieldWizard').then((m) => ({ default: m.QuickStartFieldWizard })));
+const PrinterSharingModal = React.lazy(() => import('@/components/PrinterSharingModal').then((m) => ({ default: m.PrinterSharingModal })));
+const HealthCheckModal = React.lazy(() => import('@/components/HealthCheckModal').then((m) => ({ default: m.HealthCheckModal })));
+const SiteReportModal = React.lazy(() => import('@/components/SiteReportModal').then((m) => ({ default: m.SiteReportModal })));
+const NetworkProfileSelectModal = React.lazy(() => import('@/components/NetworkProfileSelectModal').then((m) => ({ default: m.NetworkProfileSelectModal })));
+const BatchFieldSetupModal = React.lazy(() => import('@/components/BatchFieldSetupModal').then((m) => ({ default: m.BatchFieldSetupModal })));
 import {
   checkForUpdates,
   clearSkippedUpdateTag,
@@ -88,6 +103,7 @@ interface ActivityEntry {
 }
 
 const NETWORK_WATCH_STORAGE_KEY = 'ahbishare_network_watch_enabled';
+const NETWORK_PROFILE_PROMPT_DISMISSED_KEY = 'ahbishare_net_profile_prompt_dismissed_v1';
 
 const INITIAL_PROGRESS_JOB: ProgressJobState = {
   isOpen: false,
@@ -137,6 +153,20 @@ export const App: React.FC = () => {
   const [backupModalOpen, setBackupModalOpen] = useState(false);
   const [licenseModalOpen, setLicenseModalOpen] = useState(false);
   const [licenseModalTab, setLicenseModalTab] = useState<LicenseModalTab>('mit');
+  const [quickStartOpen, setQuickStartOpen] = useState(false);
+  const [printerModalOpen, setPrinterModalOpen] = useState(false);
+  const [healthModalOpen, setHealthModalOpen] = useState(false);
+  const [reportModalOpen, setReportModalOpen] = useState(false);
+  const [batchSetupOpen, setBatchSetupOpen] = useState(false);
+  const [batchPreset, setBatchPreset] = useState<BatchFieldPreset | null>(null);
+  const [localPrinters, setLocalPrinters] = useState<SharedPrinterInfo[]>([]);
+  const [spoolerRunning, setSpoolerRunning] = useState<boolean | null>(null);
+  const [healthAutoIntervalSec, setHealthAutoIntervalSec] = useState<number>(60);
+  const [healthCheckTick, setHealthCheckTick] = useState<number>(0);
+  const [isHealthChecking, setIsHealthChecking] = useState(false);
+  const [networkProfilePromptOpen, setNetworkProfilePromptOpen] = useState(false);
+  const [isApplyingNetworkProfile, setIsApplyingNetworkProfile] = useState(false);
+  const profilePromptEvaluatedRef = useRef(false);
   const netInfoRef = useRef(netInfo);
   netInfoRef.current = netInfo;
   const [toastMessage, setToastMessage] = useState<string | null>(null);
@@ -984,6 +1014,25 @@ export const App: React.FC = () => {
         setPeers(found);
         const pol = await shareBridge.inspectOsNetworkPolicy(info);
         setPolicyStatus(pol);
+        if (!profilePromptEvaluatedRef.current) {
+          profilePromptEvaluatedRef.current = true;
+          let dismissed = false;
+          try {
+            dismissed = window.sessionStorage.getItem(NETWORK_PROFILE_PROMPT_DISMISSED_KEY) === '1';
+          } catch {}
+          const normProfile = String(pol?.networkProfile || '').trim().toLowerCase();
+          const isUnselectedProfile =
+            !normProfile ||
+            normProfile === 'unknown' ||
+            normProfile === 'undefined' ||
+            normProfile === 'none' ||
+            normProfile === 'unidentified' ||
+            normProfile === '미지정' ||
+            normProfile === '알 수 없음';
+          if (isUnselectedProfile && !dismissed) {
+            setNetworkProfilePromptOpen(true);
+          }
+        }
         await syncAllMatrixAndWizardState({
           netInfoSnap: info,
           policy: pol,
@@ -4513,6 +4562,87 @@ export const App: React.FC = () => {
     [applyLocationProfileToWorkspace, runPreflightCheckForProfile, showToast, tx]
   );
 
+  const siteHealthReport = useMemo(
+    () =>
+      evaluateSiteHealth({
+        netInfo,
+        shares,
+        mounts,
+        policyStatus,
+        printers: localPrinters,
+        spoolerRunning,
+        nowMs: nowMs + healthCheckTick * 0,
+      }),
+    [netInfo, shares, mounts, policyStatus, localPrinters, spoolerRunning, nowMs, healthCheckTick]
+  );
+
+  const healthCheckInFlightRef = useRef(false);
+
+  const handleRunSiteHealthCheck = useCallback(async () => {
+    if (healthCheckInFlightRef.current) return;
+    healthCheckInFlightRef.current = true;
+    setIsHealthChecking(true);
+    try {
+      const [printerRes, pol] = await Promise.all([
+        listLocalPrinters(),
+        shareBridge.inspectOsNetworkPolicy(netInfoRef.current),
+      ]);
+      if (pol) {
+        setPolicyStatus(pol);
+      }
+      if (printerRes.success) {
+        setLocalPrinters(printerRes.printers);
+        setSpoolerRunning(printerRes.spoolerRunning);
+      }
+      setHealthCheckTick((t) => t + 1);
+    } catch {
+      // Keep previous snapshot on transient polling failures
+    } finally {
+      healthCheckInFlightRef.current = false;
+      setIsHealthChecking(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!healthAutoIntervalSec || healthAutoIntervalSec <= 0) return;
+    const timer = window.setInterval(() => {
+      if (busyOpsRef.current || refreshTabInFlightRef.current) return;
+      void handleRunSiteHealthCheck();
+    }, healthAutoIntervalSec * 1000);
+    return () => window.clearInterval(timer);
+  }, [healthAutoIntervalSec, handleRunSiteHealthCheck]);
+
+  const handleHealthCheckAction = useCallback(
+    (action: HealthCheckActionKey) => {
+      switch (action) {
+        case 'open_diagnostics':
+          void handleOpenDiagnostics();
+          break;
+        case 'open_matrix':
+          setActiveSection('matrix');
+          break;
+        case 'open_printer':
+          setPrinterModalOpen(true);
+          break;
+        case 'open_wizard':
+          setQuickStartOpen(true);
+          break;
+        case 'reconnect_drives':
+          void handleRecoverAllOfflineDrives();
+          break;
+        case 'open_host':
+          setActiveSection('workspace');
+          setRoleMode('host');
+          break;
+        case 'open_client':
+          setActiveSection('workspace');
+          setRoleMode('client');
+          break;
+      }
+    },
+    [handleOpenDiagnostics, handleRecoverAllOfflineDrives]
+  );
+
   return (
     <div className={`${isEmbedded ? 'min-h-full' : 'min-h-screen'} flex flex-col bg-slate-50 dark:bg-[#0F172A] text-slate-900 dark:text-slate-100`}>
       <TopBar
@@ -4579,6 +4709,27 @@ export const App: React.FC = () => {
             </button>
           </div>
         </div>
+
+        <FieldTechQuickBar
+          healthReport={siteHealthReport}
+          sharedPrinterCount={localPrinters.filter((p) => p.isShared || p.isNetworkConnection).length}
+          printerMode={activeSection === 'workspace' ? (roleMode === 'host' ? 'share' : 'connect') : 'both'}
+          onOpenQuickStart={() => setQuickStartOpen(true)}
+          onOpenBatchSetup={
+            activeSection === 'workspace' && roleMode === 'client'
+              ? () => {
+                  setBatchPreset(null);
+                  setBatchSetupOpen(true);
+                }
+              : undefined
+          }
+          onOpenPrinterSharing={() => setPrinterModalOpen(true)}
+          onOpenHealthCheck={() => {
+            setHealthModalOpen(true);
+            void handleRunSiteHealthCheck();
+          }}
+          onOpenSiteReport={() => setReportModalOpen(true)}
+        />
 
         {netInfo.isElectron && !netInfo.isAdmin && (
           <div className="px-4 py-3 rounded-xl border border-amber-500/40 bg-amber-500/10 text-xs text-amber-800 dark:text-amber-300 flex items-center gap-2.5">
@@ -4820,6 +4971,7 @@ export const App: React.FC = () => {
         })()}
 
         {activeSection === 'workspace' && roleMode === 'host' && (
+          <div key="tab-host" className="ahbi-tab-enter">
           <HostPanel
             netInfo={netInfo}
             shares={shares}
@@ -4841,9 +4993,11 @@ export const App: React.FC = () => {
             onOpenTroubleshootWizard={() => handleOpenTroubleshootWizard()}
             onToggleBlockEmptyPasswordAccounts={handleToggleBlockEmptyPasswordAccounts}
           />
+          </div>
         )}
 
         {activeSection === 'workspace' && roleMode === 'client' && (
+          <div key="tab-client" className="ahbi-tab-enter">
           <ClientPanel
             peers={peers}
             mounts={mounts}
@@ -4895,10 +5049,17 @@ export const App: React.FC = () => {
             onRecoverAllOfflineDrives={handleRecoverAllOfflineDrives}
             onCleanAllOfflineDrives={handleCleanAllOfflineDrives}
             onFillDriveForPassword={handleFillDriveForPassword}
+            onOpenBatchMount={(preset) => {
+              setBatchPreset(preset);
+              setBatchSetupOpen(true);
+            }}
           />
+          </div>
         )}
 
         {activeSection === 'matrix' && (
+          <div key="tab-matrix" className="ahbi-tab-enter">
+          <Suspense fallback={<div className="py-12 text-center text-xs text-slate-500 dark:text-slate-400">{tx('패널을 불러오는 중...', 'Loading panel...')}</div>}>
           <NetworkMatrixPanel
             netInfo={netInfo}
             policyStatus={policyStatus}
@@ -4933,9 +5094,13 @@ export const App: React.FC = () => {
             troubleshootMatch={troubleshootMatch}
             onOpenTroubleshootWizard={handleOpenTroubleshootWizard}
           />
+          </Suspense>
+          </div>
         )}
 
         {activeSection === 'legacy' && (
+          <div key="tab-legacy" className="ahbi-tab-enter">
+          <Suspense fallback={<div className="py-12 text-center text-xs text-slate-500 dark:text-slate-400">{tx('패널을 불러오는 중...', 'Loading panel...')}</div>}>
           <LegacySharingPanel
             netInfo={netInfo}
             policyStatus={policyStatus}
@@ -4977,6 +5142,8 @@ export const App: React.FC = () => {
             onOpenTroubleshootWizard={() => handleOpenTroubleshootWizard()}
             onNotify={showToast}
           />
+          </Suspense>
+          </div>
         )}
 
         {activeSection === 'logs' && (
@@ -5070,6 +5237,7 @@ export const App: React.FC = () => {
         )}
 
         {activeSection === 'rollback' && (
+          <Suspense fallback={<div className="py-12 text-center text-xs text-slate-500 dark:text-slate-400">{tx('패널을 불러오는 중...', 'Loading panel...')}</div>}>
           <RollbackPanel
             netInfo={netInfo}
             policyStatus={policyStatus}
@@ -5084,6 +5252,7 @@ export const App: React.FC = () => {
             onRestoreDefaults={handleSyncMatchedPolicies}
             onNotify={showToast}
           />
+          </Suspense>
         )}
       </main>
 
@@ -5100,7 +5269,7 @@ export const App: React.FC = () => {
         <div className="max-w-6xl mx-auto flex flex-col gap-3">
           <div className="flex flex-wrap items-center justify-between gap-4">
             <span className="tabular-data font-medium text-slate-700 dark:text-slate-300">
-              AhBiShare OneClick v{APP_VERSION} · Copyright © 2026 AhBiYout. All rights reserved.
+              AhBi_Share_OneClick v{APP_VERSION} · Copyright © 2026 AhBiYout. All rights reserved.
             </span>
             <div className="flex flex-wrap items-center gap-4">
               <button
@@ -5190,153 +5359,302 @@ export const App: React.FC = () => {
         </div>
       </footer>
 
-      <DiagnosticsModal
-        isOpen={diagOpen}
-        isLoading={diagLoading}
-        checks={diagChecks}
-        defaultTargetHost={activeTargetHost || clientDraft.targetHost || peers[0]?.ipAddress || ''}
-        defaultShareName={clientDraft.shareName || 'AhBiShared'}
-        activeErrorCode={diagErrorText}
-        failedErrorText={diagErrorText}
-        suggestedTargets={suggestedTargets}
-        policyStatus={policyStatus}
-        onOpenMatrix={() => setActiveSection('matrix')}
-        onSwitchToAccountMode={() => {
-          setClientDraft((prev) => ({ ...prev, authMode: 'account' }));
-          setPendingClientAuthMode({ key: String(Date.now()), authMode: 'account' });
-          setRoleMode('client');
-          setActiveSection('workspace');
-          showToast(tx('보안 계정 모드로 전환되었습니다. 계정 정보를 확인하고 연결을 실행하세요.', 'Switched to Secure Account mode. Verify your credentials and connect.'));
-        }}
-        onPingHost={handlePingHost}
-        onClose={() => {
-          setDiagOpen(false);
-          setDiagErrorText(null);
-        }}
-        onRerun={() => void handleOpenDiagnostics(diagErrorText || undefined)}
-      />
+      <Suspense fallback={null}>
+        {diagOpen && (
+          <DiagnosticsModal
+            isOpen={diagOpen}
+            isLoading={diagLoading}
+            checks={diagChecks}
+            defaultTargetHost={activeTargetHost || clientDraft.targetHost || peers[0]?.ipAddress || ''}
+            defaultShareName={clientDraft.shareName || 'AhBiShared'}
+            activeErrorCode={diagErrorText}
+            failedErrorText={diagErrorText}
+            suggestedTargets={suggestedTargets}
+            policyStatus={policyStatus}
+            onOpenMatrix={() => setActiveSection('matrix')}
+            onSwitchToAccountMode={() => {
+              setClientDraft((prev) => ({ ...prev, authMode: 'account' }));
+              setPendingClientAuthMode({ key: String(Date.now()), authMode: 'account' });
+              setRoleMode('client');
+              setActiveSection('workspace');
+              showToast(tx('보안 계정 모드로 전환되었습니다. 계정 정보를 확인하고 연결을 실행하세요.', 'Switched to Secure Account mode. Verify your credentials and connect.'));
+            }}
+            onPingHost={handlePingHost}
+            onClose={() => {
+              setDiagOpen(false);
+              setDiagErrorText(null);
+            }}
+            onRerun={() => void handleOpenDiagnostics(diagErrorText || undefined)}
+          />
+        )}
 
-      <UpdateModal
-        isOpen={updateModalOpen}
-        currentVersion={APP_VERSION}
-        release={latestRelease}
-        osBuild={policyStatus?.osBuild || netInfo.osBuild}
-        isRechecking={isCheckingUpdates}
-        onRecheck={() => void runUpdateCheck(true)}
-        onSkipVersion={(tag) => {
-          skipUpdateTag(tag);
-          showToast(
-            tx(
-              `${tag} 버전 자동 알림을 건너뜁니다. 상단/하단 버튼에서 언제든 다시 확인할 수 있습니다.`,
-              `Skipped auto-notifications for ${tag}. You can re-check anytime from the header or footer.`
-            )
-          );
-        }}
-        onClose={() => setUpdateModalOpen(false)}
-      />
+        {updateModalOpen && (
+          <UpdateModal
+            isOpen={updateModalOpen}
+            currentVersion={APP_VERSION}
+            release={latestRelease}
+            osBuild={policyStatus?.osBuild || netInfo.osBuild}
+            isRechecking={isCheckingUpdates}
+            onRecheck={() => void runUpdateCheck(true)}
+            onSkipVersion={(tag) => {
+              skipUpdateTag(tag);
+              showToast(
+                tx(
+                  `${tag} 버전 자동 알림을 건너뜁니다. 상단/하단 버튼에서 언제든 다시 확인할 수 있습니다.`,
+                  `Skipped auto-notifications for ${tag}. You can re-check anytime from the header or footer.`
+                )
+              );
+            }}
+            onClose={() => setUpdateModalOpen(false)}
+          />
+        )}
 
-      <LocationManagerModal
-        isOpen={locationModalOpen}
-        initialTab={locationModalTab}
-        initialEditProfileId={locationModalEditProfileId}
-        netInfo={netInfo}
-        profiles={locationProfiles}
-        storageDirectory={locationStorageDir}
-        activeProfile={activeLocationProfile}
-        hostDraft={hostDraft}
-        activeShares={shares}
-        clientDraft={clientDraft}
-        mountedDrives={mounts}
-        isBatchApplying={isLocationBatchApplying}
-        onClose={() => {
-          setLocationModalOpen(false);
-          setLocationModalEditProfileId(null);
-        }}
-        onSelectFolder={shareBridge.selectFolder}
-        onSaveProfile={handleSaveLocationProfile}
-        onLoadProfileForEdit={handleLoadLocationProfileForEdit}
-        onUpdateProfile={handleUpdateLocationProfile}
-        onSelectProfile={async (id) => {
-          await handleSelectLocationProfile(id);
-          setLocationModalOpen(false);
-          setLocationModalEditProfileId(null);
-        }}
-        onBatchApplyProfile={handleBatchApplyLocation}
-        onExportProfile={handleExportLocationProfile}
-        onImportJsonFile={handleImportLocationJson}
-        onDeleteProfile={handleDeleteLocationProfile}
-      />
+        {locationModalOpen && (
+          <LocationManagerModal
+            isOpen={locationModalOpen}
+            initialTab={locationModalTab}
+            initialEditProfileId={locationModalEditProfileId}
+            netInfo={netInfo}
+            profiles={locationProfiles}
+            storageDirectory={locationStorageDir}
+            activeProfile={activeLocationProfile}
+            hostDraft={hostDraft}
+            activeShares={shares}
+            clientDraft={clientDraft}
+            mountedDrives={mounts}
+            isBatchApplying={isLocationBatchApplying}
+            onClose={() => {
+              setLocationModalOpen(false);
+              setLocationModalEditProfileId(null);
+            }}
+            onSelectFolder={shareBridge.selectFolder}
+            onSaveProfile={handleSaveLocationProfile}
+            onLoadProfileForEdit={handleLoadLocationProfileForEdit}
+            onUpdateProfile={handleUpdateLocationProfile}
+            onSelectProfile={async (id) => {
+              await handleSelectLocationProfile(id);
+              setLocationModalOpen(false);
+              setLocationModalEditProfileId(null);
+            }}
+            onBatchApplyProfile={handleBatchApplyLocation}
+            onExportProfile={handleExportLocationProfile}
+            onImportJsonFile={handleImportLocationJson}
+            onDeleteProfile={handleDeleteLocationProfile}
+          />
+        )}
 
-      <LocationPreflightModal
-        isOpen={preflightModalOpen}
-        isChecking={preflightChecking}
-        isExecuting={isLocationBatchApplying}
-        profile={preflightTargetProfile}
-        report={preflightReport}
-        onClose={() => {
-          preflightSeqRef.current += 1;
-          setPreflightChecking(false);
-          setPreflightModalOpen(false);
-        }}
-        onRerun={() => {
-          if (!preflightTargetProfile) return;
-          void (async () => {
-            const fresh = await shareBridge.loadLocationProfile(preflightTargetProfile.profileId);
-            const target = fresh.success && fresh.profile ? fresh.profile : preflightTargetProfile;
-            await runPreflightCheckForProfile(target);
-          })();
-        }}
-        onEditProfile={(profileId) => {
-          preflightSeqRef.current += 1;
-          setPreflightChecking(false);
-          setPreflightModalOpen(false);
-          setLocationModalTab('manage');
-          setLocationModalEditProfileId(profileId);
-          setLocationModalOpen(true);
-        }}
-        onConfirmExecute={() => {
-          if (!preflightTargetProfile) return;
-          void executeBatchApplyLocation(preflightTargetProfile, preflightReport);
-        }}
-      />
+        {preflightModalOpen && (
+          <LocationPreflightModal
+            isOpen={preflightModalOpen}
+            isChecking={preflightChecking}
+            isExecuting={isLocationBatchApplying}
+            profile={preflightTargetProfile}
+            report={preflightReport}
+            onClose={() => {
+              preflightSeqRef.current += 1;
+              setPreflightChecking(false);
+              setPreflightModalOpen(false);
+            }}
+            onRerun={() => {
+              if (!preflightTargetProfile) return;
+              void (async () => {
+                const fresh = await shareBridge.loadLocationProfile(preflightTargetProfile.profileId);
+                const target = fresh.success && fresh.profile ? fresh.profile : preflightTargetProfile;
+                await runPreflightCheckForProfile(target);
+              })();
+            }}
+            onEditProfile={(profileId) => {
+              preflightSeqRef.current += 1;
+              setPreflightChecking(false);
+              setPreflightModalOpen(false);
+              setLocationModalTab('manage');
+              setLocationModalEditProfileId(profileId);
+              setLocationModalOpen(true);
+            }}
+            onConfirmExecute={() => {
+              if (!preflightTargetProfile) return;
+              void executeBatchApplyLocation(preflightTargetProfile, preflightReport);
+            }}
+          />
+        )}
 
-      <TroubleshootWizardModal
-        isOpen={troubleshootWizardOpen}
-        tickets={troubleshootTickets}
-        selectedTicketId={selectedTroubleshootTicketId}
-        matchResult={troubleshootMatch}
-        netInfo={netInfo}
-        writeProtected={portableStatus.writeProtected}
-        policyStatus={policyStatus}
-        lastPatchResult={lastPatchResult}
-        pendingHostTask={myPendingHostTask}
-        onOpenMatrix={() => {
-          setTroubleshootWizardOpen(false);
-          setActiveSection('matrix');
-        }}
-        onTriggerReboot={handleTriggerReboot}
-        onSelectTicket={setSelectedTroubleshootTicketId}
-        onClose={() => setTroubleshootWizardOpen(false)}
-        onExecuteStep={handleExecuteTroubleshootStep}
-        onSkipStep={handleSkipTroubleshootStep}
-        onVerifyTargetReachability={handleVerifyTroubleshootTarget}
-        onMarkResolved={handleMarkTroubleshootResolved}
-        onDeleteTicket={handleDeleteTroubleshootTicket}
-        onClearResolved={handleClearResolvedTroubleshootTickets}
-      />
+        {troubleshootWizardOpen && (
+          <TroubleshootWizardModal
+            isOpen={troubleshootWizardOpen}
+            tickets={troubleshootTickets}
+            selectedTicketId={selectedTroubleshootTicketId}
+            matchResult={troubleshootMatch}
+            netInfo={netInfo}
+            writeProtected={portableStatus.writeProtected}
+            policyStatus={policyStatus}
+            lastPatchResult={lastPatchResult}
+            pendingHostTask={myPendingHostTask}
+            onOpenMatrix={() => {
+              setTroubleshootWizardOpen(false);
+              setActiveSection('matrix');
+            }}
+            onTriggerReboot={handleTriggerReboot}
+            onSelectTicket={setSelectedTroubleshootTicketId}
+            onClose={() => setTroubleshootWizardOpen(false)}
+            onExecuteStep={handleExecuteTroubleshootStep}
+            onSkipStep={handleSkipTroubleshootStep}
+            onVerifyTargetReachability={handleVerifyTroubleshootTarget}
+            onMarkResolved={handleMarkTroubleshootResolved}
+            onDeleteTicket={handleDeleteTroubleshootTicket}
+            onClearResolved={handleClearResolvedTroubleshootTickets}
+          />
+        )}
 
-      <BackupRestoreModal
-        isOpen={backupModalOpen}
-        status={backupStatus}
-        isLoading={backupLoading}
-        currentHostname={netInfo.hostname}
-        onClose={() => setBackupModalOpen(false)}
-        onRefresh={refreshBackupStatus}
-        onCreateManualBackup={handleCreateManualBackup}
-        onRestoreBackup={handleRestoreBackup}
-        onDeleteBackup={handleDeleteBackup}
-        onOpenBackupFolder={handleOpenBackupFolder}
-      />
+        {backupModalOpen && (
+          <BackupRestoreModal
+            isOpen={backupModalOpen}
+            status={backupStatus}
+            isLoading={backupLoading}
+            currentHostname={netInfo.hostname}
+            onClose={() => setBackupModalOpen(false)}
+            onRefresh={refreshBackupStatus}
+            onCreateManualBackup={handleCreateManualBackup}
+            onRestoreBackup={handleRestoreBackup}
+            onDeleteBackup={handleDeleteBackup}
+            onOpenBackupFolder={handleOpenBackupFolder}
+          />
+        )}
+
+        {licenseModalOpen && (
+          <LicenseNoticesModal
+            isOpen={licenseModalOpen}
+            initialTab={licenseModalTab}
+            onClose={() => setLicenseModalOpen(false)}
+            onOpenPackagedFolder={
+              netInfo.isElectron ? () => shareBridge.openLicenseFolder() : undefined
+            }
+            onNotify={showToast}
+          />
+        )}
+
+        {quickStartOpen && (
+          <QuickStartFieldWizard
+            isOpen={quickStartOpen}
+            netInfo={netInfo}
+            activeShareCount={shares.length}
+            mountedDriveCount={mounts.length}
+            healthReport={siteHealthReport}
+            onClose={() => setQuickStartOpen(false)}
+            onGoHost={() => {
+              setActiveSection('workspace');
+              setRoleMode('host');
+            }}
+            onGoClient={() => {
+              setActiveSection('workspace');
+              setRoleMode('client');
+            }}
+            onOpenPrinterSharing={() => setPrinterModalOpen(true)}
+            onOpenMatrix={() => setActiveSection('matrix')}
+            onOpenHealthCheck={() => {
+              setHealthModalOpen(true);
+              void handleRunSiteHealthCheck();
+            }}
+            onOpenSiteReport={() => setReportModalOpen(true)}
+          />
+        )}
+
+        {printerModalOpen && (
+          <PrinterSharingModal
+            isOpen={printerModalOpen}
+            peers={peers}
+            defaultHost={clientDraft.targetHost || peers[0]?.ipAddress || ''}
+            initialTab={activeSection === 'workspace' && roleMode === 'host' ? 'share' : 'connect'}
+            viewMode={activeSection === 'workspace' ? (roleMode === 'host' ? 'share' : 'connect') : 'both'}
+            onClose={() => setPrinterModalOpen(false)}
+            onPrintersChanged={(list, spRunning) => {
+              setLocalPrinters(list);
+              setSpoolerRunning(spRunning);
+            }}
+            onNotify={showToast}
+          />
+        )}
+
+        {batchSetupOpen && (
+          <BatchFieldSetupModal
+            isOpen={batchSetupOpen}
+            peers={peers}
+            existingMounts={mounts}
+            portableShares={portableShares}
+            defaultHost={clientDraft.targetHost || peers[0]?.ipAddress || ''}
+            initialBatchPreset={batchPreset}
+            onClose={() => {
+              setBatchSetupOpen(false);
+              setBatchPreset(null);
+            }}
+            onCompleted={() => {
+              void handleRefreshTab({ scanLan: false, inspectPolicy: false, tabLabel: tx('다중 일괄 연결', 'Batch Connect') });
+            }}
+            onNotify={showToast}
+          />
+        )}
+
+        {healthModalOpen && (
+          <HealthCheckModal
+            isOpen={healthModalOpen}
+            report={siteHealthReport}
+            isChecking={isHealthChecking}
+            autoIntervalSec={healthAutoIntervalSec}
+            onChangeAutoInterval={setHealthAutoIntervalSec}
+            onRunNow={() => void handleRunSiteHealthCheck()}
+            onAction={handleHealthCheckAction}
+            onClose={() => setHealthModalOpen(false)}
+          />
+        )}
+
+        {reportModalOpen && (
+          <SiteReportModal
+            isOpen={reportModalOpen}
+            netInfo={netInfo}
+            shares={shares}
+            mounts={mounts}
+            policyStatus={policyStatus}
+            healthReport={siteHealthReport}
+            printers={localPrinters}
+            onClose={() => setReportModalOpen(false)}
+            onNotify={showToast}
+          />
+        )}
+
+        {networkProfilePromptOpen && (
+          <NetworkProfileSelectModal
+            isOpen={networkProfilePromptOpen}
+            currentProfile={String(policyStatus?.networkProfile || '')}
+            isApplying={isApplyingNetworkProfile}
+            onSelect={(category) => {
+              void (async () => {
+                setIsApplyingNetworkProfile(true);
+                try {
+                  const res = await setNetworkProfile(category);
+                  showToast(res.message);
+                  if (res.success) {
+                    try {
+                      window.sessionStorage.setItem(NETWORK_PROFILE_PROMPT_DISMISSED_KEY, '1');
+                    } catch {}
+                    setNetworkProfilePromptOpen(false);
+                    try {
+                      const refreshedPol = await shareBridge.inspectOsNetworkPolicy(netInfoRef.current);
+                      setPolicyStatus(refreshedPol);
+                    } catch {}
+                  }
+                } finally {
+                  setIsApplyingNetworkProfile(false);
+                }
+              })();
+            }}
+            onSkip={() => {
+              try {
+                window.sessionStorage.setItem(NETWORK_PROFILE_PROMPT_DISMISSED_KEY, '1');
+              } catch {}
+              setNetworkProfilePromptOpen(false);
+            }}
+          />
+        )}
+      </Suspense>
 
       <WorkProgressModal
         job={progressJob}
@@ -5344,16 +5662,6 @@ export const App: React.FC = () => {
         onOpenDiagnostics={(errText) => {
           void handleOpenDiagnostics(errText);
         }}
-      />
-
-      <LicenseNoticesModal
-        isOpen={licenseModalOpen}
-        initialTab={licenseModalTab}
-        onClose={() => setLicenseModalOpen(false)}
-        onOpenPackagedFolder={
-          netInfo.isElectron ? () => shareBridge.openLicenseFolder() : undefined
-        }
-        onNotify={showToast}
       />
 
       <input

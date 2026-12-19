@@ -1,5 +1,5 @@
 /**
- * AhBiShare OneClick - Windows 7 SP1 ~ 8.1 Compatible Portable EXE Builder (Legacy Electron v21 Profile)
+ * AhBi_Share_OneClick - Windows 7 SP1 ~ 8.1 Compatible Portable EXE Builder (Legacy Electron v21 Profile)
  * Usage: node scripts/build_win7_exe.js
  */
 const { execFileSync } = require('child_process');
@@ -52,7 +52,7 @@ function main() {
 
   runStep(npmCmd, ['run', 'build'], 'Building production frontend assets (dist/)');
 
-  const outFileName = `AhBiShare_OneClick_Win7_v${ver}.exe`;
+  const outFileName = `AhBi_Share_OneClick_Win7_v${ver}.exe`;
   runStep(
     npxCmd,
     ['electron-builder', '--config', 'build-config-win7.json', '--win', 'portable', '--x64', ...extraWinArgs],

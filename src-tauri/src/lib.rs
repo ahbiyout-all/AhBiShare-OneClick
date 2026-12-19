@@ -518,14 +518,14 @@ pub fn run() {
             let host_name = net::get_local_hostname();
             let summary = if init_locale == "en" {
                 format!(
-                    "AhBiShare OneClick Lite v{} started (mode: {}, path: {})",
+                    "AhBi_Share_OneClick Lite v{} started (mode: {}, path: {})",
                     ver,
                     loc.mode,
                     loc.directory.display()
                 )
             } else {
                 format!(
-                    "AhBiShare OneClick Lite v{} 시작 (모드: {}, 경로: {})",
+                    "AhBi_Share_OneClick Lite v{} 시작 (모드: {}, 경로: {})",
                     ver,
                     loc.mode,
                     loc.directory.display()
@@ -608,5 +608,5 @@ pub fn run() {
             set_app_locale,
         ])
         .run(tauri::generate_context!())
-        .expect("error while running AhBiShare OneClick Lite");
+        .expect("error while running AhBi_Share_OneClick Lite");
 }

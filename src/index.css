@@ -50,11 +50,403 @@ body {
   animation: ahbi-ring-ccw 2.4s linear infinite;
 }
 
+@layer base {
+  button:not(:disabled),
+  [role="button"]:not([aria-disabled="true"]) {
+    transition-property: transform, box-shadow, background-color, border-color, color, opacity;
+    transition-duration: 160ms;
+    transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  button:not(:disabled):active,
+  [role="button"]:not([aria-disabled="true"]):active {
+    transform: translateY(1px) scale(0.985);
+  }
+
+  button:focus-visible,
+  [role="button"]:focus-visible {
+    outline: 2px solid rgba(99, 102, 241, 0.65);
+    outline-offset: 2px;
+  }
+}
+
+@keyframes ahbi-btn-sheen {
+  0% {
+    transform: translateX(-140%) skewX(-18deg);
+  }
+  100% {
+    transform: translateX(260%) skewX(-18deg);
+  }
+}
+
+@keyframes ahbi-btn-busy-sweep {
+  0% {
+    transform: translateX(-145%) skewX(-22deg);
+    opacity: 0.25;
+  }
+  20% {
+    opacity: 1;
+  }
+  80% {
+    opacity: 1;
+  }
+  100% {
+    transform: translateX(255%) skewX(-22deg);
+    opacity: 0.25;
+  }
+}
+
+@keyframes ahbi-btn-busy-ribbon {
+  0% {
+    transform: translateX(-105%);
+  }
+  100% {
+    transform: translateX(265%);
+  }
+}
+
+@keyframes ahbi-btn-busy-glow {
+  0%,
+  100% {
+    box-shadow: 0 3px 12px rgba(79, 70, 229, 0.34), inset 0 1px 0 rgba(255, 255, 255, 0.16);
+  }
+  50% {
+    box-shadow: 0 5px 20px rgba(56, 189, 248, 0.42), 0 0 0 2px rgba(129, 140, 248, 0.26), inset 0 1px 0 rgba(255, 255, 255, 0.28);
+  }
+}
+
+@keyframes ahbi-btn-pop {
+  0% {
+    transform: scale(0.96);
+  }
+  55% {
+    transform: scale(1.035);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+@keyframes ahbi-btn-icon-nudge {
+  0% {
+    transform: translateX(0) scale(1);
+  }
+  50% {
+    transform: translateX(2px) scale(1.08);
+  }
+  100% {
+    transform: translateX(0) scale(1);
+  }
+}
+
+.ahbi-btn-primary {
+  position: relative;
+  overflow: hidden;
+  isolation: isolate;
+  box-shadow: 0 2px 6px rgba(79, 70, 229, 0.22);
+  transition: transform 180ms cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 180ms cubic-bezier(0.22, 1, 0.36, 1),
+    background-color 160ms ease,
+    opacity 160ms ease;
+}
+
+.ahbi-btn-primary > * {
+  position: relative;
+  z-index: 1;
+}
+
+.ahbi-btn-primary::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 55%;
+  height: 100%;
+  background: linear-gradient(
+    90deg,
+    rgba(255, 255, 255, 0) 0%,
+    rgba(255, 255, 255, 0.28) 50%,
+    rgba(255, 255, 255, 0) 100%
+  );
+  transform: translateX(-140%) skewX(-18deg);
+  pointer-events: none;
+  z-index: -1;
+}
+
+.ahbi-btn-primary:hover:not(:disabled) {
+  transform: translateY(-1.5px);
+  box-shadow: 0 6px 16px rgba(79, 70, 229, 0.32), 0 2px 4px rgba(15, 23, 42, 0.12);
+}
+
+.ahbi-btn-primary:hover:not(:disabled)::after {
+  animation: ahbi-btn-sheen 720ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.ahbi-btn-primary:hover:not(:disabled) > svg {
+  animation: ahbi-btn-icon-nudge 360ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.ahbi-btn-primary:active:not(:disabled) {
+  transform: translateY(0.5px) scale(0.978);
+  box-shadow: 0 1px 4px rgba(79, 70, 229, 0.25);
+}
+
+.ahbi-btn-emerald {
+  box-shadow: 0 2px 6px rgba(5, 150, 105, 0.24);
+}
+
+.ahbi-btn-emerald:hover:not(:disabled) {
+  box-shadow: 0 6px 16px rgba(5, 150, 105, 0.34), 0 2px 4px rgba(15, 23, 42, 0.12);
+}
+
+.ahbi-btn-amber {
+  box-shadow: 0 2px 6px rgba(217, 119, 6, 0.24);
+}
+
+.ahbi-btn-amber:hover:not(:disabled) {
+  box-shadow: 0 6px 16px rgba(217, 119, 6, 0.34), 0 2px 4px rgba(15, 23, 42, 0.12);
+}
+
+.ahbi-btn-secondary {
+  transition: transform 160ms cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 160ms cubic-bezier(0.22, 1, 0.36, 1),
+    background-color 150ms ease,
+    border-color 150ms ease,
+    color 150ms ease;
+}
+
+.ahbi-btn-secondary:hover:not(:disabled) {
+  transform: translateY(-1px);
+  box-shadow: 0 3px 10px rgba(15, 23, 42, 0.08);
+}
+
+.ahbi-btn-secondary:active:not(:disabled) {
+  transform: translateY(0.5px) scale(0.982);
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.06);
+}
+
+.ahbi-btn-danger:hover:not(:disabled) {
+  transform: translateY(-0.5px);
+  box-shadow: 0 3px 10px rgba(225, 29, 72, 0.18);
+}
+
+.ahbi-btn-danger:active:not(:disabled) {
+  transform: translateY(0.5px) scale(0.98);
+}
+
+.ahbi-btn-icon-spin > svg {
+  transition: transform 280ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.ahbi-btn-icon-spin:hover:not(:disabled) > svg {
+  transform: rotate(35deg) scale(1.08);
+}
+
+.ahbi-btn-icon-pop > svg {
+  transition: transform 220ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.ahbi-btn-icon-pop:hover:not(:disabled) > svg {
+  transform: scale(1.14);
+}
+
+.ahbi-btn-busy {
+  position: relative;
+  overflow: hidden;
+  isolation: isolate;
+}
+
+.ahbi-btn-busy::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 68%;
+  height: 100%;
+  background: linear-gradient(
+    90deg,
+    rgba(255, 255, 255, 0) 0%,
+    rgba(186, 230, 253, 0.16) 24%,
+    rgba(255, 255, 255, 0.38) 50%,
+    rgba(186, 230, 253, 0.18) 76%,
+    rgba(255, 255, 255, 0) 100%
+  );
+  transform: translateX(-145%) skewX(-22deg);
+  animation: ahbi-btn-busy-sweep 1.45s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+  pointer-events: none;
+  z-index: -1;
+}
+
+.ahbi-btn-busy > * {
+  position: relative;
+  z-index: 1;
+}
+
+.ahbi-btn-busy-wave {
+  position: relative;
+  overflow: hidden;
+  isolation: isolate;
+  cursor: progress !important;
+  animation: ahbi-btn-busy-glow 1.9s ease-in-out infinite;
+}
+
+.ahbi-btn-primary.ahbi-btn-busy-wave:disabled {
+  opacity: 0.96;
+}
+
+.ahbi-btn-busy-wave::after {
+  content: '';
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  width: 46%;
+  height: 3px;
+  border-radius: 9999px;
+  background: linear-gradient(
+    90deg,
+    rgba(255, 255, 255, 0) 0%,
+    rgba(125, 211, 252, 0.85) 45%,
+    rgba(255, 255, 255, 0.95) 60%,
+    rgba(125, 211, 252, 0) 100%
+  );
+  transform: translateX(-105%);
+  animation: ahbi-btn-busy-ribbon 1.55s cubic-bezier(0.45, 0, 0.25, 1) infinite;
+  pointer-events: none;
+  z-index: 2;
+}
+
+.ahbi-btn-busy-wave:hover:not(:disabled)::after {
+  animation: ahbi-btn-busy-ribbon 1.55s cubic-bezier(0.45, 0, 0.25, 1) infinite;
+}
+
+.ahbi-btn-spinner {
+  position: relative;
+  display: inline-block;
+  width: 16px;
+  height: 16px;
+  border-radius: 9999px;
+  border: 2px solid rgba(255, 255, 255, 0.28);
+  border-top-color: #ffffff;
+  border-right-color: rgba(186, 230, 253, 0.9);
+  animation: ahbi-ring-cw 0.78s linear infinite;
+  flex-shrink: 0;
+  box-sizing: border-box;
+}
+
+.ahbi-btn-spinner::before {
+  content: '';
+  position: absolute;
+  inset: 2px;
+  border-radius: 9999px;
+  border: 1.5px solid transparent;
+  border-bottom-color: rgba(186, 230, 253, 0.95);
+  border-left-color: rgba(255, 255, 255, 0.55);
+  animation: ahbi-ring-ccw 1.15s linear infinite;
+  box-sizing: border-box;
+}
+
+.ahbi-btn-spinner-sm {
+  width: 12px;
+  height: 12px;
+  border-width: 1.5px;
+}
+
+.ahbi-btn-spinner-sm::before {
+  inset: 1.5px;
+  border-width: 1.25px;
+}
+
+.ahbi-btn-spinner-dark {
+  border-color: rgba(99, 102, 241, 0.22);
+  border-top-color: #4f46e5;
+  border-right-color: rgba(99, 102, 241, 0.72);
+}
+
+.ahbi-btn-spinner-dark::before {
+  border-bottom-color: rgba(79, 70, 229, 0.85);
+  border-left-color: rgba(14, 165, 233, 0.65);
+}
+
+.ahbi-btn-success-pop {
+  animation: ahbi-btn-pop 340ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@keyframes ahbi-tab-enter {
+  0% {
+    opacity: 0;
+    transform: translateY(7px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes ahbi-modal-fade {
+  0% {
+    opacity: 0;
+  }
+  100% {
+    opacity: 1;
+  }
+}
+
+@keyframes ahbi-modal-pop {
+  0% {
+    opacity: 0;
+    transform: translateY(10px) scale(0.968);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes ahbi-check-stroke {
+  0% {
+    stroke-dashoffset: 28;
+    opacity: 0.4;
+  }
+  100% {
+    stroke-dashoffset: 0;
+    opacity: 1;
+  }
+}
+
+.ahbi-tab-enter {
+  animation: ahbi-tab-enter 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.ahbi-modal-backdrop {
+  animation: ahbi-modal-fade 180ms ease-out both;
+}
+
+.ahbi-modal-card {
+  animation: ahbi-modal-pop 230ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.ahbi-check-draw path,
+.ahbi-check-draw polyline {
+  stroke-dasharray: 28;
+  stroke-dashoffset: 28;
+  animation: ahbi-check-stroke 360ms cubic-bezier(0.22, 1, 0.36, 1) 40ms forwards;
+}
+
+.ahbi-collapse-enter {
+  animation: ahbi-tab-enter 180ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
   }
-}
 
+  button:not(:disabled):hover,
+  button:not(:disabled):active,
+  [role="button"]:not([aria-disabled="true"]):hover,
+  [role="button"]:not([aria-disabled="true"]):active {
+    transform: none !important;
+  }
+}

@@ -1,6 +1,6 @@
 @echo off
 setlocal EnableExtensions
-title AhBiShare OneClick - Upgraded Host Guest Unblock
+title AhBi_Share_OneClick - Upgraded Host Guest Unblock
 
 set "AHBI_SHARE=%~1"
 if "%AHBI_SHARE%"=="" set "AHBI_SHARE=AhBiShared"
@@ -9,7 +9,7 @@ if "%AHBI_DIR%"=="" set "AHBI_DIR=C:\AhBiShared"
 set "AHBI_HAS_WARN=0"
 
 echo ========================================================================
-echo   AhBiShare OneClick - Upgraded Host Guest Network Unblock
+echo   AhBi_Share_OneClick - Upgraded Host Guest Network Unblock
 echo   Target Share : %AHBI_SHARE%
 echo   Target Folder: %AHBI_DIR%
 echo   Fixes        : LimitBlankPasswordUse=0 / Guest / SeDenyNetworkLogonRight / TCP 445

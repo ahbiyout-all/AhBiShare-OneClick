@@ -1,7 +1,7 @@
-; AhBiShare OneClick - Inno Setup Installer Script
+; AhBi_Share_OneClick - Inno Setup Installer Script
 ; Unpacked Multi-File Install + Process Kill + Uninstall/Overwrite Prompt + Silent Install + Firewall Rules
 
-#define AppName "AhBiShare OneClick"
+#define AppName "AhBi_Share_OneClick"
 #ifndef AppVersion
   #define AppVersion "1.3.1"
 #endif
@@ -9,11 +9,11 @@
 #define AppCopyright "Copyright (c) 2026 AhBiYout. All rights reserved."
 #define AppURL "https://github.com/ahbiyout-all/AhBiShare-OneClick"
 #ifdef LiteEdition
-  #define AppExeName "AhBiShare_OneClick_Lite.exe"
-  #define AppDisplayTitle "AhBiShare OneClick Lite"
+  #define AppExeName "AhBi_Share_OneClick_Lite.exe"
+  #define AppDisplayTitle "AhBi_Share_OneClick Lite"
 #else
-  #define AppExeName "AhBiShare_OneClick.exe"
-  #define AppDisplayTitle "AhBiShare OneClick"
+  #define AppExeName "AhBi_Share_OneClick.exe"
+  #define AppDisplayTitle "AhBi_Share_OneClick"
 #endif
 
 [Setup]
@@ -26,15 +26,15 @@ AppCopyright={#AppCopyright}
 AppPublisherURL={#AppURL}
 AppSupportURL={#AppURL}
 AppUpdatesURL={#AppURL}
-DefaultDirName={autopf}\AhBiShare_OneClick
+DefaultDirName={autopf}\AhBi_Share_OneClick
 DefaultGroupName={#AppName}
 AllowNoIcons=yes
 LicenseFile=..\LICENSE
 OutputDir=..\release
 #ifdef LiteEdition
-OutputBaseFilename=AhBiShare_OneClick-Lite-Setup_v{#AppVersion}
+OutputBaseFilename=AhBi_Share_OneClick-Lite-Setup_v{#AppVersion}
 #else
-OutputBaseFilename=AhBiShare_OneClick-Setup_v{#AppVersion}
+OutputBaseFilename=AhBi_Share_OneClick-Setup_v{#AppVersion}
 #endif
 Compression=lzma2/max
 SolidCompression=yes
@@ -109,6 +109,13 @@ begin
 
   // 1. Force terminate running instances across all editions before install/upgrade
   Exec('taskkill.exe', '/f /im {#AppExeName}', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+  Exec('taskkill.exe', '/f /im AhBi_Share_OneClick.exe', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+  Exec('taskkill.exe', '/f /im AhBi_Share_OneClick_Lite.exe', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+  Exec('taskkill.exe', '/f /im AhBi_Share_OneClick_Win7.exe', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+  Exec('taskkill.exe', '/f /im AhBi_Share_OneClick_v{#AppVersion}.exe', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+  Exec('taskkill.exe', '/f /im AhBi_Share_OneClick-Lite_v{#AppVersion}.exe', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+  Exec('taskkill.exe', '/f /im AhBi_Share_OneClick_Win7_v{#AppVersion}.exe', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+  // Legacy executable names cleanup for seamless upgrades from older builds
   Exec('taskkill.exe', '/f /im AhBiShare_OneClick.exe', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
   Exec('taskkill.exe', '/f /im AhBiShare_OneClick_Lite.exe', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
   Exec('taskkill.exe', '/f /im AhBiShare_OneClick_Win7.exe', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
@@ -122,7 +129,7 @@ begin
   begin
     Choice := MsgBox(
       'Microsoft Edge WebView2 런타임이 시스템에 감지되지 않았습니다.' + #13#10 +
-      'AhBiShare OneClick Lite(Tauri WebView2) 실행에는 Windows 10/11 WebView2 런타임이 필요합니다.' + #13#10 +
+      'AhBi_Share_OneClick Lite(Tauri WebView2) 실행에는 Windows 10/11 WebView2 런타임이 필요합니다.' + #13#10 +
       '(Windows 7/8.1 또는 구형 Windows 10 환경에서는 Standard 또는 Win7 에디션 사용을 권장합니다.)' + #13#10#13#10 +
       '그래도 설치를 계속 진행하시겠습니까?',
       mbConfirmation, MB_YESNO
@@ -140,7 +147,7 @@ begin
   if (PrevUninstall <> '') and (not WizardSilent()) then
   begin
     Choice := MsgBox(
-      '기존에 설치된 AhBiShare OneClick이 감지되었습니다.' + #13#10 +
+      '기존에 설치된 AhBi_Share_OneClick이 감지되었습니다.' + #13#10 +
       '[예(Yes)] 기존 앱을 먼저 제거한 뒤 새로 설치합니다.' + #13#10 +
       '[아니오(No)] 기존 경로에 덮어쓰기(업데이트)로 설치합니다.' + #13#10 +
       '[취소(Cancel)] 설치를 중단합니다.',
@@ -167,10 +174,17 @@ begin
   if CurStep = ssInstall then
   begin
 #ifdef LiteEdition
-    StaleExePath := ExpandConstant('{app}\AhBiShare_OneClick.exe');
+    StaleExePath := ExpandConstant('{app}\AhBi_Share_OneClick.exe');
 #else
-    StaleExePath := ExpandConstant('{app}\AhBiShare_OneClick_Lite.exe');
+    StaleExePath := ExpandConstant('{app}\AhBi_Share_OneClick_Lite.exe');
 #endif
+    if FileExists(StaleExePath) then
+      DeleteFile(StaleExePath);
+    // Remove legacy executable names if upgrading from older builds
+    StaleExePath := ExpandConstant('{app}\AhBiShare_OneClick.exe');
+    if FileExists(StaleExePath) then
+      DeleteFile(StaleExePath);
+    StaleExePath := ExpandConstant('{app}\AhBiShare_OneClick_Lite.exe');
     if FileExists(StaleExePath) then
       DeleteFile(StaleExePath);
   end
@@ -179,10 +193,12 @@ begin
     AppExePath := ExpandConstant('{app}\{#AppExeName}');
     // Quietly register firewall rules using both base name and version-suffixed app name
     Exec('netsh.exe', 'advfirewall firewall delete rule name="AhBiShare_OneClick"', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
-    Exec('netsh.exe', 'advfirewall firewall add rule name="AhBiShare_OneClick" dir=in action=allow program="' + AppExePath + '" enable=yes profile=any', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
-
     Exec('netsh.exe', 'advfirewall firewall delete rule name="AhBiShare_OneClick_v{#AppVersion}"', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
-    Exec('netsh.exe', 'advfirewall firewall add rule name="AhBiShare_OneClick_v{#AppVersion}" dir=in action=allow program="' + AppExePath + '" enable=yes profile=any', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+    Exec('netsh.exe', 'advfirewall firewall delete rule name="AhBi_Share_OneClick"', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+    Exec('netsh.exe', 'advfirewall firewall add rule name="AhBi_Share_OneClick" dir=in action=allow program="' + AppExePath + '" enable=yes profile=any', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+
+    Exec('netsh.exe', 'advfirewall firewall delete rule name="AhBi_Share_OneClick_v{#AppVersion}"', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+    Exec('netsh.exe', 'advfirewall firewall add rule name="AhBi_Share_OneClick_v{#AppVersion}" dir=in action=allow program="' + AppExePath + '" enable=yes profile=any', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
   end;
 end;
 
@@ -193,8 +209,12 @@ begin
   if CurUninstallStep = usUninstall then
   begin
     Exec('taskkill.exe', '/f /im {#AppExeName}', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+    Exec('taskkill.exe', '/f /im AhBi_Share_OneClick.exe', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+    Exec('taskkill.exe', '/f /im AhBi_Share_OneClick_Lite.exe', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
     Exec('taskkill.exe', '/f /im AhBiShare_OneClick.exe', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
     Exec('taskkill.exe', '/f /im AhBiShare_OneClick_Lite.exe', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+    Exec('netsh.exe', 'advfirewall firewall delete rule name="AhBi_Share_OneClick"', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+    Exec('netsh.exe', 'advfirewall firewall delete rule name="AhBi_Share_OneClick_v{#AppVersion}"', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
     Exec('netsh.exe', 'advfirewall firewall delete rule name="AhBiShare_OneClick"', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
     Exec('netsh.exe', 'advfirewall firewall delete rule name="AhBiShare_OneClick_v{#AppVersion}"', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
   end;

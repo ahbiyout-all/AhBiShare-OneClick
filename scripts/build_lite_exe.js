@@ -1,5 +1,5 @@
 /**
- * AhBiShare OneClick - Standard (Electron) & Lite (Tauri WebView2) Portable EXE Builder
+ * AhBi_Share_OneClick - Standard (Electron) & Lite (Tauri WebView2) Portable EXE Builder
  * Usage:
  *   node scripts/build_lite_exe.js --lite-only   (default)
  *   node scripts/build_lite_exe.js --all
@@ -47,8 +47,8 @@ function cleanStaleTempArchives(dirPath) {
 
 function findTauriLiteBinary() {
   const candidates = [
-    path.join(rootDir, 'src-tauri', 'target', 'x86_64-pc-windows-msvc', 'release', 'AhBiShare_OneClick_Lite.exe'),
-    path.join(rootDir, 'src-tauri', 'target', 'release', 'AhBiShare_OneClick_Lite.exe'),
+    path.join(rootDir, 'src-tauri', 'target', 'x86_64-pc-windows-msvc', 'release', 'AhBi_Share_OneClick_Lite.exe'),
+    path.join(rootDir, 'src-tauri', 'target', 'release', 'AhBi_Share_OneClick_Lite.exe'),
   ];
   for (const candidate of candidates) {
     if (fs.existsSync(candidate)) {
@@ -63,7 +63,7 @@ function stageLiteUnpackedDir(builtExePath, unpackedDir) {
   fs.mkdirSync(unpackedDir, { recursive: true });
   fs.mkdirSync(path.join(unpackedDir, 'scripts'), { recursive: true });
 
-  fs.copyFileSync(builtExePath, path.join(unpackedDir, 'AhBiShare_OneClick_Lite.exe'));
+  fs.copyFileSync(builtExePath, path.join(unpackedDir, 'AhBi_Share_OneClick_Lite.exe'));
   for (const noticeFile of ['LICENSE', 'NOTICE', 'THIRD-PARTY-NOTICES.md']) {
     const src = path.join(rootDir, noticeFile);
     assert(fs.existsSync(src), `Missing root legal notice file: ${noticeFile}`);
@@ -90,7 +90,7 @@ function verifyTauriLiteBuild(builtExePath, unpackedDir) {
   assert.strictEqual(header.toString('ascii'), 'MZ', 'Compiled Tauri Lite binary does not have a valid PE MZ header.');
 
   for (const requiredFile of [
-    'AhBiShare_OneClick_Lite.exe',
+    'AhBi_Share_OneClick_Lite.exe',
     'LICENSE',
     'NOTICE',
     'THIRD-PARTY-NOTICES.md',
@@ -127,7 +127,7 @@ function main() {
     runStep(
       npxCmd,
       ['electron-builder', '--win', 'portable', '--x64', ...extraWinArgs],
-      `Packaging Standard Electron AhBiShare_OneClick_v${ver}.exe`
+      `Packaging Standard Electron AhBi_Share_OneClick_v${ver}.exe`
     );
   }
 
@@ -140,13 +140,13 @@ function main() {
   runStep(
     npxCmd,
     ['tauri', 'build', '--no-bundle', '--target', 'x86_64-pc-windows-msvc'],
-    `Building Tauri WebView2 Lite native binary AhBiShare_OneClick-Lite_v${ver}.exe`
+    `Building Tauri WebView2 Lite native binary AhBi_Share_OneClick-Lite_v${ver}.exe`
   );
 
   const builtExePath = findTauriLiteBinary();
   assert(
     builtExePath,
-    'Could not find AhBiShare_OneClick_Lite.exe under src-tauri/target/(x86_64-pc-windows-msvc/)release/'
+    'Could not find AhBi_Share_OneClick_Lite.exe under src-tauri/target/(x86_64-pc-windows-msvc/)release/'
   );
 
   stageLiteUnpackedDir(builtExePath, liteUnpackedDir);
@@ -155,7 +155,7 @@ function main() {
   cleanStaleTempArchives(releaseDir);
   cleanStaleTempArchives(liteDir);
 
-  const liteFileName = `AhBiShare_OneClick-Lite_v${ver}.exe`;
+  const liteFileName = `AhBi_Share_OneClick-Lite_v${ver}.exe`;
   const liteOutPath = path.join(liteDir, liteFileName);
   const sharedLiteDest = path.join(releaseDir, liteFileName);
   fs.copyFileSync(builtExePath, liteOutPath);
@@ -164,12 +164,12 @@ function main() {
   // Remove any unversioned EXE leftovers so only version-numbered executables remain in release/ & release-lite/
   for (const baseDir of [releaseDir, liteDir]) {
     for (const unversioned of [
-      'AhBiShare_OneClick.exe',
-      'AhBiShare_OneClick-Lite.exe',
-      'AhBiShare_OneClick_Lite.exe',
-      'AhBiShare_OneClick_Win7.exe',
-      'AhBiShare_OneClick-Setup.exe',
-      'AhBiShare_OneClick-Lite-Setup.exe',
+      'AhBi_Share_OneClick.exe',
+      'AhBi_Share_OneClick-Lite.exe',
+      'AhBi_Share_OneClick_Lite.exe',
+      'AhBi_Share_OneClick_Win7.exe',
+      'AhBi_Share_OneClick-Setup.exe',
+      'AhBi_Share_OneClick-Lite-Setup.exe',
     ]) {
       const p = path.join(baseDir, unversioned);
       if (fs.existsSync(p)) {
@@ -180,13 +180,13 @@ function main() {
     }
   }
 
-  const stdExe = path.join(releaseDir, `AhBiShare_OneClick_v${ver}.exe`);
+  const stdExe = path.join(releaseDir, `AhBi_Share_OneClick_v${ver}.exe`);
   console.log('\n=======================================================');
   console.log(`[*] Portable EXE Build Summary (v${ver} · Electron Standard & Tauri WebView2 Lite)`);
   console.log('=======================================================');
   if (fs.existsSync(stdExe)) {
     const stdBytes = fs.statSync(stdExe).size;
-    console.log(`  Standard EXE (Electron)      : release/AhBiShare_OneClick_v${ver}.exe (${formatMb(stdBytes)})`);
+    console.log(`  Standard EXE (Electron)      : release/AhBi_Share_OneClick_v${ver}.exe (${formatMb(stdBytes)})`);
     if (fs.existsSync(sharedLiteDest)) {
       const liteBytes = fs.statSync(sharedLiteDest).size;
       const savedBytes = stdBytes - liteBytes;

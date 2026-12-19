@@ -1,5 +1,5 @@
 /**
- * AhBiShare OneClick - Standalone Portable EXE Packaging & Integrity Verifier
+ * AhBi_Share_OneClick - Standalone Portable EXE Packaging & Integrity Verifier
  * Run via: npm run verify
  */
 const assert = require('assert');
@@ -21,7 +21,7 @@ function readJson(filePath) {
 }
 
 console.log('=======================================================');
-console.log('[*] AhBiShare OneClick Standalone Portable Audit');
+console.log('[*] AhBi_Share_OneClick Standalone Portable Audit');
 console.log('=======================================================');
 
 // 1. Verify root electron-builder packaging configs & version 1.0.0
@@ -66,14 +66,14 @@ assert(
 );
 assert(fs.existsSync(path.join(rootDir, 'scripts', 'bump_version.js')), 'Missing scripts/bump_version.js');
 assert.strictEqual(rootPkg.build?.win?.requestedExecutionLevel, 'requireAdministrator');
-assert.strictEqual(rootPkg.build?.win?.artifactName, 'AhBiShare_OneClick_v${version}.${ext}');
-assert.strictEqual(rootPkg.build?.nsis?.artifactName, 'AhBiShare_OneClick-Setup_v${version}.${ext}');
-assert.strictEqual(rootPkg.build?.portable?.artifactName, 'AhBiShare_OneClick_v${version}.${ext}');
+assert.strictEqual(rootPkg.build?.win?.artifactName, 'AhBi_Share_OneClick_v${version}.${ext}');
+assert.strictEqual(rootPkg.build?.nsis?.artifactName, 'AhBi_Share_OneClick-Setup_v${version}.${ext}');
+assert.strictEqual(rootPkg.build?.portable?.artifactName, 'AhBi_Share_OneClick_v${version}.${ext}');
 
 const tauriConf = readJson(path.join(rootDir, 'src-tauri', 'tauri.conf.json'));
 const cargoTomlSrc = fs.readFileSync(path.join(rootDir, 'src-tauri', 'Cargo.toml'), 'utf8');
-assert.strictEqual(tauriConf.productName, 'AhBiShare_OneClick_Lite', 'tauri.conf.json productName must be AhBiShare_OneClick_Lite');
-assert.strictEqual(tauriConf.mainBinaryName, 'AhBiShare_OneClick_Lite', 'tauri.conf.json mainBinaryName must be AhBiShare_OneClick_Lite');
+assert.strictEqual(tauriConf.productName, 'AhBi_Share_OneClick_Lite', 'tauri.conf.json productName must be AhBi_Share_OneClick_Lite');
+assert.strictEqual(tauriConf.mainBinaryName, 'AhBi_Share_OneClick_Lite', 'tauri.conf.json mainBinaryName must be AhBi_Share_OneClick_Lite');
 assert.strictEqual(tauriConf.version, rootPkg.version, `tauri.conf.json version (${tauriConf.version}) must match package.json (${rootPkg.version})`);
 assert.strictEqual(tauriConf.identifier, 'com.ahbiyout.ahbishare.oneclick.lite', 'tauri.conf.json identifier must match Lite app ID');
 assert.strictEqual(tauriConf.bundle?.windows?.webviewInstallMode?.type, 'embedBootstrapper', 'tauri.conf.json must use embedBootstrapper webviewInstallMode');
@@ -85,9 +85,9 @@ assert(
 const buildLiteJsSrc = fs.readFileSync(path.join(rootDir, 'scripts', 'build_lite_exe.js'), 'utf8');
 assert(
   buildLiteJsSrc.includes("['tauri', 'build', '--no-bundle', '--target', 'x86_64-pc-windows-msvc']") &&
-    buildLiteJsSrc.includes('AhBiShare_OneClick-Lite_v${ver}.exe') &&
-    buildLiteJsSrc.includes('AhBiShare_OneClick_Lite.exe'),
-  'scripts/build_lite_exe.js must build Tauri WebView2 Lite binary and emit AhBiShare_OneClick-Lite_v${ver}.exe'
+    buildLiteJsSrc.includes('AhBi_Share_OneClick-Lite_v${ver}.exe') &&
+    buildLiteJsSrc.includes('AhBi_Share_OneClick_Lite.exe'),
+  'scripts/build_lite_exe.js must build Tauri WebView2 Lite binary and emit AhBi_Share_OneClick-Lite_v${ver}.exe'
 );
 assert(!fs.existsSync(path.join(rootDir, 'build-config-lite.json')), 'Obsolete build-config-lite.json must be removed after Tauri migration');
 assert(!fs.existsSync(path.join(rootDir, 'scripts', 'prune_electron_pack.js')), 'Obsolete scripts/prune_electron_pack.js must be removed after Tauri migration');
@@ -95,7 +95,7 @@ assert(!fs.existsSync(path.join(rootDir, 'scripts', 'prune_electron_pack.js')), 
 const win7Cfg = readJson(path.join(rootDir, 'build-config-win7.json'));
 assert.strictEqual(win7Cfg.electronVersion, '21.4.4');
 assert(Array.isArray(win7Cfg.files) && win7Cfg.files.includes('portableUpdater.js'), 'build-config-win7.json files missing portableUpdater.js');
-assert.strictEqual(win7Cfg.portable?.artifactName, 'AhBiShare_OneClick_Win7_v${version}.${ext}');
+assert.strictEqual(win7Cfg.portable?.artifactName, 'AhBi_Share_OneClick_Win7_v${version}.${ext}');
 for (const [cfgName, c] of [
   ['package.json', rootPkg.build?.copyright],
   ['build-config-win7.json', win7Cfg.copyright],
@@ -827,17 +827,17 @@ const issSrc = fs.readFileSync(path.join(rootDir, 'installer', 'setup.iss'), 'ut
 for (const marker of [
   'AppId={{C78A43E8-2E11-4B33-91EC-5D9F48C8B101}',
   'C78A43E8-2E11-4B33-91EC-5D9F48C8B101',
-  'AhBiShare_OneClick-Setup_v{#AppVersion}',
-  'AhBiShare_OneClick-Lite-Setup_v{#AppVersion}',
+  'AhBi_Share_OneClick-Setup_v{#AppVersion}',
+  'AhBi_Share_OneClick-Lite-Setup_v{#AppVersion}',
   '#ifdef LiteEdition',
-  'AhBiShare_OneClick_Lite.exe',
+  'AhBi_Share_OneClick_Lite.exe',
   'release-lite\\win-unpacked\\*',
   '#define AppPublisher "AhBiYout"',
   'AppCopyright={#AppCopyright}',
   'WizardSilent()',
   'taskkill.exe',
-  'AhBiShare_OneClick_v{#AppVersion}',
-  'AhBiShare_OneClick_Win7_v{#AppVersion}',
+  'AhBi_Share_OneClick_v{#AppVersion}',
+  'AhBi_Share_OneClick_Win7_v{#AppVersion}',
   'win-unpacked\\*',
 ]) {
   assert(issSrc.includes(marker), `installer/setup.iss missing marker: ${marker}`);
@@ -904,7 +904,7 @@ assert(workflowSrc.includes('dtolnay/rust-toolchain@stable') && workflowSrc.incl
 assert(workflowSrc.includes('Swatinem/rust-cache@v2') && workflowSrc.includes('workspaces: src-tauri'), '.github/workflows/release.yml must cache Rust Cargo dependencies for src-tauri');
 assert(!workflowSrc.includes('build-config-lite.json'), '.github/workflows/release.yml must not reference removed build-config-lite.json');
 assert(workflowSrc.includes('"/DLiteEdition"'), '.github/workflows/release.yml must build Lite Inno Setup installer with /DLiteEdition');
-assert(workflowSrc.includes('AhBiShare_OneClick-Lite_v${ver}.exe') && workflowSrc.includes('AhBiShare_OneClick-Lite-Setup_v${ver}.exe'), '.github/workflows/release.yml must enforce both Lite Portable and Lite Setup assets before publishing');
+assert(workflowSrc.includes('AhBi_Share_OneClick-Lite_v${ver}.exe') && workflowSrc.includes('AhBi_Share_OneClick-Lite-Setup_v${ver}.exe'), '.github/workflows/release.yml must enforce both Lite Portable and Lite Setup assets before publishing');
 assert(workflowSrc.includes('gh release delete-asset'), '.github/workflows/release.yml must prune stale/unversioned assets from existing releases');
 assert(!workflowSrc.includes('dist/*.zip') && !workflowSrc.includes('android') && !workflowSrc.includes('.apk'), '.github/workflows/release.yml must exclude zip/mobile artifacts');
 
@@ -1409,11 +1409,13 @@ assert(
     'Manual NAS/Share auth probe & 16th audit regressions failed: ShareAuthProbeResult, buildShareAuthProbeScript IPC$/precedence, main.js ProcessStartInfo 4s timeout/authModeHint, probeShareAuthMode, ShareAuthProbeBar Zero-Pill banner, or ClientPanel/LegacySharingPanel inFlightProbeRef race guards missing'
   );
   const connCodeUncSrc = fs.readFileSync(path.join(rootDir, 'src', 'utils', 'connectionCode.ts'), 'utf8');
+  const hostActiveSharesSrc = fs.readFileSync(path.join(rootDir, 'src', 'components', 'HostActiveSharesSection.tsx'), 'utf8');
+  const hostPanelCombinedSrc = `${hostPanelSrc}\n${hostActiveSharesSrc}`;
   assert(
     connCodeUncSrc.includes('export function resolveActiveShareUncPath(') &&
-      hostPanelSrc.includes('resolveActiveShareUncPath(share, netInfo.primaryIp)') &&
-      hostPanelSrc.includes('탐색기에서 열기') &&
-      hostPanelSrc.includes('onOpenFolder(uncTarget)') &&
+      hostPanelCombinedSrc.includes('resolveActiveShareUncPath(share, netInfo.primaryIp)') &&
+      hostPanelCombinedSrc.includes('탐색기에서 열기') &&
+      hostPanelCombinedSrc.includes('onOpenFolder(uncTarget)') &&
       legacyPanelAuthSrc.includes('resolveActiveShareUncPath(share, netInfo.primaryIp)') &&
       legacyPanelAuthSrc.includes('탐색기에서 열기') &&
       legacyPanelAuthSrc.includes('onOpenPath(uncTarget)') &&
@@ -1477,7 +1479,7 @@ assert(
 const portableUpdater = require(path.join(rootDir, 'portableUpdater.js'));
 const tmpUpdaterDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ahbishare-updater-verify-'));
 try {
-  const fakeOldExe = path.join(tmpUpdaterDir, "AhBiShare_OneClick-Lite_v1.0.0'test.exe");
+  const fakeOldExe = path.join(tmpUpdaterDir, "AhBi_Share_OneClick-Lite_v1.0.0'test.exe");
   const validPeBuf = Buffer.concat([Buffer.from([0x4d, 0x5a]), Buffer.alloc(2046, 0)]);
   fs.writeFileSync(fakeOldExe, validPeBuf);
 
@@ -1491,7 +1493,7 @@ try {
 
   const liteRuntime = portableUpdater.detectPortableRuntimeInfo({
     env: { PORTABLE_EXECUTABLE_FILE: fakeOldExe },
-    app: { isPackaged: true, getName: () => 'AhBiShare_OneClick_Lite', getVersion: () => '1.0.0' },
+    app: { isPackaged: true, getName: () => 'AhBi_Share_OneClick_Lite', getVersion: () => '1.0.0' },
     execPath: 'C:\\Temp\\app.exe',
     platform: 'win32',
     osBuild: 26100,
@@ -1503,8 +1505,8 @@ try {
 
   assert.strictEqual(
     portableUpdater.detectEdition({
-      appName: 'AhBiShare_OneClick',
-      portableExePath: 'D:\\Win7_Backup\\Lite_Folder\\AhBiShare_OneClick_v1.0.0.exe',
+      appName: 'AhBi_Share_OneClick',
+      portableExePath: 'D:\\Win7_Backup\\Lite_Folder\\AhBi_Share_OneClick_v1.0.0.exe',
       execPath: 'C:\\LiteTemp\\app.exe',
       electronVersion: '41.3.0',
       osBuild: 26100,
@@ -1514,27 +1516,27 @@ try {
   );
 
   const sampleAssets = [
-    { name: 'AhBiShare_OneClick-Setup_v1.1.0.exe', browserDownloadUrl: 'https://github.com/ahbiyout-all/AhBiShare-OneClick/releases/download/v1.1.0/AhBiShare_OneClick-Setup_v1.1.0.exe', size: 100 },
-    { name: 'AhBiShare_OneClick-Lite-Setup_v1.1.0.exe', browserDownloadUrl: 'https://github.com/ahbiyout-all/AhBiShare-OneClick/releases/download/v1.1.0/AhBiShare_OneClick-Lite-Setup_v1.1.0.exe', size: 100 },
-    { name: 'AhBiShare_OneClick_v1.1.0.exe', browserDownloadUrl: 'https://github.com/ahbiyout-all/AhBiShare-OneClick/releases/download/v1.1.0/AhBiShare_OneClick_v1.1.0.exe', size: 100 },
-    { name: 'AhBiShare_OneClick-Lite_v1.1.0.exe', browserDownloadUrl: 'https://github.com/ahbiyout-all/AhBiShare-OneClick/releases/download/v1.1.0/AhBiShare_OneClick-Lite_v1.1.0.exe', size: 100 },
-    { name: 'AhBiShare_OneClick_Win7_v1.1.0.exe', browserDownloadUrl: 'https://github.com/ahbiyout-all/AhBiShare-OneClick/releases/download/v1.1.0/AhBiShare_OneClick_Win7_v1.1.0.exe', size: 100 },
+    { name: 'AhBi_Share_OneClick-Setup_v1.1.0.exe', browserDownloadUrl: 'https://github.com/ahbiyout-all/AhBiShare-OneClick/releases/download/v1.1.0/AhBi_Share_OneClick-Setup_v1.1.0.exe', size: 100 },
+    { name: 'AhBi_Share_OneClick-Lite-Setup_v1.1.0.exe', browserDownloadUrl: 'https://github.com/ahbiyout-all/AhBiShare-OneClick/releases/download/v1.1.0/AhBi_Share_OneClick-Lite-Setup_v1.1.0.exe', size: 100 },
+    { name: 'AhBi_Share_OneClick_v1.1.0.exe', browserDownloadUrl: 'https://github.com/ahbiyout-all/AhBiShare-OneClick/releases/download/v1.1.0/AhBi_Share_OneClick_v1.1.0.exe', size: 100 },
+    { name: 'AhBi_Share_OneClick-Lite_v1.1.0.exe', browserDownloadUrl: 'https://github.com/ahbiyout-all/AhBiShare-OneClick/releases/download/v1.1.0/AhBi_Share_OneClick-Lite_v1.1.0.exe', size: 100 },
+    { name: 'AhBi_Share_OneClick_Win7_v1.1.0.exe', browserDownloadUrl: 'https://github.com/ahbiyout-all/AhBiShare-OneClick/releases/download/v1.1.0/AhBi_Share_OneClick_Win7_v1.1.0.exe', size: 100 },
   ];
   assert.strictEqual(
     portableUpdater.selectMatchingPortableAsset(sampleAssets, { edition: 'standard', osBuild: 26100 }).name,
-    'AhBiShare_OneClick_v1.1.0.exe'
+    'AhBi_Share_OneClick_v1.1.0.exe'
   );
   assert.strictEqual(
     portableUpdater.selectMatchingPortableAsset(sampleAssets, { edition: 'lite', osBuild: 26100 }).name,
-    'AhBiShare_OneClick-Lite_v1.1.0.exe'
+    'AhBi_Share_OneClick-Lite_v1.1.0.exe'
   );
   assert.strictEqual(
     portableUpdater.selectMatchingPortableAsset(sampleAssets, { edition: 'win7', osBuild: 7601 }).name,
-    'AhBiShare_OneClick_Win7_v1.1.0.exe'
+    'AhBi_Share_OneClick_Win7_v1.1.0.exe'
   );
 
   assert.strictEqual(
-    portableUpdater.isAllowedGitHubDownloadUrl('https://github.com/ahbiyout-all/AhBiShare-OneClick/releases/download/v1.1.0/AhBiShare_OneClick_v1.1.0.exe'),
+    portableUpdater.isAllowedGitHubDownloadUrl('https://github.com/ahbiyout-all/AhBiShare-OneClick/releases/download/v1.1.0/AhBi_Share_OneClick_v1.1.0.exe'),
     true
   );
   assert.strictEqual(
@@ -1547,17 +1549,17 @@ try {
   );
 
   const parsedHtmlAssets = portableUpdater.parseExpandedAssetsHtml(
-    '<a href="/ahbiyout-all/AhBiShare-OneClick/releases/download/v1.1.0/AhBiShare_OneClick_v1.1.0.exe">dl</a>'
+    '<a href="/ahbiyout-all/AhBiShare-OneClick/releases/download/v1.1.0/AhBi_Share_OneClick_v1.1.0.exe">dl</a>'
   );
   assert.strictEqual(parsedHtmlAssets.length, 1);
-  assert.strictEqual(parsedHtmlAssets[0].name, 'AhBiShare_OneClick_v1.1.0.exe');
+  assert.strictEqual(parsedHtmlAssets[0].name, 'AhBi_Share_OneClick_v1.1.0.exe');
 
   const psSelfScript = portableUpdater.buildPortableSelfUpdatePsScript({
     appPid: 1234,
     parentPid: 1200,
     oldExePath: fakeOldExe,
     stagedExePath: path.join(tmpUpdaterDir, 'new.exe'),
-    targetExePath: path.join(tmpUpdaterDir, 'AhBiShare_OneClick-Lite_v1.1.0.exe'),
+    targetExePath: path.join(tmpUpdaterDir, 'AhBi_Share_OneClick-Lite_v1.1.0.exe'),
     stagingDir: tmpUpdaterDir,
   });
   const probeIdx = psSelfScript.indexOf('.ahbishare_update_probe_');
@@ -1623,15 +1625,15 @@ try {
   fs.writeFileSync(path.join(tmpBumpRoot, 'public', 'config.json'), JSON.stringify({ version: '1.1.0' }, null, 2));
   fs.writeFileSync(path.join(tmpBumpRoot, 'src', 'version.ts'), "export const APP_VERSION = '1.1.0';\n");
   fs.writeFileSync(path.join(tmpBumpRoot, 'installer', 'setup.iss'), '#define AppVersion "1.1.0"\n');
-  fs.writeFileSync(path.join(tmpBumpRoot, 'src-tauri', 'tauri.conf.json'), JSON.stringify({ productName: 'AhBiShare_OneClick_Lite', version: '1.1.0' }, null, 2));
+  fs.writeFileSync(path.join(tmpBumpRoot, 'src-tauri', 'tauri.conf.json'), JSON.stringify({ productName: 'AhBi_Share_OneClick_Lite', version: '1.1.0' }, null, 2));
   fs.writeFileSync(
     path.join(tmpBumpRoot, 'src-tauri', 'Cargo.toml'),
     '[package]\nname = "ahbishare-oneclick-lite"\nversion = "1.1.0"\nedition = "2021"\n\n[dependencies]\ntauri = { version = "2", features = [] }\n'
   );
-  fs.writeFileSync(path.join(tmpBumpRoot, 'README.md'), '# AhBiShare OneClick v1.1.0\nAhBiShare_OneClick_v1.1.0.exe\n');
-  fs.writeFileSync(path.join(tmpBumpRoot, 'docs', 'PATCH_NOTES.md'), '# 🛠 AhBiShare OneClick 패치 노트 (Patch Notes)\n\n## 📅 v1.1.0\n');
-  fs.writeFileSync(path.join(tmpBumpRoot, 'docs', 'google_blogger_post.md'), 'AhBiShare OneClick v1.1.0\nAhBiShare_OneClick_v1.1.0.exe\n');
-  fs.writeFileSync(path.join(tmpBumpRoot, 'docs', 'github_release_post.md'), 'AhBiShare OneClick v1.1.0\nAhBiShare_OneClick-Lite_v1.1.0.exe\n');
+  fs.writeFileSync(path.join(tmpBumpRoot, 'README.md'), '# AhBi_Share_OneClick v1.1.0\nAhBi_Share_OneClick_v1.1.0.exe\n');
+  fs.writeFileSync(path.join(tmpBumpRoot, 'docs', 'PATCH_NOTES.md'), '# 🛠 AhBi_Share_OneClick 패치 노트 (Patch Notes)\n\n## 📅 v1.1.0\n');
+  fs.writeFileSync(path.join(tmpBumpRoot, 'docs', 'google_blogger_post.md'), 'AhBi_Share_OneClick v1.1.0\nAhBi_Share_OneClick_v1.1.0.exe\n');
+  fs.writeFileSync(path.join(tmpBumpRoot, 'docs', 'github_release_post.md'), 'AhBi_Share_OneClick v1.1.0\nAhBi_Share_OneClick-Lite_v1.1.0.exe\n');
 
   const bumpRes = bumpTool.runBump({
     level: 'patch',
@@ -2723,12 +2725,13 @@ try {
   );
 
   assert(
-    issSrc.includes("Exec('taskkill.exe', '/f /im AhBiShare_OneClick.exe'") &&
-      issSrc.includes("Exec('taskkill.exe', '/f /im AhBiShare_OneClick_Lite.exe'") &&
+    issSrc.includes("Exec('taskkill.exe', '/f /im AhBi_Share_OneClick.exe'") &&
+      issSrc.includes("Exec('taskkill.exe', '/f /im AhBi_Share_OneClick_Lite.exe'") &&
+      issSrc.includes("Exec('taskkill.exe', '/f /im AhBiShare_OneClick.exe'") &&
       issSrc.includes('if CurStep = ssInstall then') &&
       issSrc.includes('StaleExePath') &&
       issSrc.includes('DeleteFile(StaleExePath)'),
-    'installer/setup.iss must terminate both Standard and Lite binaries on install/uninstall and remove opposite-edition stale EXEs during cross-edition upgrades'
+    'installer/setup.iss must terminate both new and legacy Standard/Lite binaries on install/uninstall and remove opposite-edition stale EXEs during cross-edition upgrades'
   );
 
   pass('Deep Audit regression fixes (PS 2.0 NullString guard, listRemoteShares parseLastJsonObject, browse ref sync, setup.iss cross-edition cleanup) verified');

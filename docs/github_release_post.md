@@ -1,4 +1,4 @@
-# 🚀 AhBiShare OneClick v1.3.1 — GitHub 릴리즈 & 저장소 소개 문서
+# 🚀 AhBi_Share_OneClick v1.3.1 — GitHub 릴리즈 & 저장소 소개 문서
 
 [⬅️ 루트 `README.md`](../README.md) · [패치 노트 (`docs/PATCH_NOTES.md`)](PATCH_NOTES.md) · [문서 허브 (`docs/README.md`)](README.md) · [GitHub 운영 가이드 (`docs/github_release_guide.md`)](github_release_guide.md)
 
@@ -10,11 +10,11 @@
 
 | 파일명 | 권장 대상 | 특징 |
 | :--- | :--- | :--- |
-| **`AhBiShare_OneClick_v1.3.1.exe`** | Windows 10 / 11 (x64) | 표준 단일 포터블 실행 파일 (Electron · 무설치 USB 휴대 실행) |
-| **`AhBiShare_OneClick-Lite_v1.3.1.exe`** | Windows 10 / 11 (x64, WebView2) | **Tauri v2 WebView2** 네이티브 초경량 포터블 (~6–8 MB 단일 EXE) |
-| **`AhBiShare_OneClick-Lite-Setup_v1.3.1.exe`** | Windows 10 / 11 (x64, WebView2) | **Tauri v2 WebView2** 경량 Inno Setup 설치형 (WebView2 사전 확인·방화벽 자동 등록) |
-| **`AhBiShare_OneClick_Win7_v1.3.1.exe`** | Windows 7 SP1 / 8 / 8.1 (x64) | 레거시 OS 전용 Electron 21 기반 호환 포터블 빌드 |
-| **`AhBiShare_OneClick-Setup_v1.3.1.exe`** | Windows 7 ~ 11 (x64) | 표준 Electron Inno Setup 설치형 (바로가기·바탕 화면·방화벽 자동 등록) |
+| **`AhBi_Share_OneClick_v1.3.1.exe`** | Windows 10 / 11 (x64) | 표준 단일 포터블 실행 파일 (Electron · 무설치 USB 휴대 실행) |
+| **`AhBi_Share_OneClick-Lite_v1.3.1.exe`** | Windows 10 / 11 (x64, WebView2) | **Tauri v2 WebView2** 네이티브 초경량 포터블 (~6–8 MB 단일 EXE) |
+| **`AhBi_Share_OneClick-Lite-Setup_v1.3.1.exe`** | Windows 10 / 11 (x64, WebView2) | **Tauri v2 WebView2** 경량 Inno Setup 설치형 (WebView2 사전 확인·방화벽 자동 등록) |
+| **`AhBi_Share_OneClick_Win7_v1.3.1.exe`** | Windows 7 SP1 / 8 / 8.1 (x64) | 레거시 OS 전용 Electron 21 기반 호환 포터블 빌드 |
+| **`AhBi_Share_OneClick-Setup_v1.3.1.exe`** | Windows 7 ~ 11 (x64) | 표준 Electron Inno Setup 설치형 (바로가기·바탕 화면·방화벽 자동 등록) |
 
 👉 **최신 릴리즈 다운로드**: [GitHub Releases (`v1.3.1`)](https://github.com/ahbiyout-all/AhBiShare-OneClick/releases/latest)
 
@@ -24,10 +24,10 @@
 
 ### 🟢 신규 기능 및 고도화 (`v1.2.0` ~ `v1.3.1`)
 - **Tauri v2 WebView2 Lite 전환 (~6–8 MB) · 한/영 다국어 · MIT 고지 모달 · 네트워크 감시 & 드라이브 복구 · OS 매트릭스 4탭 개편 · IP 바로가기 및 심층 점검 정비 (`v1.3.1` · `PATCH`)**:
-  - **경량 Lite 에디션(`AhBiShare_OneClick-Lite_v1.3.1.exe` · `AhBiShare_OneClick-Lite-Setup_v1.3.1.exe`) Tauri v2 WebView2 전환**: Windows 10/11 내장 Edge WebView2 런타임과 Rust 네이티브 코어(`src-tauri/` · `tauriBridgeShim.ts`)로 전환하여 단일 포터블 실행 파일 용량을 ~6–8 MB로 경량화하면서도 Standard · Win 7 Electron 에디션과 동일한 AES-256-GCM 암호화 저장·`<appDir>/backup` 시점 백업·PowerShell 2.0 엔진·GitHub 포터블 자가 교체를 100% 호환 지원합니다.
+  - **경량 Lite 에디션(`AhBi_Share_OneClick-Lite_v1.3.1.exe` · `AhBi_Share_OneClick-Lite-Setup_v1.3.1.exe`) Tauri v2 WebView2 전환**: Windows 10/11 내장 Edge WebView2 런타임과 Rust 네이티브 코어(`src-tauri/` · `tauriBridgeShim.ts`)로 전환하여 단일 포터블 실행 파일 용량을 ~6–8 MB로 경량화하면서도 Standard · Win 7 Electron 에디션과 동일한 AES-256-GCM 암호화 저장·`<appDir>/backup` 시점 백업·PowerShell 2.0 엔진·GitHub 포터블 자가 교체를 100% 호환 지원합니다.
   - 상단 바(`TopBar`) **한국어/영어(ko/en) 실시간 전환**, **AhBiYout** MIT 라이선스 및 `THIRD-PARTY-NOTICES.txt` 빌드 번들 자동 생성·앱 내 **라이선스 및 오픈소스 고지 모달(`LicenseNoticesModal`)**을 추가했습니다.
   - 현장 방문 점검용 USB 환경에 맞춰 **네트워크 변경 자동 감지(`watchNetworkChanges`) & 끊긴 네트워크 드라이브 원클릭 복구(`recoverDisconnectedDrive`)**를 통합하고, **OS 호환성 매트릭스를 상단 1줄 상태 요약과 4개 목적별 하위 탭(`빠른 진단·패치`, `양단 비교·USB 예약`, `보안 감사·특수 진단`, `OS 변천 이력·전체표`) 구조의 차분한 화면**으로 개편했습니다.
-  - `"탐색된 로컬 네트워크 공유 PC"` 목록에서 **`IP 바로가기`**(`\\<IP>` 바탕 화면 `.lnk`), **`IP 열기`**(`\\<IP>` 탐색기), **`\\IP\<share> 바로가기`**를 바로 생성할 수 있으며, NAS·보호 PC 선택 시 존재하지 않는 기본 폴더명(`AhBiShared`/`WorkDocs`) 자동 채움을 제거하고 **`목록 조회`(`listRemoteShares` · Win32 `NetShareEnum`)** 및 **`Error 67` 진단 분리**, **Lite 설치형(`AhBiShare_OneClick-Lite-Setup_v1.3.1.exe`)**을 추가했습니다. 또한 `portableStore.js` 호스트 정책 4필드(`forceGuest`·`minimumPasswordLength`·`machineSidPrefix`·`kirOverride1517186191`) 보존, `main.js` `scan-lan-peers` `parseLastJsonObject`·`open-backup-folder` 미생성 가드·장소 프로필 로케일 전파, `ClientPanel`/`LegacySharingPanel`/`App.tsx` `targetHostName` 정합성·PS 2.0 `NullString` 가드·설치기 표준↔Lite 교차 업그레이드 정리·매트릭스 전역 재부팅 배너/입력 보존 심층 점검 수정 및 **27대 무결성 검증 스위트**·문서 자동화를 반영했습니다.
+  - `"탐색된 로컬 네트워크 공유 PC"` 목록에서 **`IP 바로가기`**(`\\<IP>` 바탕 화면 `.lnk`), **`IP 열기`**(`\\<IP>` 탐색기), **`\\IP\<share> 바로가기`**를 바로 생성할 수 있으며, NAS·보호 PC 선택 시 존재하지 않는 기본 폴더명(`AhBiShared`/`WorkDocs`) 자동 채움을 제거하고 **`목록 조회`(`listRemoteShares` · Win32 `NetShareEnum`)** 및 **`Error 67` 진단 분리**, **Lite 설치형(`AhBi_Share_OneClick-Lite-Setup_v1.3.1.exe`)**을 추가했습니다. 또한 `portableStore.js` 호스트 정책 4필드(`forceGuest`·`minimumPasswordLength`·`machineSidPrefix`·`kirOverride1517186191`) 보존, `main.js` `scan-lan-peers` `parseLastJsonObject`·`open-backup-folder` 미생성 가드·장소 프로필 로케일 전파, `ClientPanel`/`LegacySharingPanel`/`App.tsx` `targetHostName` 정합성·PS 2.0 `NullString` 가드·설치기 표준↔Lite 교차 업그레이드 정리·매트릭스 전역 재부팅 배너/입력 보존 심층 점검 수정 및 **27대 무결성 검증 스위트**·문서 자동화를 반영했습니다.
 - **2-PC 1:1 상대 전용 격리(`single_peer`) & 사무실 팀원 N명 개별 격리 공유(`multi_peer`) (`v1.3.1` · `PATCH`)**:
   - 보안 계정 모드에서 `표준 공유(standard)`, **2-PC 1:1 상대 전용 격리(`single_peer`)**, **사무실 팀원 N명 개별 격리(`multi_peer`)** 를 선택해 `ABPeer_*` SAM 호환 고유 계정·강력 암호를 자동 발급하고 멤버별 `전체 권한`/`읽기 전용` 및 `intendedClientHost`를 지정할 수 있습니다.
   - PowerShell 2.0 호환 `icacls /inheritance:r` + SID(`S-1-5-32-544` 관리자, `S-1-5-18` SYSTEM)로 상속 및 `Everyone`/`Users`/`Authenticated Users`/`Guests`/`Anonymous` 접근을 SMB·NTFS 양측에서 차단(시스템 루트 보호 가드 및 미사용 `ABPeer_*` 자동 정리 포함)하며, Node/Rust 양측 AES-256-GCM 저장·USB `.portable.json` 호스트명 우선 자동 매칭·**23개 드라이브(`Z:`~`D:`) 다중 연결**·**`Error 1219` 충돌 경고**를 지원합니다.
@@ -149,7 +149,7 @@ npm run version:bump -- patch --summary "패치 요약" --note "세부 기록"
 - **`v1.1.2` (2026-11-19 · `PATCH`)**: 2차 자아성찰 심층 점검 — HTTPS 리다이렉트·이중 교체 가드, 장소 일괄 적용 암호 복원/차단, 정책 적용 후 OS 상태 재동기화, 오프라인 USB `.bat` 1385 방어, 모달·업데이터 UI 버그 수정
 - **`v1.1.1` (2026-11-19 · `PATCH`)**: Win 11 25H2 ↔ 24H2 공유 오류 1385(`SeDenyNetworkLogonRight`)·1223(`stdin` 격리)·UTF-16LE 콘솔 깨짐·USB 정책 스냅샷 동기화 수정
 - **`v1.1.0` (2026-11-18 · `MINOR`)**: 사용장소 프로필(`.location.json`)·1클릭 일괄 적용, GitHub 포터블 자동 교체(Self-Replace), Win 7 UI/PS 2.0 호환성 개선, GitHub Core Tree(`.gitignore`) 정비 및 1차 심층 점검 버그 수정
-- **`v1.0.0` (2026-11-16 · `MAJOR`)**: AhBiShare OneClick 정식 출범, 구형 OS 공유(Win 7/8 ⇄ Win 10/11) 2단계 브릿지·오프라인 키트, Lite/Win7/Setup 배포 체계 확립
+- **`v1.0.0` (2026-11-16 · `MAJOR`)**: AhBi_Share_OneClick 정식 출범, 구형 OS 공유(Win 7/8 ⇄ Win 10/11) 2단계 브릿지·오프라인 키트, Lite/Win7/Setup 배포 체계 확립
 
 ---
 

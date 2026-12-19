@@ -2,7 +2,7 @@ import { AppLocale } from '@/types/share';
 
 export const TRANSLATIONS = {
   // Navigation & TopBar
-  'topbar.brand': { ko: 'AhBiShare OneClick', en: 'AhBiShare OneClick' },
+  'topbar.brand': { ko: 'AhBi_Share_OneClick', en: 'AhBi_Share_OneClick' },
   'topbar.nav.host': { ko: '공유 개설', en: 'Host Share' },
   'topbar.nav.client': { ko: '클라이언트 연결', en: 'Client Mount' },
   'topbar.nav.matrix': { ko: 'OS 호환성 매트릭스', en: 'OS Matrix' },
@@ -22,8 +22,8 @@ export const TRANSLATIONS = {
 
   // Document Meta
   'app.docTitle': {
-    ko: 'AhBiShare OneClick — 메인·클라이언트 원클릭 공유폴더',
-    en: 'AhBiShare OneClick — One-Click Host & Client SMB Folder Sharing',
+    ko: 'AhBi_Share_OneClick — 메인·클라이언트 원클릭 공유폴더',
+    en: 'AhBi_Share_OneClick — One-Click Host & Client SMB Folder Sharing',
   },
 
   // Common Actions & Status

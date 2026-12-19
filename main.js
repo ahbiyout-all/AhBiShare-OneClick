@@ -56,7 +56,7 @@ function createWindow() {
     minWidth: 960,
     minHeight: 680,
     backgroundColor: '#0F172A',
-    title: 'AhBiShare OneClick',
+    title: 'AhBi_Share_OneClick',
     ...(fs.existsSync(iconPath) ? { icon: iconPath } : {}),
     autoHideMenuBar: true,
     webPreferences: {
@@ -101,8 +101,8 @@ app.whenReady().then(() => {
       hostName: os.hostname(),
       status: 'info',
       summary: L(
-        `AhBiShare OneClick v${APP_PKG_VERSION} 시작 (모드: ${st.mode}, 경로: ${st.directory})`,
-        `AhBiShare OneClick v${APP_PKG_VERSION} started (mode: ${st.mode}, path: ${st.directory})`
+        `AhBi_Share_OneClick v${APP_PKG_VERSION} 시작 (모드: ${st.mode}, 경로: ${st.directory})`,
+        `AhBi_Share_OneClick v${APP_PKG_VERSION} started (mode: ${st.mode}, path: ${st.directory})`
       ),
     });
   } catch {}
@@ -1110,8 +1110,8 @@ ipcMain.handle('trigger-system-reboot', async () => {
         '5',
         '/c',
         L(
-          'AhBiShare OneClick 네트워크 정책 변경 적용을 위해 5초 후 재부팅합니다.',
-          'AhBiShare OneClick will reboot in 5 seconds to apply network policy changes.'
+          'AhBi_Share_OneClick 네트워크 정책 변경 적용을 위해 5초 후 재부팅합니다.',
+          'AhBi_Share_OneClick will reboot in 5 seconds to apply network policy changes.'
         ),
       ],
       { encoding: 'buffer', windowsHide: true },

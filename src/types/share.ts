@@ -938,3 +938,64 @@ export interface RemoteShareListResult {
   method?: string;
 }
 
+export interface SharedPrinterInfo {
+  name: string;
+  shareName: string;
+  isShared: boolean;
+  isDefault: boolean;
+  portName?: string;
+  driverName?: string;
+  status?: string;
+  uncPath?: string;
+  isNetworkConnection?: boolean;
+}
+
+export interface PrinterActionResult {
+  success: boolean;
+  printerName?: string;
+  shareName?: string;
+  uncPath?: string;
+  method?: string;
+  message: string;
+  error?: string;
+}
+
+export type HealthCheckSeverity = 'healthy' | 'warning' | 'critical';
+export type HealthCheckActionKey =
+  | 'open_diagnostics'
+  | 'open_matrix'
+  | 'open_printer'
+  | 'open_wizard'
+  | 'reconnect_drives'
+  | 'open_host'
+  | 'open_client';
+
+export interface HealthCheckItem {
+  id: string;
+  category: 'shares' | 'drives' | 'network' | 'printers';
+  severity: HealthCheckSeverity;
+  title: string;
+  detail: string;
+  recommendation?: string;
+  actionKey?: HealthCheckActionKey;
+  actionLabel?: string;
+}
+
+export interface HealthCheckReport {
+  overallStatus: HealthCheckSeverity;
+  score: number;
+  healthyCount: number;
+  warningCount: number;
+  criticalCount: number;
+  checkedAt: string;
+  items: HealthCheckItem[];
+}
+
+export interface SiteReportMetadata {
+  siteName: string;
+  technicianName: string;
+  memo: string;
+  includePolicyDetails: boolean;
+  includeHealthCheck: boolean;
+  includePrinters: boolean;
+}

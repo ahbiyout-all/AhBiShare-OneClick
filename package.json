@@ -4,7 +4,7 @@
   "private": true,
   "license": "MIT",
   "main": "main.js",
-  "description": "AhBiShare OneClick - 1-Click Host & Client LAN Shared Folder Setup & Legacy Windows Compatibility Utility",
+  "description": "AhBi_Share_OneClick - 1-Click Host & Client LAN Shared Folder Setup & Legacy Windows Compatibility Utility",
   "engines": {
     "node": ">=22.12.0"
   },
@@ -52,7 +52,7 @@
   },
   "build": {
     "appId": "com.ahbiyout.ahbishare.oneclick",
-    "productName": "AhBiShare_OneClick",
+    "productName": "AhBi_Share_OneClick",
     "copyright": "Copyright © 2026 AhBiYout. All rights reserved.",
     "compression": "maximum",
     "asar": true,
@@ -97,7 +97,7 @@
         "nsis"
       ],
       "requestedExecutionLevel": "requireAdministrator",
-      "artifactName": "AhBiShare_OneClick_v${version}.${ext}",
+      "artifactName": "AhBi_Share_OneClick_v${version}.${ext}",
       "icon": "icon.ico"
     },
     "nsis": {
@@ -106,12 +106,12 @@
       "allowToChangeInstallationDirectory": true,
       "createDesktopShortcut": "always",
       "createStartMenuShortcut": true,
-      "shortcutName": "AhBiShare OneClick",
-      "artifactName": "AhBiShare_OneClick-Setup_v${version}.${ext}"
+      "shortcutName": "AhBi_Share_OneClick",
+      "artifactName": "AhBi_Share_OneClick-Setup_v${version}.${ext}"
     },
     "portable": {
-      "artifactName": "AhBiShare_OneClick_v${version}.${ext}",
-      "unpackDirName": "AhBiShare_OneClick_RAM",
+      "artifactName": "AhBi_Share_OneClick_v${version}.${ext}",
+      "unpackDirName": "AhBi_Share_OneClick_RAM",
       "requestExecutionLevel": "admin"
     }
   }

@@ -1,4 +1,4 @@
-# AhBiShare OneClick v1.3.1
+# AhBi_Share_OneClick v1.3.1
 
 [![Version](https://img.shields.io/badge/version-v1.3.1-4f46e5?style=flat-square)](https://github.com/ahbiyout-all/AhBiShare-OneClick/releases/latest)
 [![Platform](https://img.shields.io/badge/Windows-7%20SP1%20~%2011%2026H2%20(x64)-0284c7?style=flat-square)](#edition-overview)
@@ -7,7 +7,7 @@
 
 [한국어](README.md) | **English** · [Download Latest Release](https://github.com/ahbiyout-all/AhBiShare-OneClick/releases/latest) · [Patch Notes](docs/PATCH_NOTES.md) · [Documentation Hub](docs/README.md)
 
-**AhBiShare OneClick** is a standalone web & Electron portable desktop utility that solves Windows LAN folder sharing (Host PC), one-click network drive mounting (Client PC), cross-PC SMB policy auto-alignment (Win 10/11), per-location AES-256-GCM configuration profiles with batch apply, Windows 7/8/8.1 legacy OS compatibility bridges & offline `.bat`/`.reg` kit generation, and `<appDir>/backup` encrypted snapshot backup/restore in a single click.
+**AhBi_Share_OneClick** is a standalone web & Electron portable desktop utility that solves Windows LAN folder sharing (Host PC), one-click network drive mounting (Client PC), cross-PC SMB policy auto-alignment (Win 10/11), per-location AES-256-GCM configuration profiles with batch apply, Windows 7/8/8.1 legacy OS compatibility bridges & offline `.bat`/`.reg` kit generation, and `<appDir>/backup` encrypted snapshot backup/restore in a single click.
 
 ---
 
@@ -15,11 +15,11 @@
 
 | Deliverable | Target OS | Description |
 | :--- | :--- | :--- |
-| **`AhBiShare_OneClick_v1.3.1.exe`** | Windows 10 / 11 (x64) | Standard standalone portable executable (Electron · zero-install USB use) |
-| **`AhBiShare_OneClick-Lite_v1.3.1.exe`** | Windows 10 / 11 (x64, WebView2) | **Tauri v2 WebView2** ultra-lightweight native portable (~6–8 MB single EXE) |
-| **`AhBiShare_OneClick-Lite-Setup_v1.3.1.exe`** | Windows 10 / 11 (x64, WebView2) | **Tauri v2 WebView2** Lite Inno Setup installer (with WebView2 runtime check) |
-| **`AhBiShare_OneClick_Win7_v1.3.1.exe`** | Windows 7 SP1 / 8 / 8.1 (x64) | Legacy OS Electron 21 compatible portable build |
-| **`AhBiShare_OneClick-Setup_v1.3.1.exe`** | Windows 7 ~ 11 (x64) | Standard Electron Inno Setup installer (shortcuts & Windows Firewall rules) |
+| **`AhBi_Share_OneClick_v1.3.1.exe`** | Windows 10 / 11 (x64) | Standard standalone portable executable (Electron · zero-install USB use) |
+| **`AhBi_Share_OneClick-Lite_v1.3.1.exe`** | Windows 10 / 11 (x64, WebView2) | **Tauri v2 WebView2** ultra-lightweight native portable (~6–8 MB single EXE) |
+| **`AhBi_Share_OneClick-Lite-Setup_v1.3.1.exe`** | Windows 10 / 11 (x64, WebView2) | **Tauri v2 WebView2** Lite Inno Setup installer (with WebView2 runtime check) |
+| **`AhBi_Share_OneClick_Win7_v1.3.1.exe`** | Windows 7 SP1 / 8 / 8.1 (x64) | Legacy OS Electron 21 compatible portable build |
+| **`AhBi_Share_OneClick-Setup_v1.3.1.exe`** | Windows 7 ~ 11 (x64) | Standard Electron Inno Setup installer (shortcuts & Windows Firewall rules) |
 
 ---
 
@@ -59,17 +59,17 @@ npm run dev                  # Vite web dev server (http://localhost:3000)
 npm run lint                 # TypeScript type-check (tsc --noEmit)
 npm run build                # Production bundle (dist/, Chromium 106 compatible)
 npm run verify               # 27-suite integrity, security, backup, sync, i18n, license, peer isolation, Tauri Lite & audit verifier
-npm run electron:build       # Standard portable & NSIS EXE (AhBiShare_OneClick_v1.3.1.exe)
-npm run tauri:build:lite     # Tauri v2 WebView2 ultra-compact Lite portable EXE (AhBiShare_OneClick-Lite_v1.3.1.exe, ~6–8 MB)
+npm run electron:build       # Standard portable & NSIS EXE (AhBi_Share_OneClick_v1.3.1.exe)
+npm run tauri:build:lite     # Tauri v2 WebView2 ultra-compact Lite portable EXE (AhBi_Share_OneClick-Lite_v1.3.1.exe, ~6–8 MB)
 npm run electron:build:lite  # Alias for tauri:build:lite (builds Tauri WebView2 Lite portable EXE)
-npm run electron:build:win7  # Windows 7 SP1~8.1 portable EXE (AhBiShare_OneClick_Win7_v1.3.1.exe)
+npm run electron:build:win7  # Windows 7 SP1~8.1 portable EXE (AhBi_Share_OneClick_Win7_v1.3.1.exe)
 npm run electron:build:all   # Build Standard (Electron) + Lite (Tauri WebView2) EXEs and compare file sizes
 npm run version:bump -- patch --summary "Summary" --note "Detail"  # SemVer sync + patch notes
 ```
 
-On Windows, running root `build.bat` verifies dependencies, executes `lint` and `verify`, builds Standard (Electron), Lite (Tauri WebView2), and Win 7 (Electron 21) portable EXEs plus Standard & Lite Inno Setup installers (`AhBiShare_OneClick-Setup_v1.3.1.exe`, `AhBiShare_OneClick-Lite-Setup_v1.3.1.exe`) with metadata-synced version suffixes, and opens the `release\` output folder.
+On Windows, running root `build.bat` verifies dependencies, executes `lint` and `verify`, builds Standard (Electron), Lite (Tauri WebView2), and Win 7 (Electron 21) portable EXEs plus Standard & Lite Inno Setup installers (`AhBi_Share_OneClick-Setup_v1.3.1.exe`, `AhBi_Share_OneClick-Lite-Setup_v1.3.1.exe`) with metadata-synced version suffixes, and opens the `release\` output folder.
 
-### Lite Edition (`AhBiShare_OneClick-Lite_v1.3.1.exe`) Ultra-Compact Tauri WebView2 Architecture
+### Lite Edition (`AhBi_Share_OneClick-Lite_v1.3.1.exe`) Ultra-Compact Tauri WebView2 Architecture
 - **Eliminates Bundled Electron/Chromium**: Powered by **Tauri v2 (Rust)** and the Windows 10/11 system **Microsoft Edge WebView2 Runtime**, shrinking the standalone portable EXE from ~140 MB down to **~6–8 MB**. (Windows 7/8.1 continues to be served by the dedicated Electron 21 `Win7` build.)
 - **100% Feature & Data Parity**: `src/services/tauriBridgeShim.ts` transparently bridges all 33 Tauri IPC commands onto `window.ahbiShareElectron`, sharing identical `scrypt` + `AES-256-GCM` portable encryption, `ABSHARE://` tokens, 20-cap `<appDir>/backup` snapshots, daily logs, PowerShell 2.0/5.1 execution, LAN discovery, and GitHub portable self-replacement with Standard Electron builds.
 - **Self-Contained Portable Execution**: Manifest-elevated (`requireAdministrator`) with embedded legal notices (`LICENSE`, `NOTICE`, `THIRD-PARTY-NOTICES.md`) and `upgradedHostGuestUnblock.bat` fallback so the single EXE runs anywhere out of the box.

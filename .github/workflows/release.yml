@@ -1,4 +1,4 @@
-name: Build and Publish AhBiShare OneClick Release
+name: Build and Publish AhBi_Share_OneClick Release
 
 on:
   push:
@@ -96,7 +96,7 @@ jobs:
             if ($LASTEXITCODE -ne 0) { throw "Tauri Lite NSIS build failed." }
             $tauriNsis = Get-ChildItem -Path "src-tauri\target" -Filter "*-setup.exe" -Recurse -ErrorAction SilentlyContinue | Select-Object -First 1
             if ($tauriNsis) {
-              Copy-Item $tauriNsis.FullName -Destination "release\AhBiShare_OneClick-Lite-Setup_v${ver}.exe" -Force
+              Copy-Item $tauriNsis.FullName -Destination "release\AhBi_Share_OneClick-Lite-Setup_v${ver}.exe" -Force
             }
           }
         env:
@@ -122,11 +122,11 @@ jobs:
           }
 
           $expectedAssets = @(
-            "AhBiShare_OneClick_v${ver}.exe",
-            "AhBiShare_OneClick-Lite_v${ver}.exe",
-            "AhBiShare_OneClick-Lite-Setup_v${ver}.exe",
-            "AhBiShare_OneClick_Win7_v${ver}.exe",
-            "AhBiShare_OneClick-Setup_v${ver}.exe"
+            "AhBi_Share_OneClick_v${ver}.exe",
+            "AhBi_Share_OneClick-Lite_v${ver}.exe",
+            "AhBi_Share_OneClick-Lite-Setup_v${ver}.exe",
+            "AhBi_Share_OneClick_Win7_v${ver}.exe",
+            "AhBi_Share_OneClick-Setup_v${ver}.exe"
           )
           $collectedNames = @(Get-ChildItem -Path $stageDir -File | Select-Object -ExpandProperty Name)
           foreach ($req in $expectedAssets) {
@@ -148,7 +148,7 @@ jobs:
               const txt = fs.readFileSync('docs/PATCH_NOTES.md', 'utf8');
               fs.writeFileSync('RELEASE_CHANGELOG.md', txt.trim());
             } catch (e) {
-              fs.writeFileSync('RELEASE_CHANGELOG.md', 'AhBiShare OneClick Release v' + ver);
+              fs.writeFileSync('RELEASE_CHANGELOG.md', 'AhBi_Share_OneClick Release v' + ver);
             }
           "
 
@@ -186,7 +186,7 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || format('v{0}', env.APP_VERSION) }}
-          name: AhBiShare OneClick v${{ env.APP_VERSION }}
+          name: AhBi_Share_OneClick v${{ env.APP_VERSION }}
           body_path: RELEASE_CHANGELOG.md
           draft: false
           prerelease: false

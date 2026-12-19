@@ -1,4 +1,4 @@
-# 🛠 AhBiShare OneClick 패치 노트 (Patch Notes)
+# 🛠 AhBi_Share_OneClick 패치 노트 (Patch Notes)
 
 [⬅️ 루트 `README.md`](../README.md) · [문서 허브 (`docs/README.md`)](README.md) · [버전 관리 규약 (`docs/VERSIONING.md`)](VERSIONING.md) · [GitHub 릴리즈 소개 (`docs/github_release_post.md`)](github_release_post.md)
 
@@ -7,7 +7,7 @@
 ## 📅 v1.3.1 (2026-12-01) — [PATCH] 한/영 다국어·MIT 라이선스 고지·네트워크 변경 자동 감지 & 끊긴 드라이브 복구·OS 매트릭스 4탭 개편·IP 바로가기 연결·Tauri WebView2 Lite 전환 & 심층 점검 정비
 - **변경 구분**: `PATCH` (버그 수정 · 보안 및 호환성 패치 (PATCH))
 - **개발자 · 저작권**: AhBiYout · (주)청운정보시스템 (cisnet.co.kr)
-- **배포 파일**: `AhBiShare_OneClick_v1.3.1.exe`, `AhBiShare_OneClick-Lite_v1.3.1.exe`, `AhBiShare_OneClick-Lite-Setup_v1.3.1.exe`, `AhBiShare_OneClick_Win7_v1.3.1.exe`, `AhBiShare_OneClick-Setup_v1.3.1.exe`
+- **배포 파일**: `AhBi_Share_OneClick_v1.3.1.exe`, `AhBi_Share_OneClick-Lite_v1.3.1.exe`, `AhBi_Share_OneClick-Lite-Setup_v1.3.1.exe`, `AhBi_Share_OneClick_Win7_v1.3.1.exe`, `AhBi_Share_OneClick-Setup_v1.3.1.exe`
 
 ### 주요 변경 및 특이점 기록
 1. **한국어/영어(ko/en) 실시간 다국어 전환 · MIT 라이선스/서드파티 고지 모달 및 빌드 번들링 (`src/i18n/*` · `LicenseNoticesModal.tsx` · `vite.config.ts`)**:
@@ -23,7 +23,7 @@
    - ③ `portableStore.js` · `main.js`: `sanitizeHostPolicySnapshot` 저장/복원 시 **`forceGuest` · `minimumPasswordLength` · `machineSidPrefix` · `kirOverride1517186191` 4종 호스트 정책 필드 유실 방지**(교차 PC 중복 SID·`forceguest=1` 정밀 감지 유지), `scan-lan-peers` `parseLastJsonObject` 강건화, `open-backup-folder` 미생성 폴더 사전 검사 가드 및 사용장소 프로필 JSON 내보내기/불러오기 `currentAppLocale` 한/영 전파를 보완했습니다.
    - ④ `NetworkMatrixPanel.tsx`: **`audit`/`compare` 하위 탭에서 SMBv1·KIR·정렬 패치 적용 시에도 재부팅 안내 배너(`#reboot-judgment-banner`)가 즉시 표시되도록 전역 배치**하고, 백그라운드 USB 폴링 중 `#pending-target-host-input` 사용자 입력이 덮어쓰이지 않도록 `initializedTargetHostSourceRef` 가드·`compareScrollTimerRef` 언마운트 정리·`activeConflictCount` 0건 오표시 방지·이력 필터 초기화 버튼을 보완했으며, 오프라인 부팅 네트워크 감시·계정 드라이브 추론·복구 스마트 인증 억제·`BackupRestoreModal` 로케일 갱신·루트 UNC 탐색기 열기 수정 및 **`Check 1~25`** 무결성 검증 스위트를 정립했습니다.
 5. **Lite 에디션 Tauri v2 WebView2 런타임 전환 (`src-tauri/` · `tauriBridgeShim.ts` · ~6–8 MB 단일 네이티브 EXE & Setup)**:
-   - Windows 10/11 **Lite 에디션(`AhBiShare_OneClick-Lite_v1.3.1.exe` · `AhBiShare_OneClick-Lite-Setup_v1.3.1.exe`)** 을 Electron에서 **Tauri v2 (Rust + 시스템 Edge WebView2)** 로 전면 전환하여 단일 EXE 용량을 약 ~6–8 MB 수준으로 축소했습니다. (표준 `AhBiShare_OneClick_v1.3.1.exe` 및 구형 OS `AhBiShare_OneClick_Win7_v1.3.1.exe`는 기존 Electron 아키텍처 그대로 유지)
+   - Windows 10/11 **Lite 에디션(`AhBi_Share_OneClick-Lite_v1.3.1.exe` · `AhBi_Share_OneClick-Lite-Setup_v1.3.1.exe`)** 을 Electron에서 **Tauri v2 (Rust + 시스템 Edge WebView2)** 로 전면 전환하여 단일 EXE 용량을 약 ~6–8 MB 수준으로 축소했습니다. (표준 `AhBi_Share_OneClick_v1.3.1.exe` 및 구형 OS `AhBi_Share_OneClick_Win7_v1.3.1.exe`는 기존 Electron 아키텍처 그대로 유지)
    - `src-tauri/`(`main.rs`, `lib.rs`, `store.rs`, `ps.rs`, `net.rs`, `updater.rs`, `locale.rs`, `build.rs` `requireAdministrator` + Common-Controls 6.0 매니페스트)와 `src/services/tauriBridgeShim.ts`를 구현해 33종 IPC 명령, `scrypt` + `AES-256-GCM` 저장소·`ABSHARE://` 토큰·20개 회전 백업·일일 로그·PowerShell 2.0/5.1 실행·LAN 탐색·GitHub 포터블 자가 교체까지 Standard 에디션과 100% 동일한 기능과 데이터 호환성을 유지합니다.
    - `installer/setup.iss`(`LiteEdition` WebView2 런타임 레지스트리 사전 확인 추가), `scripts/build_lite_exe.js`, `.github/workflows/release.yml`(Rust `x86_64-pc-windows-msvc` + Cargo 캐시), `build.bat`, `scripts/bump_version.js`, `NOTICE`/`THIRD-PARTY-NOTICES.md`/`licenseNotices.ts`를 함께 정비했습니다.
 6. **2-PC 1:1 상대 전용 격리(`single_peer`) & 사무실 팀원 N명 개별 격리 공유(`multi_peer`) + 심층 점검 오류 수정 (`Check 26`)**:
@@ -42,7 +42,7 @@
 ## 📅 v1.3.0 (2026-11-25) — [MINOR] `<appDir>/backup` 암호화 자동 백업·시점 복원 시스템 & OS 매트릭스·마법사 양방향 동기화
 - **변경 구분**: `MINOR` (하위 호환 신규 기능 추가 (MINOR))
 - **개발자 · 저작권**: AhBiYout · (주)청운정보시스템 (cisnet.co.kr)
-- **배포 파일**: `AhBiShare_OneClick_v1.3.0.exe`, `AhBiShare_OneClick-Lite_v1.3.0.exe`, `AhBiShare_OneClick_Win7_v1.3.0.exe`, `AhBiShare_OneClick-Setup_v1.3.0.exe`
+- **배포 파일**: `AhBi_Share_OneClick_v1.3.0.exe`, `AhBi_Share_OneClick-Lite_v1.3.0.exe`, `AhBi_Share_OneClick_Win7_v1.3.0.exe`, `AhBi_Share_OneClick-Setup_v1.3.0.exe`
 
 ### 주요 변경 및 특이점 기록
 1. **`<appDir>/backup` AES-256-GCM 자동·수동 백업 및 20개 회전 보관 (`portableStore.js` · `shareBridge.ts` · `src/types/share.ts`)**:
@@ -69,7 +69,7 @@
 ## 📅 v1.2.1 (2026-11-22) — [PATCH] 10대 보안 원복 심층 감사 · 전문가 레지스트리 비교 · 사용장소 프로필 내용 수정 · 사전 검증 · 스마트 인증 감지 · 탐색기 UNC 열기 · USB 쓰기 안전성 · USB 양방향 오류 전달 마법사 & 7~17차 자아성찰 오류 수정
 - **변경 구분**: `PATCH` (버그 수정 · 보안 및 호환성 패치 (PATCH))
 - **개발자 · 저작권**: AhBiYout · (주)청운정보시스템 (cisnet.co.kr)
-- **배포 파일**: `AhBiShare_OneClick_v1.2.1.exe`, `AhBiShare_OneClick-Lite_v1.2.1.exe`, `AhBiShare_OneClick_Win7_v1.2.1.exe`, `AhBiShare_OneClick-Setup_v1.2.1.exe`
+- **배포 파일**: `AhBi_Share_OneClick_v1.2.1.exe`, `AhBi_Share_OneClick-Lite_v1.2.1.exe`, `AhBi_Share_OneClick_Win7_v1.2.1.exe`, `AhBi_Share_OneClick-Setup_v1.2.1.exe`
 
 ### 주요 변경 및 특이점 기록
 1. **10개 핵심 보안 정책 원복 심층 감사 보고서(`SecurityRollbackReport`) & 호스트-클라이언트 불일치 색상 배지**: 보안 원복 후 SMB 서명·게스트 차단·NTLM·LSA 등 10대 핵심 항목의 기본값 복구 여부를 판정하고, 대상 호스트 기대 정책과의 불일치를 항목별 색상 배지(`일치`·`주의`·`충돌`)로 시각화했습니다.
@@ -145,7 +145,7 @@
 ## 📅 v1.2.0 (2026-11-19) — [MINOR] 실시간 작업 진행 모션창(WorkProgressModal) 및 6차 자아성찰 심층 점검 안정화
 - **변경 구분**: `MINOR` (하위 호환 신규 기능 추가 (MINOR))
 - **개발자 · 저작권**: AhBiYout · (주)청운정보시스템 (cisnet.co.kr)
-- **배포 파일**: `AhBiShare_OneClick_v1.2.0.exe`, `AhBiShare_OneClick-Lite_v1.2.0.exe`, `AhBiShare_OneClick_Win7_v1.2.0.exe`, `AhBiShare_OneClick-Setup_v1.2.0.exe`
+- **배포 파일**: `AhBi_Share_OneClick_v1.2.0.exe`, `AhBi_Share_OneClick-Lite_v1.2.0.exe`, `AhBi_Share_OneClick_Win7_v1.2.0.exe`, `AhBi_Share_OneClick-Setup_v1.2.0.exe`
 
 ### 주요 변경 및 특이점 기록
 1. WorkProgressModal: 공유 개설·해제, 드라이브 연결·해제, OS 정책 변경·자동 정렬, 구형 OS 통합, 장소 일괄 적용, 보안 원복 주요 작업 11종에 듀얼 링 SVG 모션·실시간 단계 타임라인·경과 시간·실행 중 잠금·성공 1.5초 자동 닫힘/오류 수동 확인 적용
@@ -156,7 +156,7 @@
 ## 📅 v1.1.5 (2026-11-19) — [PATCH] 5차 자아성찰 심층 점검: SeDenyNetworkLogonRight 따옴표 보존, UTF-16LE INF 명시, SMB Null 세션 폴백 및 Live 상태 동기화 정확도 개선
 - **변경 구분**: `PATCH` (버그 수정 · 보안 및 호환성 패치 (PATCH))
 - **개발자 · 저작권**: AhBiYout · (주)청운정보시스템 (cisnet.co.kr)
-- **배포 파일**: `AhBiShare_OneClick_v1.1.5.exe`, `AhBiShare_OneClick-Lite_v1.1.5.exe`, `AhBiShare_OneClick_Win7_v1.1.5.exe`, `AhBiShare_OneClick-Setup_v1.1.5.exe`
+- **배포 파일**: `AhBi_Share_OneClick_v1.1.5.exe`, `AhBi_Share_OneClick-Lite_v1.1.5.exe`, `AhBi_Share_OneClick_Win7_v1.1.5.exe`, `AhBi_Share_OneClick-Setup_v1.1.5.exe`
 
 ### 주요 변경 및 특이점 기록
 1. powershellEngine.ts / legacyScriptEngine.ts: secedit UTF-16LE INF 읽기 시 [System.Text.Encoding]::Unicode를 명시 전달하고 SeDenyNetworkLogonRight 비게스트 토큰의 기존 따옴표($rawTok/$rawTk)를 보존하도록 수정
@@ -166,7 +166,7 @@
 ## 📅 v1.1.4 (2026-11-19) — [PATCH] 무비밀번호(Guest) 마운트 오류 86·1223 근본 해결 (WNetAddConnection2 · ProcessStartInfo 빈 암호 전달 & 호스트 빈 암호/INF 인코딩 정렬)
 - **변경 구분**: `PATCH` (버그 수정 · 보안 및 호환성 패치 (PATCH))
 - **개발자 · 저작권**: AhBiYout · (주)청운정보시스템 (cisnet.co.kr)
-- **배포 파일**: `AhBiShare_OneClick_v1.1.4.exe`, `AhBiShare_OneClick-Lite_v1.1.4.exe`, `AhBiShare_OneClick_Win7_v1.1.4.exe`, `AhBiShare_OneClick-Setup_v1.1.4.exe`
+- **배포 파일**: `AhBi_Share_OneClick_v1.1.4.exe`, `AhBi_Share_OneClick-Lite_v1.1.4.exe`, `AhBi_Share_OneClick_Win7_v1.1.4.exe`, `AhBi_Share_OneClick-Setup_v1.1.4.exe`
 
 ### 주요 변경 및 특이점 기록
 1. powershellEngine.ts (c_mount): PowerShell 배열 인자 `'""'` 전달 시 네이티브 net.exe에 리터럴 문자열 `""`가 암호로 전달되어 Guest/Anonymous 모두 시스템 오류 86(암호 불일치)을 유발하던 결함을 Win32 WNetAddConnection2(mpr.dll) 및 ProcessStartInfo 원시 Arguments('', Guest/Host\Guest/Anonymous 우선) 호출로 근본 해결
@@ -177,7 +177,7 @@
 ## 📅 v1.1.3 (2026-11-19) — [PATCH] 3차 자아성찰 심층 점검 및 포터블 업데이터·프로필 복원 안정화
 - **변경 구분**: `PATCH` (버그 수정 · 보안 및 호환성 패치 (PATCH))
 - **개발자 · 저작권**: AhBiYout · (주)청운정보시스템 (cisnet.co.kr)
-- **배포 파일**: `AhBiShare_OneClick_v1.1.3.exe`, `AhBiShare_OneClick-Lite_v1.1.3.exe`, `AhBiShare_OneClick_Win7_v1.1.3.exe`, `AhBiShare_OneClick-Setup_v1.1.3.exe`
+- **배포 파일**: `AhBi_Share_OneClick_v1.1.3.exe`, `AhBi_Share_OneClick-Lite_v1.1.3.exe`, `AhBi_Share_OneClick_Win7_v1.1.3.exe`, `AhBi_Share_OneClick-Setup_v1.1.3.exe`
 
 ### 주요 변경 및 특이점 기록
 1. portableUpdater.js: 포터블 교체 전 기존 EXE 사전 백업(old_portable_backup.exe), 복사 후 PE MZ 헤더 검증(Test-ValidPeExe) 및 복사/검증 실패 시 자동 롤백 복구 추가
@@ -188,7 +188,7 @@
 ## 📅 v1.1.2 (2026-11-19) — [PATCH] 2차 자아성찰 심층 점검: 업데이트 리다이렉트·장소 일괄 적용·오프라인 키트 1385 방어 및 UI 상태 버그 수정
 - **변경 구분**: `PATCH` (버그 수정 · 보안 및 호환성 패치 (PATCH))
 - **개발자 · 저작권**: AhBiYout · (주)청운정보시스템 (cisnet.co.kr)
-- **배포 파일**: `AhBiShare_OneClick_v1.1.2.exe`, `AhBiShare_OneClick-Lite_v1.1.2.exe`, `AhBiShare_OneClick_Win7_v1.1.2.exe`, `AhBiShare_OneClick-Setup_v1.1.2.exe`
+- **배포 파일**: `AhBi_Share_OneClick_v1.1.2.exe`, `AhBi_Share_OneClick-Lite_v1.1.2.exe`, `AhBi_Share_OneClick_Win7_v1.1.2.exe`, `AhBi_Share_OneClick-Setup_v1.1.2.exe`
 
 ### 주요 변경 및 특이점 기록
 1. Electron main.js fetchTextHttps URL·프로토콜(HTTPS) 검증 및 리다이렉트 루프·예외 가드 보강, 포터블 교체 직전 이중 실행 방지(isPortableReplacementQueued) 추가
@@ -200,7 +200,7 @@
 ## 📅 v1.1.1 (2026-11-19) — [PATCH] Win 11 25H2 호스트 <- 24H2 클라이언트 공유 오류 1385·1223 및 콘솔 출력 깨짐(Mojibake) 수정
 - **변경 구분**: `PATCH` (버그 수정 · 보안 및 호환성 패치 (PATCH))
 - **개발자 · 저작권**: AhBiYout · (주)청운정보시스템 (cisnet.co.kr)
-- **배포 파일**: `AhBiShare_OneClick_v1.1.1.exe`, `AhBiShare_OneClick-Lite_v1.1.1.exe`, `AhBiShare_OneClick_Win7_v1.1.1.exe`, `AhBiShare_OneClick-Setup_v1.1.1.exe`
+- **배포 파일**: `AhBi_Share_OneClick_v1.1.1.exe`, `AhBi_Share_OneClick-Lite_v1.1.1.exe`, `AhBi_Share_OneClick_Win7_v1.1.1.exe`, `AhBi_Share_OneClick-Setup_v1.1.1.exe`
 
 ### 주요 변경 및 특이점 기록
 1. 호스트 무비밀번호 공유 개설(h_auth) 및 안전 호환 패치 시 로컬 보안 정책 SeDenyNetworkLogonRight의 Guest/Guests SID(*S-1-5-32-546, *-501) 네트워크 로그온 차단을 secedit로 자동 해제하여 시스템 오류 1385 해결
@@ -213,7 +213,7 @@
 - **개발자 · 저작권**: AhBiYout (`Copyright © 2026 AhBiYout. All rights reserved.`)
 - **소속회사**: (주)청운정보시스템 (cisnet.co.kr)
 - **GitHub 저장소**: https://github.com/ahbiyout-all/AhBiShare-OneClick
-- **배포 파일**: `AhBiShare_OneClick_v1.1.0.exe`, `AhBiShare_OneClick-Lite_v1.1.0.exe`, `AhBiShare_OneClick_Win7_v1.1.0.exe`, `AhBiShare_OneClick-Setup_v1.1.0.exe`
+- **배포 파일**: `AhBi_Share_OneClick_v1.1.0.exe`, `AhBi_Share_OneClick-Lite_v1.1.0.exe`, `AhBi_Share_OneClick_Win7_v1.1.0.exe`, `AhBi_Share_OneClick-Setup_v1.1.0.exe`
 
 ### 1. 신규 기능 (`MINOR`)
 1. **사용장소별 개별 프로필(`.location.json`) 저장 · 재사용 · 1클릭 일괄 적용**:
@@ -254,7 +254,7 @@
    - `1단계 메인 PC` / `2단계 클라이언트 PC` 2단계 통합 원클릭 구성 및 SMB 2.1/3.0 비암호화 호환 브릿지·2단계 SMB 1.0 안전 제어·사전 스냅샷 원복 탑재.
    - 순정 Win 7 `cmd.exe` 호환 `.bat` + UTF-16LE BOM `.reg` 오프라인 4종 키트 생성기 및 **Win 10/11 ⇄ Win 7/8 양방향 설정 데이터 브릿지(JSON)** 지원.
 3. **표준·경량(Lite)·Win 7 포터블 EXE 및 버전 자동 표기 빌드 체계**:
-   - 표준 포터블(`AhBiShare_OneClick_v1.0.0.exe`), 용량 감소 경량 포터블(`AhBiShare_OneClick-Lite_v1.0.0.exe`), 레거시 Win 7 전용(`AhBiShare_OneClick_Win7_v1.0.0.exe`), 설치 파일(`AhBiShare_OneClick-Setup_v1.0.0.exe`)에 버전 번호 자동 부여.
+   - 표준 포터블(`AhBi_Share_OneClick_v1.0.0.exe`), 용량 감소 경량 포터블(`AhBi_Share_OneClick-Lite_v1.0.0.exe`), 레거시 Win 7 전용(`AhBi_Share_OneClick_Win7_v1.0.0.exe`), 설치 파일(`AhBi_Share_OneClick-Setup_v1.0.0.exe`)에 버전 번호 자동 부여.
 4. **Inno Setup 인스톨러 & GitHub Releases 실시간 자동 업데이트**:
    - 개별 파일 풀림(Unpacked Multi-File) 설치, 기존 프로세스 강제 종료, 기존 설치 제거/덮어쓰기 선택, 무인 설치(`/SILENT`, `/VERYSILENT`), 프로그램 추가/제거 등록, 기본명·버전명 방화벽 자동 등록 지원.
    - GitHub Releases API 연동 실시간 업데이트 감지 및 알림 팝업창 탑재.

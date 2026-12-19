@@ -1,6 +1,6 @@
 {
   "appId": "com.ahbiyout.ahbishare.oneclick.win7",
-  "productName": "AhBiShare_OneClick_Win7",
+  "productName": "AhBi_Share_OneClick_Win7",
   "copyright": "Copyright © 2026 AhBiYout. All rights reserved.",
   "electronVersion": "21.4.4",
   "compression": "maximum",
@@ -45,11 +45,11 @@
       "portable"
     ],
     "requestedExecutionLevel": "requireAdministrator",
-    "artifactName": "AhBiShare_OneClick_Win7_v${version}.${ext}",
+    "artifactName": "AhBi_Share_OneClick_Win7_v${version}.${ext}",
     "icon": "icon.ico"
   },
   "portable": {
-    "artifactName": "AhBiShare_OneClick_Win7_v${version}.${ext}",
+    "artifactName": "AhBi_Share_OneClick_Win7_v${version}.${ext}",
     "unpackDirName": "AhBiShare_Win7_RAM",
     "requestExecutionLevel": "admin"
   }

@@ -1,8 +1,8 @@
-# 🏷️ AhBiShare OneClick 버전 관리 원칙 (Semantic Versioning)
+# 🏷️ AhBi_Share_OneClick 버전 관리 원칙 (Semantic Versioning)
 
 [⬅️ 문서 허브 (`docs/README.md`)](README.md) · [패치 노트 (`docs/PATCH_NOTES.md`)](PATCH_NOTES.md) · [GitHub 운영 가이드 (`docs/github_release_guide.md`)](github_release_guide.md)
 
-**AhBiShare OneClick**은 [Semantic Versioning 2.0.0 (`MAJOR.MINOR.PATCH`)](https://semver.org/) 원칙에 따라 변경 규모와 하위 호환성 영향을 3단계로 명확히 구분하여 버전을 관리합니다.
+**AhBi_Share_OneClick**은 [Semantic Versioning 2.0.0 (`MAJOR.MINOR.PATCH`)](https://semver.org/) 원칙에 따라 변경 규모와 하위 호환성 영향을 3단계로 명확히 구분하여 버전을 관리합니다.
 
 ---
 

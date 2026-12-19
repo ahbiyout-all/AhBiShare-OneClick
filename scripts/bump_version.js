@@ -1,5 +1,5 @@
 /**
- * AhBiShare OneClick - Semantic Versioning (MAJOR.MINOR.PATCH) Manager & Auto Patch-Note Recorder
+ * AhBi_Share_OneClick - Semantic Versioning (MAJOR.MINOR.PATCH) Manager & Auto Patch-Note Recorder
  * Usage:
  *   node scripts/bump_version.js <major|minor|patch> --summary "요약 제목" --note "변경 내용 1" --note "변경 내용 2"
  *   node scripts/bump_version.js patch --summary "Win7 호환성 수정" --dry-run
@@ -62,7 +62,7 @@ function formatPatchNoteSection({ version, level, dateStr, summary, notes }) {
     `## 📅 v${version} (${dateStr}) — [${badge}] ${safeSummary}`,
     `- **변경 구분**: \`${badge}\` (${levelLabel})`,
     `- **개발자 · 저작권**: AhBiYout · (주)청운정보시스템 (cisnet.co.kr)`,
-    `- **배포 파일**: \`AhBiShare_OneClick_v${version}.exe\`, \`AhBiShare_OneClick-Lite_v${version}.exe\`, \`AhBiShare_OneClick-Lite-Setup_v${version}.exe\`, \`AhBiShare_OneClick_Win7_v${version}.exe\`, \`AhBiShare_OneClick-Setup_v${version}.exe\``,
+    `- **배포 파일**: \`AhBi_Share_OneClick_v${version}.exe\`, \`AhBi_Share_OneClick-Lite_v${version}.exe\`, \`AhBi_Share_OneClick-Lite-Setup_v${version}.exe\`, \`AhBi_Share_OneClick_Win7_v${version}.exe\`, \`AhBi_Share_OneClick-Setup_v${version}.exe\``,
     '',
     '### 주요 변경 및 특이점 기록',
     ...items,
@@ -71,7 +71,7 @@ function formatPatchNoteSection({ version, level, dateStr, summary, notes }) {
 }
 
 function prependPatchNoteEntry(patchNotesContent, sectionMarkdown) {
-  const headerMarker = '# 🛠 AhBiShare OneClick 패치 노트 (Patch Notes)';
+  const headerMarker = '# 🛠 AhBi_Share_OneClick 패치 노트 (Patch Notes)';
   const latestSectionMarker = '## 📌 최신 변경 내역';
   const raw = String(patchNotesContent || '');
   if (raw.includes(latestSectionMarker)) {
@@ -252,9 +252,9 @@ function runBump({ level, summary, notes, dryRun = false, targetRoot = rootDir }
       const docSrc = fs.readFileSync(docPath, 'utf8');
       const curEsc = currentVersion.replace(/\./g, '\\.');
       const nextDoc = docSrc
-        .replace(new RegExp(`(AhBiShare OneClick )v${curEsc}`, 'g'), `$1v${nextVersion}`)
-        .replace(new RegExp(`(AhBiShare OneClick\\*\\* \\(\`?)v${curEsc}`, 'g'), `$1v${nextVersion}`)
-        .replace(new RegExp(`(AhBiShare_OneClick(?:_Win7|-Lite|-Setup)?_)v${curEsc}`, 'g'), `$1v${nextVersion}`)
+        .replace(new RegExp(`(AhBi_Share_OneClick )v${curEsc}`, 'g'), `$1v${nextVersion}`)
+        .replace(new RegExp(`(AhBi_Share_OneClick\\*\\* \\(\`?)v${curEsc}`, 'g'), `$1v${nextVersion}`)
+        .replace(new RegExp(`(AhBi_Share_OneClick(?:_Win7|-Lite|-Setup)?_)v${curEsc}`, 'g'), `$1v${nextVersion}`)
         .replace(new RegExp(`(최신 버전</strong>: (?:<code>)?)v${curEsc}`, 'g'), `$1v${nextVersion}`)
         .replace(new RegExp(`(현재 버전\\*\\*: )v${curEsc}`, 'g'), `$1v${nextVersion}`)
         .replace(new RegExp(`(최신 문서 갱신일\\*\\*: )\\d{4}-\\d{2}-\\d{2} \\(\`v${curEsc}\`\\)`, 'g'), `$1${dateStr} (\`v${nextVersion}\`)`)

@@ -151,30 +151,30 @@ export function getWindowsEraSummaries(): WindowsEraSummary[] {
     },
     {
       era: 'win11_25_26h2',
-      title: tx('Windows 11 25H2 / 26H2 (차세대 SFI)', 'Windows 11 25H2 / 26H2 (Next-Gen SFI)'),
-      buildRange: 'Build 26200 ~ 27xxx+',
-      postureBadge: tx('제로 트러스트 · QUIC/NTLM 감축', 'Zero Trust · QUIC & NTLM Reduction'),
+      title: tx('Windows 11 25H2 / 26H2 (차세대 SFI · 2026 업데이트)', 'Windows 11 25H2 / 26H2 (Next-Gen SFI · 2026 Updates)'),
+      buildRange: 'Build 26200 (25H2) · 26300 (26H2)+',
+      postureBadge: tx('제로 트러스트 · NTLM 서명 강제', 'Zero Trust · NTLM Signing Enforced'),
       summary: tx(
-        '24H2 기반 플랫폼 위에서 SMB NTLM 아웃바운드 차단 정책, NetBIOS/WINS 단계적 퇴출, SMB over QUIC(UDP 443) 및 암호화 감사가 강화됩니다.',
-        'Builds on 24H2 with outbound SMB NTLM blocking options, phased NetBIOS/WINS retirement, SMB over QUIC (UDP 443), and stricter encryption auditing.'
+        '26H2(Build 26300, 2026-09-29 GA) 기반에서 SMB NTLM 아웃바운드 차단, 2026년 10월 BlockNtlmv1SSO 강제 전환, 2026년 11월 NTLM 메시지 서명(KB5135557), SMB over QUIC(UDP 443) 및 IAKerb 확장이 단계적으로 적용됩니다.',
+        'Builds on 26H2 (Build 26300, GA Sep 29, 2026) with outbound SMB NTLM blocking, Oct 2026 BlockNtlmv1SSO enforcement, Nov 2026 NTLM message signing (KB5135557), SMB over QUIC (UDP 443), and IAKerb.'
       ),
       keyRules: [
         tx(
-          'SMB 클라이언트 원격 아웃바운드 NTLM 폴백 차단 옵션 및 메시지 서명 검증 강화',
-          'SMB client outbound NTLM fallback blocking options and tighter message signature verification'
+          '2026.10 BlockNtlmv1SSO 기본값 감사(0)→강제(1) 전환 (MS-CHAPv2·PEAP Wi-Fi/VPN NTLMv1 파생 인증 차단)',
+          'Oct 2026 BlockNtlmv1SSO switched from Audit (0) to Enforce (1), blocking MS-CHAPv2/PEAP NTLMv1-derived auth'
         ),
         tx(
-          'NetBIOS/LLMNR 이름 해석 의존도 축소 (직접 TCP 445 + DNS + WS-Discovery 필수화)',
-          'Reduced NetBIOS/LLMNR name resolution reliance (direct TCP 445 + DNS + WS-Discovery required)'
+          '2026.11 CVE-2026-118737(KB5135557): 클라이언트 NTLM 메시지 서명 기본 제공 시작 (2027.05 서버 필수화 예정)',
+          'Nov 2026 CVE-2026-118737 (KB5135557): clients offer NTLM signing by default (server enforcement planned May 2027)'
         ),
         tx(
-          'NTLM 폐지 로드맵에 따른 전용 로컬 계정(cmdkey) 또는 Kerberos/암호 보호 공유 필수',
-          'Dedicated local account (cmdkey) or password-protected/Kerberos sharing essential under NTLM deprecation'
+          'NetBIOS/LLMNR 의존도 축소 및 전용 로컬 계정(cmdkey) · Kerberos/IAKerb · 직접 TCP 445 연결 표준화',
+          'Phased NetBIOS/LLMNR retirement; standardizes on dedicated local accounts (cmdkey), Kerberos/IAKerb, and direct TCP 445'
         ),
       ],
       rebootTrait: tx(
-        '일반 SMB/NTLM 레지스트리는 서비스 재시작으로 즉시 반영되나, Winsock/TCP-IP 스택 초기화 또는 NetBIOS 바인딩 변경 시 재부팅 권장/필요',
-        'Standard SMB/NTLM registry applies on service restart; reboot recommended/required for Winsock/TCP-IP reset or NetBIOS binding changes'
+        '일반 SMB/NTLM 레지스트리는 서비스 재시작으로 즉시 반영되나, 26H2 eKB 전환·NetBIOS 바인딩·Winsock 초기화·LSA MSV1_0 변경 시 재부팅 권장/필요',
+        'Standard SMB/NTLM registry applies on service restart; reboot recommended/required for 26H2 eKB, NetBIOS bindings, Winsock reset, or LSA MSV1_0 changes'
       ),
     },
   ];
@@ -632,6 +632,126 @@ export function getWindowsNetworkMatrix(): WindowsNetworkChangeItem[] {
       rebootNote: tx(
         'KIR 레지스트리(1517186191=0) 적용 후 커널 LSA 반영을 위해 재부팅 필수',
         'Reboot required after applying KIR Override (1517186191=0) for kernel LSA reload'
+      ),
+    },
+    {
+      id: 'block_ntlmv1_sso_oct2026',
+      era: 'win11_25_26h2',
+      versionLabel: 'Win 11 24H2 ~ 26H2 (2026.10)',
+      buildRange: 'Build 26100 / 26200 / 26300+',
+      category: 'ntlm',
+      categoryLabel: tx('NTLM 감축 및 인증 강화', 'NTLM Reduction & Auth'),
+      title: tx(
+        'BlockNtlmv1SSO 기본값 감사(0) → 강제(1) 전환 (MS-CHAPv2 · PEAP 영향)',
+        'BlockNtlmv1SSO Default Changed from Audit (0) to Enforce (1)'
+      ),
+      defaultBehavior: tx(
+        '2026년 10월 Windows 업데이트 이후 Credential Guard가 비활성화된 기기에서도 BlockNtlmv1SSO 미지정 시 기본값이 감사(0)에서 강제 차단(1)으로 자동 전환됨.',
+        'Starting with the October 2026 update, devices without Credential Guard automatically enforce BlockNtlmv1SSO (1) instead of Audit mode (0) when unconfigured.'
+      ),
+      sharingImpact: tx(
+        'NTLMv1 파생 자격 증명에 의존하는 구형 802.1X 유선·PEAP Wi-Fi·MS-CHAPv2 VPN 연결이 끊기거나 자격 증명 재입력 루프가 발생할 수 있음.',
+        'Legacy 802.1X wired, PEAP Wi-Fi, or MS-CHAPv2 VPN profiles relying on NTLMv1-derived credentials may drop or prompt repeatedly.'
+      ),
+      mitigationStrategy: tx(
+        '장기적으로 인증서 기반 EAP-TLS 및 Kerberos/IAKerb로 전환하고, Microsoft-Windows-NTLM/Operational 채널로 잔여 NTLMv1 의존성을 감사.',
+        'Migrate Wi-Fi/VPN to certificate-based EAP-TLS and Kerberos/IAKerb, and audit remaining NTLMv1 usage via Microsoft-Windows-NTLM/Operational.'
+      ),
+      affectedRegistryOrCmdlet: 'HKLM\\SYSTEM\\CurrentControlSet\\Control\\Lsa\\MSV1_0\\BlockNtlmv1SSO',
+      rebootLevel: 'reboot_recommended',
+      rebootNote: tx(
+        'LSA MSV1_0 정책 반영 및 인증 세션 초기화를 위해 재부팅 권장',
+        'Reboot recommended to reload LSA MSV1_0 policy and authentication sessions'
+      ),
+    },
+    {
+      id: 'ntlm_signing_cve_2026_118737',
+      era: 'win11_25_26h2',
+      versionLabel: 'Win 11 24H2 ~ 26H2 (KB5135557)',
+      buildRange: tx('2026.11 1단계 ~ 2027.05 2단계', 'Nov 2026 Phase 1 ~ May 2027 Phase 2'),
+      category: 'ntlm',
+      categoryLabel: tx('NTLM 감축 및 인증 강화', 'NTLM Reduction & Auth'),
+      title: tx(
+        'NTLM 메시지 서명 기본 제공 전환 (CVE-2026-118737 · ClientAllowUnsignedNtlm)',
+        'Default NTLM Message Signing Offer (CVE-2026-118737 · ClientAllowUnsignedNtlm)'
+      ),
+      defaultBehavior: tx(
+        '2026년 11월 10일 패치(KB5135557)부터 Windows 클라이언트가 모든 비익명 연결에 NTLM 메시지 서명(SIGN)을 기본 제공하며, 2027년 5월부터 Windows 서버가 서명을 기본 필수화할 예정.',
+        'Starting Nov 10, 2026 (KB5135557), Windows clients offer NTLM signing on all non-anonymous connections; Windows servers are scheduled to require it in May 2027.'
+      ),
+      sharingImpact: tx(
+        '빈 TargetInfo를 반환하는 일부 타사 인증 프록시·SSO·패키징 도구에서 STATUS_LOGON_FAILURE가 발생하며 Event ID 4021(오류)/4022(클라이언트)/4023(서버)이 기록됨.',
+        'Third-party auth proxies or SSO tools sending empty/incomplete TargetInfo fail with STATUS_LOGON_FAILURE and log Event ID 4021/4022/4023.'
+      ),
+      mitigationStrategy: tx(
+        '벤더 패치 전까지 불가피한 경우에만 임시 우회 키(ClientAllowUnsignedNtlm=1)를 사용하고, 패치 후 즉시 0(기본)으로 복구하거나 Kerberos/EAP-TLS로 이전.',
+        'Only as a temporary workaround prior to vendor patches, set ClientAllowUnsignedNtlm=1, then revert to 0 once patched or migrate to Kerberos/EAP-TLS.'
+      ),
+      affectedRegistryOrCmdlet: 'HKLM\\SYSTEM\\CurrentControlSet\\Control\\Lsa\\MSV1_0\\ClientAllowUnsignedNtlm',
+      rebootLevel: 'service_restart',
+      rebootNote: tx(
+        'MSV1_0 값 변경 후 재로그온·서비스 재시작(권장: 재부팅)으로 반영되며 2027.05 서버 강제화 전 원복 필수',
+        'Applies after re-logon/service restart (reboot recommended); revert before May 2027 server enforcement'
+      ),
+    },
+    {
+      id: 'kb5066835_fqdn_lock_oct2025',
+      era: 'win11_25_26h2',
+      versionLabel: 'Win 11 24H2 / 25H2 (KB5065789 · KB5066835)',
+      buildRange: 'Build 26100 / 26200 (2025.10)',
+      category: 'os_update_feature',
+      categoryLabel: tx('별도 패치 · 기능', 'Additional Patch / Feature'),
+      title: tx(
+        '2025.10 누적 업데이트(KB5066835) 이후 인증 거부·FQDN 잠금·NetBT 회귀 주의',
+        'Post-Oct 2025 Cumulative Update (KB5066835) Auth, FQDN Lock & NetBT Quirks'
+      ),
+      defaultBehavior: tx(
+        'KB5065789/KB5066835 누적 패치 환경에서 레거시·익명 폴백 차단 강화와 함께 FQDN 매핑 드라이브의 임시 파일 이름변경/삭제 잠금 및 이전 KB5065426 SMBv1 over NetBT 충돌 사례가 보고됨.',
+        'KB5065789/KB5066835 tightened anonymous fallback blocking alongside reports of FQDN mapped-drive temp file rename/delete locks and legacy SMBv1/NetBT conflicts.'
+      ),
+      sharingImpact: tx(
+        '정확한 계정 입력에도 "잘못된 사용자 이름/암호" 오류나 파일 저장 후 이름변경 실패, 구형 장비 탐색 실패가 간헐적으로 발생.',
+        'Causes intermittent "Incorrect username/password" prompts, rename/delete lock errors on saved files, or legacy NetBT browse failures.'
+      ),
+      mitigationStrategy: tx(
+        '전용 로컬 계정 + cmdkey 등록, 호스트명/FQDN 대신 IP 직접 UNC(\\\\IP\\공유) 연결, 기존 자격 증명 캐시 정리 및 nbtstat -R / ipconfig /flushdns 초기화를 수행.',
+        'Use a dedicated local account with cmdkey, connect via direct IP UNC (\\\\IP\\Share) instead of FQDN, clear stale cached creds, and run nbtstat -R / ipconfig /flushdns.'
+      ),
+      affectedRegistryOrCmdlet: 'cmdkey /add + net use \\\\IP\\Share + nbtstat -R + ipconfig /flushdns',
+      rebootLevel: 'reboot_recommended',
+      rebootNote: tx(
+        '캐시 초기화 및 IP 전환은 즉시 적용되나 파일 잠금·누적 패치 롤백 시 재부팅 권장',
+        'Cache flush and IP UNC apply immediately; reboot recommended if clearing stale file locks or rolling back KB'
+      ),
+    },
+    {
+      id: 'win11_26h2_ekb_build_26300',
+      era: 'win11_25_26h2',
+      versionLabel: 'Win 11 26H2 (2026 Update)',
+      buildRange: 'Build 26300+ (2026.09.29 GA)',
+      category: 'os_update_feature',
+      categoryLabel: tx('별도 패치 · 기능', 'Additional Patch / Feature'),
+      title: tx(
+        'Windows 11 26H2(Build 26300) 공식 출시 · BlockNTLM / QUIC / IAKerb 기준',
+        'Windows 11 26H2 (Build 26300 GA) · BlockNTLM, SMB over QUIC & IAKerb Baseline'
+      ),
+      defaultBehavior: tx(
+        '2026년 9월 29일 정식 출시된 26H2(Build 26300)는 24H2/25H2에 eKB(활성화 패키지)로 배포되며, SMB 서명 기본 강제·게스트 차단·Set-SmbClientConfiguration -BlockNTLM 및 NET USE /BLOCKNTLM·SMB over QUIC(UDP 443, TLS 1.3)을 표준으로 유지함.',
+        'Released Sep 29, 2026 via eKB over 24H2/25H2, Build 26300 keeps mandatory SMB signing, guest blocks, BlockNTLM (PowerShell & NET USE /BLOCKNTLM), and SMB over QUIC (UDP 443, TLS 1.3).'
+      ),
+      sharingImpact: tx(
+        'SMBv1 바이너리 제외 및 BlockNTLM 활성화 환경에서 구형 NAS·스캐너가 즉시 거부될 수 있으며, QUIC은 서버 측 지원(Server 2022 Azure / 2025) 및 /TRANSPORT:QUIC 지정 시 동작.',
+        'Legacy NAS/scanners fail immediately when SMBv1 is absent or BlockNTLM is enabled; QUIC requires Server 2022 Azure / 2025 and explicit /TRANSPORT:QUIC.'
+      ),
+      mitigationStrategy: tx(
+        'Get-SmbClientConfiguration 및 Microsoft-Windows-NTLM/Operational(4021~4024) 감사 로그로 NTLM/서명 호환성을 사전 확인하고, 일반 LAN 공유는 BlockNTLM=$false + 전용 계정으로 정렬.',
+        'Audit compatibility via Get-SmbClientConfiguration and Microsoft-Windows-NTLM/Operational (4021-4024), and align LAN sharing with BlockNTLM=$false plus a dedicated account.'
+      ),
+      affectedRegistryOrCmdlet: 'Set-SmbClientConfiguration -BlockNTLM $false | NET USE \\\\server\\share /BLOCKNTLM',
+      rebootLevel: 'none',
+      rebootNote: tx(
+        'BlockNTLM 및 클라이언트 SMB 옵션은 서비스 새로고침으로 즉시 반영 (26H2 eKB 설치 자체는 단일 재부팅)',
+        'BlockNTLM and SMB client flags apply on service refresh (the 26H2 eKB install itself requires one reboot)'
       ),
     },
   ];
@@ -1104,6 +1224,30 @@ export function classifyFailureDiagnostics(errorText?: string): ClientFailureDia
       needsOsPatchHint: false,
       actionLabel: tx('통합 해결 가이드 & 도구 열기', 'Open Unified Fix Guide & Tools'),
       isHostAuthOrGuestIssue: true,
+    };
+  }
+  if (/STATUS_INVALID_SIGNATURE|0xc000a000|cryptographic signature is invalid|서명이 유효하지 않/i.test(sanitized)) {
+    return {
+      code: 'STATUS_INVALID_SIGNATURE (0xc000a000)',
+      title: tx('SMB 보안 서명(Signing) 불일치 차단', 'SMB Security Signing Mismatch'),
+      detail: tx(
+        'Windows 11 24H2~26H2는 SMB 서명을 기본 강제하므로 서명을 끈 구형 NAS·PC와 연결 시 차단됩니다. NAS 펌웨어에서 SMB 서명을 켜거나 OS 매트릭스에서 서명 정책을 양단 정렬하세요.',
+        'Windows 11 24H2-26H2 enforces SMB signing by default, blocking unsigned NAS/PCs. Enable SMB signing on the NAS firmware or align signing policy in OS Matrix.'
+      ),
+      needsOsPatchHint: true,
+      actionLabel: tx('OS 매트릭스 서명 정책 확인', 'Check Signing Policy in OS Matrix'),
+    };
+  }
+  if (/(?<![.\d])(?:4021|4022|4023)(?![.\d])|ClientAllowUnsignedNtlm|KB5135557|CVE-2026-118737|BlockNtlmv1SSO/i.test(sanitized)) {
+    return {
+      code: 'NTLM Signing / SSO (2026)',
+      title: tx('2026 NTLM 서명·SSO 보안 강화 정책 영향 감지', 'Impacted by 2026 NTLM Signing / SSO Hardening'),
+      detail: tx(
+        '2026.10 BlockNtlmv1SSO 강제 전환 또는 2026.11 NTLM 메시지 서명(KB5135557) 업데이트로 구형 프록시·SSO·MS-CHAPv2 인증이 차단될 수 있습니다. Microsoft-Windows-NTLM/Operational(4021~4023) 로그를 점검하세요.',
+        'Oct 2026 BlockNtlmv1SSO enforcement or Nov 2026 NTLM signing (KB5135557) may block legacy proxies, SSO, or MS-CHAPv2 auth. Check Microsoft-Windows-NTLM/Operational (4021-4023).'
+      ),
+      needsOsPatchHint: true,
+      actionLabel: tx('OS 매트릭스 2026 NTLM 항목 보기', 'View 2026 NTLM Matrix Items'),
     };
   }
   return {
@@ -2721,8 +2865,8 @@ export function formatSecurityRollbackReportText(
           : tx('미복구(완화)', 'Relaxed');
   const lines = [
     tx(
-      `[AhBiShare OneClick 보안 원복 10개 핵심 항목 검증 보고서]`,
-      `[AhBiShare OneClick 10-Point Security Rollback Verification Report]`
+      `[AhBi_Share_OneClick 보안 원복 10개 핵심 항목 검증 보고서]`,
+      `[AhBi_Share_OneClick 10-Point Security Rollback Verification Report]`
     ),
     tx(`대상 PC: ${hostname} · OS: ${osLabel}`, `Target PC: ${hostname} · OS: ${osLabel}`),
     tx(`점검 일시: ${report.evaluatedAt}`, `Evaluated At: ${report.evaluatedAt}`),
@@ -3329,8 +3473,8 @@ export function formatExpertRegistryComparisonText(
 ): string {
   const lines: string[] = [
     tx(
-      `[AhBiShare OneClick 전문가 비교 보기 - 10대 보안 정책 원시 레지스트리 대조]`,
-      `[AhBiShare OneClick Expert View - 10-Policy Raw Registry Comparison]`
+      `[AhBi_Share_OneClick 전문가 비교 보기 - 10대 보안 정책 원시 레지스트리 대조]`,
+      `[AhBi_Share_OneClick Expert View - 10-Policy Raw Registry Comparison]`
     ),
     tx(
       `로컬 PC: ${localRaw.hostName} (${localRaw.sourceLabel} · ${localRaw.fetchedAt})`,

@@ -996,8 +996,8 @@ pub async fn trigger_system_reboot(locale: &str) -> Value {
 
     let msg_arg = pick_locale_text(
         locale,
-        "AhBiShare OneClick 네트워크 정책 변경 적용을 위해 5초 후 재부팅합니다.",
-        "AhBiShare OneClick will reboot in 5 seconds to apply network policy changes.",
+        "AhBi_Share_OneClick 네트워크 정책 변경 적용을 위해 5초 후 재부팅합니다.",
+        "AhBi_Share_OneClick will reboot in 5 seconds to apply network policy changes.",
     );
 
     let mut cmd = Command::new("shutdown.exe");

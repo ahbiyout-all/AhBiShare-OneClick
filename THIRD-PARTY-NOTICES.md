@@ -1,11 +1,11 @@
 # Third-Party Open-Source Software Notices
 
-**AhBiShare OneClick** is licensed under the **MIT License**.  
+**AhBi_Share_OneClick** is licensed under the **MIT License**.  
 Copyright (c) 2026 AhBiYout. All rights reserved.
 
-This document provides copyright notices and license terms for third-party open-source software components bundled into or used to build AhBiShare OneClick desktop and web distributions.
+This document provides copyright notices and license terms for third-party open-source software components bundled into or used to build AhBi_Share_OneClick desktop and web distributions.
 
-> **Lite Edition (Tauri WebView2) Note**: The Windows 10/11 **Lite** edition (`AhBiShare_OneClick-Lite_v*.exe` and `AhBiShare_OneClick-Lite-Setup_v*.exe`) is built on **Tauri v2 (Rust)** using the system **Microsoft Edge WebView2 Runtime** instead of bundling Electron/Chromium/Node.js, reducing the standalone executable size while embedding `LICENSE`, `NOTICE`, `THIRD-PARTY-NOTICES.md`, and the offline in-app License & Open-Source Notices viewer.
+> **Lite Edition (Tauri WebView2) Note**: The Windows 10/11 **Lite** edition (`AhBi_Share_OneClick-Lite_v*.exe` and `AhBi_Share_OneClick-Lite-Setup_v*.exe`) is built on **Tauri v2 (Rust)** using the system **Microsoft Edge WebView2 Runtime** instead of bundling Electron/Chromium/Node.js, reducing the standalone executable size while embedding `LICENSE`, `NOTICE`, `THIRD-PARTY-NOTICES.md`, and the offline in-app License & Open-Source Notices viewer.
 
 ---
 

@@ -72,7 +72,7 @@ export const TopBar: React.FC<TopBarProps> = ({
               id="btn-topbar-update-available"
               type="button"
               onClick={onOpenUpdateModal}
-              className="px-3 py-2 text-xs font-semibold text-emerald-700 dark:text-emerald-300 bg-emerald-500/10 hover:bg-emerald-500/20 border border-emerald-500/35 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer tabular-data"
+              className="ahbi-btn-secondary px-3 py-2 text-xs font-semibold text-emerald-700 dark:text-emerald-300 bg-emerald-500/10 hover:bg-emerald-500/20 border border-emerald-500/35 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer tabular-data"
             >
               {t('topbar.btn.update', { tag: availableUpdateTag })}
             </button>
@@ -83,7 +83,7 @@ export const TopBar: React.FC<TopBarProps> = ({
               type="button"
               onClick={onOpenBackupModal}
               title={t('topbar.btn.backupTitle')}
-              className="px-3 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 border border-slate-300 dark:border-slate-700 rounded-lg inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer tabular-data focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
+              className="ahbi-btn-secondary ahbi-btn-icon-pop px-3 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 border border-slate-300 dark:border-slate-700 rounded-lg inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer tabular-data focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
             >
               <Archive className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400 shrink-0" />
               <span>{t('topbar.btn.backup')}</span>
@@ -130,7 +130,7 @@ export const TopBar: React.FC<TopBarProps> = ({
           <button
             type="button"
             onClick={onOpenDiagnostics}
-            className="px-3.5 py-2 text-xs font-semibold text-white bg-indigo-600 hover:bg-indigo-500 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400"
+            className="ahbi-btn-primary px-3.5 py-2 text-xs font-semibold text-white bg-indigo-600 hover:bg-indigo-500 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400"
           >
             {t('topbar.btn.diagnostics')}
           </button>

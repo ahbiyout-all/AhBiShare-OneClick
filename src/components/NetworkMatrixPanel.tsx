@@ -595,13 +595,13 @@ export const NetworkMatrixPanel: React.FC<NetworkMatrixPanelProps> = ({
           ];
     const guideText = [
       tx(
-        `[AhBiShare OneClick 호스트 PC(${selectedHostSnap.hostName}) 정책 정렬 안내]`,
-        `[AhBiShare OneClick Host PC (${selectedHostSnap.hostName}) Policy Alignment Guide]`
+        `[AhBi_Share_OneClick 호스트 PC(${selectedHostSnap.hostName}) 정책 정렬 안내]`,
+        `[AhBi_Share_OneClick Host PC (${selectedHostSnap.hostName}) Policy Alignment Guide]`
       ),
       ...guideBody,
       tx(
-        '조치 방법: 호스트 PC에서 AhBiShare OneClick을 실행하면 USB에 예약된 대기 작업을 원클릭 적용하거나 [OS 호환성 매트릭스] 탭 > [안전 호환 원클릭 적용]으로 해결할 수 있습니다.',
-        'Action: Run AhBiShare OneClick on the host PC to 1-click apply the queued USB task, or open [OS Compatibility Matrix] > [Apply Safe Compat (1-Click)].'
+        '조치 방법: 호스트 PC에서 AhBi_Share_OneClick을 실행하면 USB에 예약된 대기 작업을 원클릭 적용하거나 [OS 호환성 매트릭스] 탭 > [안전 호환 원클릭 적용]으로 해결할 수 있습니다.',
+        'Action: Run AhBi_Share_OneClick on the host PC to 1-click apply the queued USB task, or open [OS Compatibility Matrix] > [Apply Safe Compat (1-Click)].'
       ),
     ].join('\n');
     let copied = false;
@@ -823,9 +823,14 @@ export const NetworkMatrixPanel: React.FC<NetworkMatrixPanelProps> = ({
           className="px-6 py-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4"
         >
           <div className="space-y-1 min-w-0">
-            <h2 className="font-display text-lg font-bold text-slate-900 dark:text-white tracking-tight">
-              {tx('OS 호환성 매트릭스', 'OS Compatibility Matrix')}
-            </h2>
+            <div className="flex flex-wrap items-center gap-2">
+              <h2 className="font-display text-lg font-bold text-slate-900 dark:text-white tracking-tight">
+                {tx('OS 호환성 매트릭스', 'OS Compatibility Matrix')}
+              </h2>
+              <span className="text-[11px] font-medium text-indigo-700 dark:text-indigo-300 tabular-data">
+                {tx('2026.12 공개 기준 반영', 'Updated to Dec 2026 Advisories')}
+              </span>
+            </div>
             <div className="tabular-data text-xs text-slate-600 dark:text-slate-400 flex flex-wrap items-center gap-x-2 gap-y-1">
               <span>
                 {policyStatus?.osProductName || netInfo.osProductName || 'Windows'} ·{' '}
@@ -894,9 +899,14 @@ export const NetworkMatrixPanel: React.FC<NetworkMatrixPanelProps> = ({
                 type="button"
                 disabled={isBusy}
                 onClick={() => void onRefresh()}
-                className="px-3.5 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 border border-slate-200 dark:border-slate-700 rounded-lg inline-flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-50"
+                aria-busy={isRefreshing}
+                className={`ahbi-btn-secondary ahbi-btn-icon-spin px-3.5 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 border border-slate-200 dark:border-slate-700 rounded-lg inline-flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-50 ${isRefreshing ? 'ahbi-btn-busy' : ''}`}
               >
-                <RefreshCw className={`w-3.5 h-3.5 ${isRefreshing ? 'animate-spin text-indigo-500' : ''}`} />
+                {isRefreshing ? (
+                  <span className="ahbi-btn-spinner ahbi-btn-spinner-sm ahbi-btn-spinner-dark" aria-hidden="true" />
+                ) : (
+                  <RefreshCw className="w-3.5 h-3.5" />
+                )}
                 {isRefreshing ? tx('새로고침 중...', 'Refreshing...') : tx('새로고침', 'Refresh')}
               </button>
             )}
@@ -905,9 +915,14 @@ export const NetworkMatrixPanel: React.FC<NetworkMatrixPanelProps> = ({
               type="button"
               disabled={isBusy}
               onClick={() => void onInspectPolicy()}
-              className="px-4 py-2 text-xs font-semibold text-slate-800 dark:text-slate-100 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg inline-flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-50"
+              aria-busy={isInspecting}
+              className={`ahbi-btn-secondary ahbi-btn-icon-spin px-4 py-2 text-xs font-semibold text-slate-800 dark:text-slate-100 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg inline-flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-50 ${isInspecting ? 'ahbi-btn-busy' : ''}`}
             >
-              <RefreshCw className={`w-3.5 h-3.5 ${isInspecting ? 'animate-spin text-indigo-500' : ''}`} />
+              {isInspecting ? (
+                <span className="ahbi-btn-spinner ahbi-btn-spinner-sm ahbi-btn-spinner-dark" aria-hidden="true" />
+              ) : (
+                <RefreshCw className="w-3.5 h-3.5" />
+              )}
               {isInspecting
                 ? tx('OS 정책 분석 중...', 'Analyzing OS Policy...')
                 : tx('OS 정책 재검사', 'Re-inspect OS Policy')}
@@ -1134,7 +1149,7 @@ export const NetworkMatrixPanel: React.FC<NetworkMatrixPanelProps> = ({
                   id="btn-scroll-diff-detail"
                   type="button"
                   onClick={handleOpenCompareTab}
-                  className="px-3.5 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 border border-slate-200 dark:border-slate-700 rounded-lg inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
+                  className="ahbi-btn-secondary px-3.5 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 border border-slate-200 dark:border-slate-700 rounded-lg inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
                 >
                   <ArrowLeftRight className="w-3.5 h-3.5" />
                   {tx(`양단 상세 비교 (${crossPcDiffs.length})`, `View Diff (${crossPcDiffs.length})`)}
@@ -1144,10 +1159,11 @@ export const NetworkMatrixPanel: React.FC<NetworkMatrixPanelProps> = ({
                   type="button"
                   disabled={isBusy}
                   onClick={() => void onSyncMatchedPolicies(diffConflictModes)}
-                  className="px-4 py-2 text-xs font-bold text-white bg-indigo-600 hover:bg-indigo-500 rounded-lg inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-50"
+                  aria-busy={isAutoAligning}
+                  className={`ahbi-btn-primary px-4 py-2 text-xs font-bold text-white bg-indigo-600 hover:bg-indigo-500 rounded-lg inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-50 ${isAutoAligning ? 'ahbi-btn-busy ahbi-btn-busy-wave' : ''}`}
                 >
                   {isAutoAligning ? (
-                    <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                    <span className="ahbi-btn-spinner ahbi-btn-spinner-sm" aria-hidden="true" />
                   ) : (
                     <Zap className="w-3.5 h-3.5" />
                   )}
@@ -1222,7 +1238,7 @@ export const NetworkMatrixPanel: React.FC<NetworkMatrixPanelProps> = ({
                   type="button"
                   disabled={isBusy}
                   onClick={() => onOpenTroubleshootWizard(activeMatrixTicket.ticketId)}
-                  className="px-3.5 py-2 text-xs font-semibold text-white bg-amber-600 hover:bg-amber-500 rounded-lg inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-50 self-end lg:self-center"
+                  className="ahbi-btn-primary ahbi-btn-amber px-3.5 py-2 text-xs font-semibold text-white bg-amber-600 hover:bg-amber-500 rounded-lg inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-50 self-end lg:self-center"
                 >
                   <ListChecks className="w-3.5 h-3.5" />
                   {tx('해결 마법사 열기', 'Open Wizard')}
@@ -1258,9 +1274,14 @@ export const NetworkMatrixPanel: React.FC<NetworkMatrixPanelProps> = ({
                 type="button"
                 disabled={isBusy}
                 onClick={() => void onApplyPatch('safe_compat')}
-                className="px-5 py-3 text-xs font-bold text-white bg-indigo-600 hover:bg-indigo-500 rounded-lg inline-flex items-center justify-center gap-2 whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-50"
+                aria-busy={isApplyingMode === 'safe_compat'}
+                className={`ahbi-btn-primary px-5 py-3 text-xs font-bold text-white bg-indigo-600 hover:bg-indigo-500 rounded-lg inline-flex items-center justify-center gap-2 whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-50 ${isApplyingMode === 'safe_compat' ? 'ahbi-btn-busy ahbi-btn-busy-wave' : ''}`}
               >
-                <ShieldCheck className="w-4 h-4" />
+                {isApplyingMode === 'safe_compat' ? (
+                  <span className="ahbi-btn-spinner" aria-hidden="true" />
+                ) : (
+                  <ShieldCheck className="w-4 h-4" />
+                )}
                 {isApplyingMode === 'safe_compat'
                   ? tx('안전 호환 패치 적용 중...', 'Applying Safe Compat...')
                   : tx('안전 호환 원클릭 적용', 'Apply Safe Compat (1-Click)')}
@@ -2767,8 +2788,8 @@ export const NetworkMatrixPanel: React.FC<NetworkMatrixPanelProps> = ({
                 </h3>
                 <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
                   {tx(
-                    '각 정책 변화의 LAN 공유 영향과 AhBiShare OneClick의 자동 해법 · 재부팅 판단 기준입니다.',
-                    'LAN sharing impact of each policy change and AhBiShare OneClick remediation / reboot criteria.'
+                    '각 정책 변화의 LAN 공유 영향과 AhBi_Share_OneClick의 자동 해법 · 재부팅 판단 기준입니다.',
+                    'LAN sharing impact of each policy change and AhBi_Share_OneClick remediation / reboot criteria.'
                   )}
                 </p>
               </div>
@@ -2857,7 +2878,7 @@ export const NetworkMatrixPanel: React.FC<NetworkMatrixPanelProps> = ({
                         </div>
                         <div className="space-y-1">
                           <div className="font-semibold text-emerald-700 dark:text-emerald-300">
-                            {tx('AhBiShare OneClick 해법', 'AhBiShare OneClick Remediation')}
+                            {tx('AhBi_Share_OneClick 해법', 'AhBi_Share_OneClick Remediation')}
                           </div>
                           <p className="text-slate-600 dark:text-slate-300 leading-relaxed">{item.mitigationStrategy}</p>
                         </div>

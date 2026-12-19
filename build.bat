@@ -1,6 +1,6 @@
 @echo off
 setlocal EnableExtensions
-title AhBiShare OneClick - Versioned Executable Build Script
+title AhBi_Share_OneClick - Versioned Executable Build Script
 
 cd /d "%~dp0"
 
@@ -12,8 +12,8 @@ for /f "usebackq delims=" %%v in (`node -p "String(require('./public/config.json
 if "%APP_VER%"=="" set "APP_VER=1.3.1"
 
 echo ========================================================================
-echo   AhBiShare OneClick v%APP_VER% - Root Build Script
-echo   Output Target: release\AhBiShare_OneClick*_v%APP_VER%.exe
+echo   AhBi_Share_OneClick v%APP_VER% - Root Build Script
+echo   Output Target: release\AhBi_Share_OneClick*_v%APP_VER%.exe
 echo ========================================================================
 
 if not exist "%~dp0node_modules" (
@@ -85,7 +85,7 @@ if exist "%ProgramFiles(x86)%\Inno Setup 6\ISCC.exe" (
     exit /b 1
   )
 ) else (
-  call npx electron-builder --win nsis --x64 --config.nsis.artifactName="AhBiShare_OneClick-Setup_v%APP_VER%.exe"
+  call npx electron-builder --win nsis --x64 --config.nsis.artifactName="AhBi_Share_OneClick-Setup_v%APP_VER%.exe"
   if errorlevel 1 (
     echo [ERROR] NSIS installer build failed.
     pause
@@ -99,18 +99,18 @@ if exist "%ProgramFiles(x86)%\Inno Setup 6\ISCC.exe" (
   )
   for /r "%~dp0src-tauri\target" %%N in (*-setup.exe) do (
     if exist "%%~fN" (
-      copy /y "%%~fN" "%~dp0release\AhBiShare_OneClick-Lite-Setup_v%APP_VER%.exe" >nul
+      copy /y "%%~fN" "%~dp0release\AhBi_Share_OneClick-Lite-Setup_v%APP_VER%.exe" >nul
     )
   )
 )
 
 rem Normalize any unversioned .exe outputs in release\ to include _v%APP_VER%
 for %%F in (
-  "AhBiShare_OneClick.exe:AhBiShare_OneClick_v%APP_VER%.exe"
-  "AhBiShare_OneClick-Lite.exe:AhBiShare_OneClick-Lite_v%APP_VER%.exe"
-  "AhBiShare_OneClick_Win7.exe:AhBiShare_OneClick_Win7_v%APP_VER%.exe"
-  "AhBiShare_OneClick-Setup.exe:AhBiShare_OneClick-Setup_v%APP_VER%.exe"
-  "AhBiShare_OneClick-Lite-Setup.exe:AhBiShare_OneClick-Lite-Setup_v%APP_VER%.exe"
+  "AhBi_Share_OneClick.exe:AhBi_Share_OneClick_v%APP_VER%.exe"
+  "AhBi_Share_OneClick-Lite.exe:AhBi_Share_OneClick-Lite_v%APP_VER%.exe"
+  "AhBi_Share_OneClick_Win7.exe:AhBi_Share_OneClick_Win7_v%APP_VER%.exe"
+  "AhBi_Share_OneClick-Setup.exe:AhBi_Share_OneClick-Setup_v%APP_VER%.exe"
+  "AhBi_Share_OneClick-Lite-Setup.exe:AhBi_Share_OneClick-Lite-Setup_v%APP_VER%.exe"
 ) do (
   for /f "tokens=1,2 delims=:" %%A in (%%F) do (
     if exist "%~dp0release\%%~A" (
@@ -141,6 +141,6 @@ echo [*] Opening output folder: %~dp0release
 start "" explorer "%~dp0release"
 
 echo ========================================================================
-echo   [SUCCESS] AhBiShare OneClick v%APP_VER% build completed.
+echo   [SUCCESS] AhBi_Share_OneClick v%APP_VER% build completed.
 echo ========================================================================
 pause

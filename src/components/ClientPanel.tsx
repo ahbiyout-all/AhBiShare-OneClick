@@ -1,5 +1,5 @@
-import React, { useState, useEffect, useCallback, useRef } from 'react';
-import { Radar, Link2, ExternalLink, Unplug, Check, AlertCircle, Usb, X, ArrowLeftRight, MapPin, KeyRound, Copy, Shield, Trash2, Eye, EyeOff, RefreshCw, Wrench, Loader2, Search } from 'lucide-react';
+import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
+import { Radar, Link2, ExternalLink, Unplug, Check, AlertCircle, Usb, X, ArrowLeftRight, MapPin, KeyRound, Copy, Shield, Trash2, Eye, EyeOff, RefreshCw, Wrench, Loader2, Search, Layers } from 'lucide-react';
 import {
   ActiveShare,
   AuthMode,
@@ -27,9 +27,17 @@ import {
 } from '@/services/networkEvolution';
 import { buildHostGuestUnlockPsCommand } from '@/services/powershellEngine';
 import { shareBridge } from '@/services/shareBridge';
+import {
+  deleteTempCmdkeyCredential,
+  type Port445ProbeResult,
+  probeHostPort445,
+  registerTempCmdkeyCredential,
+} from '@/services/fieldToolsBridge';
 import { PipelineTracker } from './PipelineTracker';
 import { PresetPasswordGrid } from './PresetPasswordGrid';
 import { ShareAuthProbeBar } from './ShareAuthProbeBar';
+import { Port445ProbeBar } from './Port445ProbeBar';
+import type { BatchFieldPreset } from './BatchFieldSetupModal';
 import { useI18n } from '@/i18n/I18nContext';
 
 interface ClientPanelProps {
@@ -90,6 +98,7 @@ interface ClientPanelProps {
   onRecoverAllOfflineDrives?: () => Promise<void>;
   onCleanAllOfflineDrives?: () => Promise<void>;
   onFillDriveForPassword?: (plan: OfflineDriveRecoveryPlan) => void;
+  onOpenBatchMount?: (preset: BatchFieldPreset) => void;
 }
 
 const DRIVE_LETTERS = [
@@ -97,6 +106,125 @@ const DRIVE_LETTERS = [
   'N:', 'M:', 'L:', 'K:', 'J:', 'I:', 'H:', 'G:', 'F:', 'E:', 'D:',
 ];
 const AUTO_PROBE_SWITCH_KEY = 'ahbishare_auto_probe_switch';
+const TEMP_CLIENT_CRED_KEY = 'ahbishare_temp_client_cred_v1';
+const TEMP_CLIENT_CREDS_LIST_KEY = 'ahbishare_temp_client_creds_v1';
+const LAST_CLIENT_IDENTITY_KEY = 'ahbishare_last_client_identity_v1';
+const PEER_FILTER_PC_ONLY_KEY = 'ahbishare_peer_pc_only_v1';
+const MAX_TEMP_CLIENT_CREDS = 5;
+
+const PRINTER_DEVICE_NAME_RE =
+  /(?:^|[-_.\s])(hp|epson|canon|brother|xerox|ricoh|kyocera|konica|lexmark|sharp|oki|printer|mfp|mfc|laserjet|officejet|pixma)(?:[-_.\s0-9]|$)|(?:^|[-_])(prn|print|mfp|scx|clx|sl-[cm])/i;
+const NAS_OR_APPLIANCE_NAME_RE =
+  /(?:^|[-_.\s])(synology|diskstation|ds\d+|rs\d+|qnap|ts-\d+|truenas|freenas|asustor|terramaster|wdmycloud|mycloud|buffalo|linkstation|terastation|iptime|asus|rt-|ax\d+|netgear|tp-?link|archer|deco|mikrotik|unifi|ubnt|omada|openwrt|samba|nas|storage|router|gateway|nvr|dvr|cctv|camera|bravia|webos|tizen|android|iphone|ipad|galaxy)(?:[-_.\s0-9]|$)|(?:^|[-_])(nas|router|ap|nvr)\b|^nas\d*$/i;
+
+interface LastClientIdentity {
+  targetHost: string;
+  username: string;
+  savedAt: string;
+}
+
+function readLastClientIdentity(): LastClientIdentity | null {
+  try {
+    const raw = window.localStorage.getItem(LAST_CLIENT_IDENTITY_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<LastClientIdentity>;
+    if (!parsed || typeof parsed.username !== 'string' || !parsed.username.trim()) return null;
+    return {
+      targetHost: String(parsed.targetHost || '').trim(),
+      username: parsed.username.trim(),
+      savedAt: String(parsed.savedAt || ''),
+    };
+  } catch {
+    return null;
+  }
+}
+
+function writeLastClientIdentity(identity: LastClientIdentity | null): void {
+  try {
+    if (!identity) {
+      window.localStorage.removeItem(LAST_CLIENT_IDENTITY_KEY);
+    } else {
+      window.localStorage.setItem(LAST_CLIENT_IDENTITY_KEY, JSON.stringify(identity));
+    }
+  } catch {}
+}
+
+interface TempClientCredential {
+  id: string;
+  targetHost: string;
+  username: string;
+  password: string;
+  savedAt: string;
+}
+
+function makeTempCredId(targetHost: string, username: string): string {
+  return `${targetHost.trim().toLowerCase()}::${username.trim().toLowerCase()}`;
+}
+
+function normalizeTempCredEntry(raw: Partial<TempClientCredential> | null | undefined): TempClientCredential | null {
+  if (!raw || typeof raw.username !== 'string' || !raw.username.trim() || typeof raw.password !== 'string' || !raw.password) {
+    return null;
+  }
+  const targetHost = String(raw.targetHost || '').trim();
+  const username = raw.username.trim();
+  return {
+    id: makeTempCredId(targetHost, username),
+    targetHost,
+    username,
+    password: raw.password,
+    savedAt: String(raw.savedAt || new Date().toISOString()),
+  };
+}
+
+function readTempClientCredList(): TempClientCredential[] {
+  try {
+    const rawList = window.sessionStorage.getItem(TEMP_CLIENT_CREDS_LIST_KEY);
+    if (rawList) {
+      const parsed = JSON.parse(rawList);
+      if (Array.isArray(parsed)) {
+        const cleaned = parsed
+          .map((item) => normalizeTempCredEntry(item as Partial<TempClientCredential>))
+          .filter((item): item is TempClientCredential => item !== null)
+          .slice(0, MAX_TEMP_CLIENT_CREDS);
+        if (cleaned.length > 0) return cleaned;
+      }
+    }
+    const legacyRaw = window.sessionStorage.getItem(TEMP_CLIENT_CRED_KEY);
+    if (legacyRaw) {
+      const migrated = normalizeTempCredEntry(JSON.parse(legacyRaw) as Partial<TempClientCredential>);
+      if (migrated) return [migrated];
+    }
+  } catch {}
+  return [];
+}
+
+function readTempClientCred(): TempClientCredential | null {
+  const list = readTempClientCredList();
+  return list[0] || null;
+}
+
+function writeTempClientCredList(list: TempClientCredential[]): void {
+  try {
+    if (list.length === 0) {
+      window.sessionStorage.removeItem(TEMP_CLIENT_CREDS_LIST_KEY);
+      window.sessionStorage.removeItem(TEMP_CLIENT_CRED_KEY);
+    } else {
+      const trimmed = list.slice(0, MAX_TEMP_CLIENT_CREDS);
+      window.sessionStorage.setItem(TEMP_CLIENT_CREDS_LIST_KEY, JSON.stringify(trimmed));
+      window.sessionStorage.setItem(TEMP_CLIENT_CRED_KEY, JSON.stringify(trimmed[0]));
+    }
+  } catch {}
+}
+
+function formatTempCredTime(iso: string): string {
+  try {
+    const d = new Date(iso);
+    if (Number.isNaN(d.getTime())) return '';
+    return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false });
+  } catch {
+    return '';
+  }
+}
 
 interface PortableShareChoice {
   key: string;
@@ -161,6 +289,7 @@ export const ClientPanel: React.FC<ClientPanelProps> = ({
   onRecoverAllOfflineDrives,
   onCleanAllOfflineDrives,
   onFillDriveForPassword,
+  onOpenBatchMount,
 }) => {
   const { tx } = useI18n();
   const [rawCodeInput, setRawCodeInput] = useState('');
@@ -202,8 +331,35 @@ export const ClientPanel: React.FC<ClientPanelProps> = ({
     isError: boolean;
   } | null>(null);
 
+  const [tempCredList, setTempCredList] = useState<TempClientCredential[]>(() => readTempClientCredList());
+  const [revealedTempCredIds, setRevealedTempCredIds] = useState<Record<string, boolean>>({});
+  const [lastClientIdentity, setLastClientIdentity] = useState<LastClientIdentity | null>(() => readLastClientIdentity());
+  const [credFocusHighlight, setCredFocusHighlight] = useState<'user' | 'pass' | null>(null);
+  const tempCachedCred = tempCredList[0] || null;
+
+  const [filterPcOnly, setFilterPcOnly] = useState<boolean>(() => {
+    try {
+      return window.localStorage.getItem(PEER_FILTER_PC_ONLY_KEY) !== 'false';
+    } catch {
+      return true;
+    }
+  });
+  const [isCheckingManualIp, setIsCheckingManualIp] = useState(false);
+  const [manualIpError, setManualIpError] = useState<string | null>(null);
+  const [manualIpCheckResult, setManualIpCheckResult] = useState<{
+    host: string;
+    probe: Port445ProbeResult;
+    shares: string[];
+    shareMessage: string;
+    requiresAuth: boolean;
+  } | null>(null);
+
+  const manualIpInputRef = useRef<HTMLInputElement | null>(null);
   const shareInputRef = useRef<HTMLInputElement | null>(null);
   const usernameInputRef = useRef<HTMLInputElement | null>(null);
+  const passwordInputRef = useRef<HTMLInputElement | null>(null);
+  const focusRetryTimerRef = useRef<number | null>(null);
+  const credHighlightTimerRef = useRef<number | null>(null);
   const hostCmdTimerRef = useRef<number | null>(null);
   const shortcutDoneTimerRef = useRef<number | null>(null);
   const lastAuthModeSwitchKeyRef = useRef<string | null>(null);
@@ -259,6 +415,12 @@ export const ClientPanel: React.FC<ClientPanelProps> = ({
       if (shortcutDoneTimerRef.current !== null) {
         window.clearTimeout(shortcutDoneTimerRef.current);
       }
+      if (focusRetryTimerRef.current !== null) {
+        window.clearTimeout(focusRetryTimerRef.current);
+      }
+      if (credHighlightTimerRef.current !== null) {
+        window.clearTimeout(credHighlightTimerRef.current);
+      }
       probeSeqRef.current += 1;
       inFlightProbeRef.current = null;
     };
@@ -267,6 +429,12 @@ export const ClientPanel: React.FC<ClientPanelProps> = ({
   useEffect(() => {
     onConfigChange?.(config);
   }, [config, onConfigChange]);
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(PEER_FILTER_PC_ONLY_KEY, filterPcOnly ? 'true' : 'false');
+    } catch {}
+  }, [filterPcOnly]);
 
   useEffect(() => {
     const valid = rawCodeInput.trim().startsWith('ABSHARE://') && codeParseState === 'valid';
@@ -330,11 +498,163 @@ export const ClientPanel: React.FC<ClientPanelProps> = ({
     [peers]
   );
 
+  const saveTempClientCred = useCallback((targetHost: string, username: string, password: string) => {
+    const cleanHost = targetHost.trim();
+    const cleanUser = username.trim();
+    if (!cleanUser || !password) return;
+    const entry: TempClientCredential = {
+      id: makeTempCredId(cleanHost, cleanUser),
+      targetHost: cleanHost,
+      username: cleanUser,
+      password,
+      savedAt: new Date().toISOString(),
+    };
+    setTempCredList((prev) => {
+      const next = [entry, ...prev.filter((item) => item.id !== entry.id)].slice(0, MAX_TEMP_CLIENT_CREDS);
+      writeTempClientCredList(next);
+      return next;
+    });
+    const nextIdentity: LastClientIdentity = {
+      targetHost: cleanHost,
+      username: cleanUser,
+      savedAt: entry.savedAt,
+    };
+    setLastClientIdentity(nextIdentity);
+    writeLastClientIdentity(nextIdentity);
+  }, []);
+
+  const removeSingleTempClientCred = useCallback((entry: TempClientCredential) => {
+    let remainingHosts: Set<string> = new Set();
+    setTempCredList((prev) => {
+      const next = prev.filter((item) => item.id !== entry.id);
+      remainingHosts = new Set(next.map((item) => item.targetHost.trim().toLowerCase()).filter(Boolean));
+      writeTempClientCredList(next);
+      return next;
+    });
+    setRevealedTempCredIds((prev) => {
+      if (!prev[entry.id]) return prev;
+      const copy = { ...prev };
+      delete copy[entry.id];
+      return copy;
+    });
+    const hostNorm = entry.targetHost.trim().toLowerCase();
+    if (entry.targetHost.trim() && !remainingHosts.has(hostNorm)) {
+      void deleteTempCmdkeyCredential({
+        targetHost: entry.targetHost,
+        hostAlias: configRef.current.targetHostName,
+      });
+    }
+    setConfig((prev) => {
+      if (prev.username.trim().toLowerCase() === entry.username.trim().toLowerCase() && prev.password === entry.password) {
+        return { ...prev, password: '' };
+      }
+      return prev;
+    });
+  }, []);
+
+  const clearTempClientCred = useCallback(() => {
+    const uniqueHosts = Array.from(
+      new Set(
+        [...tempCredList.map((item) => item.targetHost.trim()), configRef.current.targetHost.trim()].filter(Boolean)
+      )
+    );
+    setTempCredList([]);
+    setRevealedTempCredIds({});
+    writeTempClientCredList([]);
+    setLastClientIdentity(null);
+    writeLastClientIdentity(null);
+    for (const h of uniqueHosts) {
+      void deleteTempCmdkeyCredential({
+        targetHost: h,
+        hostAlias: configRef.current.targetHostName,
+      });
+    }
+    setConfig((prev) => ({ ...prev, password: '' }));
+  }, [tempCredList]);
+
+  const clearLastClientIdentityOnly = useCallback(() => {
+    setLastClientIdentity(null);
+    writeLastClientIdentity(null);
+  }, []);
+
+  const resetCurrentCredInputs = useCallback(() => {
+    setValidationError(null);
+    setConfig((prev) => ({
+      ...prev,
+      username: '',
+      password: '',
+    }));
+    window.setTimeout(() => {
+      usernameInputRef.current?.focus();
+    }, 20);
+  }, []);
+
+  const toggleRevealTempCred = useCallback((id: string) => {
+    setRevealedTempCredIds((prev) => ({ ...prev, [id]: !prev[id] }));
+  }, []);
+
+  const focusCredentialInput = useCallback((cfgOverride?: Pick<ClientTargetConfig, 'username' | 'password'>) => {
+    if (focusRetryTimerRef.current !== null) {
+      window.clearTimeout(focusRetryTimerRef.current);
+      focusRetryTimerRef.current = null;
+    }
+    if (credHighlightTimerRef.current !== null) {
+      window.clearTimeout(credHighlightTimerRef.current);
+      credHighlightTimerRef.current = null;
+    }
+
+    const attemptFocus = (attempt: number) => {
+      const target = cfgOverride || configRef.current;
+      const focusField: 'user' | 'pass' = target.username.trim() ? 'pass' : 'user';
+      const el = focusField === 'pass' ? passwordInputRef.current : usernameInputRef.current;
+      if (el) {
+        try {
+          el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        } catch {}
+        el.focus();
+        try {
+          if (focusField === 'user' && el.value) el.select();
+        } catch {}
+        setCredFocusHighlight(focusField);
+        credHighlightTimerRef.current = window.setTimeout(() => {
+          setCredFocusHighlight(null);
+          credHighlightTimerRef.current = null;
+        }, 2600);
+        return;
+      }
+      if (attempt < 3) {
+        focusRetryTimerRef.current = window.setTimeout(() => {
+          focusRetryTimerRef.current = null;
+          attemptFocus(attempt + 1);
+        }, 70);
+      }
+    };
+
+    if (typeof window.requestAnimationFrame === 'function') {
+      window.requestAnimationFrame(() => attemptFocus(0));
+    } else {
+      focusRetryTimerRef.current = window.setTimeout(() => attemptFocus(0), 30);
+    }
+  }, []);
+
   const switchToAccountMode = useCallback(
     (hostOverride?: unknown, shareOverride?: unknown) => {
       const targetHost = typeof hostOverride === 'string' ? hostOverride : configRef.current.targetHost;
       const shareName = typeof shareOverride === 'string' ? shareOverride : configRef.current.shareName;
       setValidationError(null);
+      const cached = tempCachedCred || readTempClientCred();
+      const rememberedId = lastClientIdentity || readLastClientIdentity();
+      const hostNorm = targetHost.trim().toLowerCase();
+      const cachedMatchesHost =
+        cached &&
+        (!cached.targetHost ||
+          !hostNorm ||
+          cached.targetHost.toLowerCase() === hostNorm);
+      const idMatchesHost =
+        rememberedId &&
+        (!rememberedId.targetHost ||
+          !hostNorm ||
+          rememberedId.targetHost.toLowerCase() === hostNorm);
       const resolved = resolveClientAccountCredentials({
         targetHost,
         hostCandidates: getHostCandidates(targetHost),
@@ -350,11 +670,22 @@ export const ClientPanel: React.FC<ClientPanelProps> = ({
       setConfig((prev) => ({
         ...prev,
         authMode: 'account',
-        username: prev.username.trim() ? prev.username : resolved?.username || 'AhBiShare',
-        password: prev.password ? prev.password : resolved?.password || '',
+        username: prev.username.trim()
+          ? prev.username
+          : (cachedMatchesHost ? cached.username : '') ||
+            resolved?.username ||
+            (idMatchesHost ? rememberedId.username : '') ||
+            cached?.username ||
+            rememberedId?.username ||
+            'AhBiShare',
+        password: prev.password
+          ? prev.password
+          : (cachedMatchesHost ? cached.password : '') || resolved?.password || cached?.password || '',
       }));
     },
     [
+      tempCachedCred,
+      lastClientIdentity,
       getHostCandidates,
       currentHostname,
       savedLocationTargets,
@@ -589,6 +920,79 @@ export const ClientPanel: React.FC<ClientPanelProps> = ({
     }
     onClearPendingClientAuthMode?.();
   }, [pendingClientAuthMode, switchToAccountMode, onClearPendingClientAuthMode]);
+
+  const knownAppHosts = useMemo(() => {
+    const set = new Set<string>();
+    const add = (v?: string) => {
+      const clean = String(v || '').trim().toLowerCase();
+      if (clean) set.add(clean);
+    };
+    for (const s of portableShares) {
+      add(s.sourceIp);
+      add(s.sourceHostName);
+    }
+    for (const s of locationSavedShares) {
+      add(s.sourceIp);
+      add(s.sourceHostName);
+    }
+    for (const s of activeShares) {
+      add(s.sourceIp);
+      add(s.sourceHostName);
+    }
+    for (const t of savedLocationTargets) {
+      add(t.targetHost);
+    }
+    return set;
+  }, [portableShares, locationSavedShares, activeShares, savedLocationTargets]);
+
+  const classifiedPeers = useMemo(() => {
+    return peers.map((peer) => {
+      const hostNameClean = String(peer.hostName || '').trim();
+      const ipClean = String(peer.ipAddress || '').trim();
+      const hostLower = hostNameClean.toLowerCase();
+      const ipLower = ipClean.toLowerCase();
+      const isKnownAppHost = knownAppHosts.has(ipLower) || (hostLower ? knownAppHosts.has(hostLower) : false);
+
+      let category: 'pc' | 'other' = 'pc';
+      let deviceLabel = tx('PC', 'PC');
+
+      if (isKnownAppHost) {
+        category = 'pc';
+        deviceLabel = tx('PC', 'PC');
+      } else if (PRINTER_DEVICE_NAME_RE.test(hostNameClean)) {
+        category = 'other';
+        deviceLabel = tx('프린터·복합기', 'Printer/MFP');
+      } else if (NAS_OR_APPLIANCE_NAME_RE.test(hostNameClean)) {
+        category = 'other';
+        deviceLabel = tx('NAS·기타 장비', 'NAS/Other');
+      } else if (hostLower && hostLower !== ipLower) {
+        category = 'pc';
+        deviceLabel = tx('PC', 'PC');
+      } else if (
+        peer.availableShares.length > 0 ||
+        peer.authModeHint === 'account' ||
+        peer.authModeHint === 'guest'
+      ) {
+        category = 'pc';
+        deviceLabel = tx('PC(이름 미확인)', 'PC (No DNS)');
+      } else {
+        category = 'other';
+        deviceLabel = tx('기타 장비', 'Other Device');
+      }
+
+      return { peer, category, deviceLabel };
+    });
+  }, [peers, knownAppHosts, tx]);
+
+  const otherPeerCount = useMemo(
+    () => classifiedPeers.filter((item) => item.category === 'other').length,
+    [classifiedPeers]
+  );
+
+  const visiblePeers = useMemo(
+    () => (filterPcOnly ? classifiedPeers.filter((item) => item.category === 'pc') : classifiedPeers),
+    [classifiedPeers, filterPcOnly]
+  );
 
   const selectablePortableItems = React.useMemo<PortableShareChoice[]>(() => {
     const localHostLower = currentHostname.trim().toLowerCase();
@@ -958,27 +1362,57 @@ export const ClientPanel: React.FC<ClientPanelProps> = ({
 
   const handleBrowseRemoteShares = async () => {
     if (isListingShares || isConnecting || isRefreshing) return;
-    const cur = configRef.current;
+    let cur = configRef.current;
     const cleanHost = cur.targetHost.trim();
     const hostErr = validateTargetHost(cleanHost);
     if (hostErr) {
       setValidationError(hostErr);
       return;
     }
+
     if (cur.authMode === 'account' && (!cur.username.trim() || !cur.password)) {
-      setRemoteShareBrowseState({
-        host: cleanHost,
-        shares: [],
-        isError: true,
-        message: tx(
-          '보안 계정 ID와 암호를 모두 입력한 뒤 [목록 조회]를 눌러 NAS/PC의 실제 공유폴더를 불러오세요.',
-          'Enter both Secure Account ID and password, then click [Browse] to list actual shares on the NAS/PC.'
-        ),
-      });
-      window.setTimeout(() => {
-        usernameInputRef.current?.focus();
-      }, 0);
-      return;
+      const hostNorm = cleanHost.toLowerCase();
+      const matchingTemp =
+        tempCredList.find((item) => item.targetHost.trim().toLowerCase() === hostNorm) ||
+        tempCredList.find((item) => !item.targetHost.trim()) ||
+        null;
+      if (matchingTemp) {
+        cur = {
+          ...cur,
+          username: cur.username.trim() || matchingTemp.username,
+          password: cur.password || matchingTemp.password,
+        };
+        configRef.current = cur;
+        setConfig(cur);
+      } else {
+        const remembered = lastClientIdentity || readLastClientIdentity();
+        const nextUser =
+          cur.username.trim() ||
+          (remembered && (!remembered.targetHost || remembered.targetHost.toLowerCase() === hostNorm)
+            ? remembered.username
+            : '');
+        if (nextUser && !cur.username.trim()) {
+          cur = { ...cur, username: nextUser };
+          configRef.current = cur;
+          setConfig(cur);
+        }
+        setRemoteShareBrowseState({
+          host: cleanHost,
+          shares: [],
+          isError: true,
+          message: nextUser
+            ? tx(
+                `기억된 계정 ID(${nextUser})의 비밀번호를 입력한 뒤 [목록 조회]를 눌러 주세요.`,
+                `Enter the password for remembered ID (${nextUser}), then click [Browse].`
+              )
+            : tx(
+                '보안 계정 ID와 암호를 모두 입력한 뒤 [목록 조회]를 눌러 NAS/PC의 실제 공유폴더를 불러오세요.',
+                'Enter both Secure Account ID and password, then click [Browse] to list actual shares on the NAS/PC.'
+              ),
+        });
+        focusCredentialInput(cur);
+        return;
+      }
     }
 
     setValidationError(null);
@@ -991,6 +1425,15 @@ export const ClientPanel: React.FC<ClientPanelProps> = ({
         password: cur.password,
       });
       if (res.success) {
+        if (cur.authMode === 'account' && cur.username.trim() && cur.password) {
+          saveTempClientCred(cleanHost, cur.username, cur.password);
+          void registerTempCmdkeyCredential({
+            targetHost: cleanHost,
+            hostAlias: cur.targetHostName,
+            username: cur.username,
+            password: cur.password,
+          });
+        }
         setPeerSelectionNotice(null);
         setRemoteShareBrowseState({
           host: cleanHost,
@@ -1011,9 +1454,11 @@ export const ClientPanel: React.FC<ClientPanelProps> = ({
       } else {
         if ((res.errorCode === 'auth_required' || res.errorCode === 'guest_blocked') && cur.authMode === 'guest') {
           switchToAccountMode(cleanHost, cur.shareName);
-          window.setTimeout(() => {
-            usernameInputRef.current?.focus();
-          }, 0);
+          const remembered = lastClientIdentity || readLastClientIdentity();
+          focusCredentialInput({
+            username: tempCachedCred?.username || remembered?.username || cur.username,
+            password: tempCachedCred?.password || cur.password,
+          });
         }
         setRemoteShareBrowseState({
           host: cleanHost,
@@ -1024,6 +1469,143 @@ export const ClientPanel: React.FC<ClientPanelProps> = ({
       }
     } finally {
       setIsListingShares(false);
+    }
+  };
+
+  const handleCheckManualIp = async () => {
+    if (isCheckingManualIp || isConnecting || isRefreshing) return;
+    const raw = configRef.current.targetHost.trim();
+    const uncMatch = raw.replace(/\//g, '\\').match(/^\\\\([^\\]+)(?:\\([^\\]+))?/);
+    const cleanHost = (uncMatch ? uncMatch[1] : raw).replace(/^[\\/]+|[\\/]+$/g, '').trim();
+    const parsedShare = uncMatch?.[2]?.trim() || '';
+
+    const hostErr = validateTargetHost(cleanHost);
+    if (hostErr) {
+      setManualIpError(hostErr);
+      setManualIpCheckResult(null);
+      manualIpInputRef.current?.focus();
+      return;
+    }
+
+    setManualIpError(null);
+    setValidationError(null);
+    setPeerSelectionNotice(null);
+
+    let activeCfg: ClientTargetConfig = {
+      ...configRef.current,
+      targetHost: cleanHost,
+      targetHostName: undefined,
+      shareName: parsedShare || configRef.current.shareName,
+    };
+
+    if (activeCfg.authMode === 'account' && (!activeCfg.username.trim() || !activeCfg.password)) {
+      const hostNorm = cleanHost.toLowerCase();
+      const matchingTemp =
+        tempCredList.find((item) => item.targetHost.trim().toLowerCase() === hostNorm) ||
+        tempCredList.find((item) => !item.targetHost.trim()) ||
+        null;
+      if (matchingTemp) {
+        activeCfg = {
+          ...activeCfg,
+          username: activeCfg.username.trim() || matchingTemp.username,
+          password: activeCfg.password || matchingTemp.password,
+        };
+      } else {
+        const resolved = resolveClientAccountCredentials({
+          targetHost: cleanHost,
+          hostCandidates: getHostCandidates(cleanHost),
+          shareName: activeCfg.shareName,
+          currentHostName: currentHostname,
+          requireAccountOnly: true,
+          savedLocationTargets,
+          locationSavedShares,
+          locationHostPreset,
+          portableShares,
+          activeShares,
+        });
+        if (resolved?.username && resolved?.password) {
+          activeCfg = {
+            ...activeCfg,
+            username: activeCfg.username.trim() || resolved.username,
+            password: activeCfg.password || resolved.password,
+          };
+        }
+      }
+    }
+
+    configRef.current = activeCfg;
+    setConfig(activeCfg);
+    setIsCheckingManualIp(true);
+    try {
+      const probe = await probeHostPort445(cleanHost, 2000);
+      if (!probe.reachable && !probe.unsupportedInBrowser) {
+        setManualIpCheckResult({
+          host: cleanHost,
+          probe,
+          shares: [],
+          shareMessage:
+            probe.error ||
+            tx(
+              'TCP 445 포트 응답이 없습니다. 대상 PC 전원, 같은 네트워크, Windows 방화벽(445) 허용 여부를 확인하세요.',
+              'TCP 445 did not respond. Check target PC power, network reachability, and firewall port 445.'
+            ),
+          requiresAuth: false,
+        });
+        return;
+      }
+
+      const res = await shareBridge.listRemoteShares({
+        targetHost: cleanHost,
+        authMode: activeCfg.authMode,
+        username: activeCfg.username,
+        password: activeCfg.password,
+      });
+
+      if (res.success) {
+        if (activeCfg.authMode === 'account' && activeCfg.username.trim() && activeCfg.password) {
+          saveTempClientCred(cleanHost, activeCfg.username, activeCfg.password);
+          void registerTempCmdkeyCredential({
+            targetHost: cleanHost,
+            hostAlias: activeCfg.targetHostName,
+            username: activeCfg.username,
+            password: activeCfg.password,
+          });
+        }
+        setRemoteShareBrowseState({
+          host: cleanHost,
+          shares: res.shares,
+          message: res.message,
+          isError: false,
+        });
+        if (res.shares.length > 0) {
+          onPeerSharesDiscovered?.(cleanHost, res.shares, activeCfg.authMode);
+          if (res.shares.length === 1 && !configRef.current.shareName.trim()) {
+            const singleShare = res.shares[0];
+            const nextCfg = { ...configRef.current, shareName: singleShare };
+            configRef.current = nextCfg;
+            setConfig(nextCfg);
+            void runShareAuthProbe(cleanHost, singleShare);
+          }
+        }
+        setManualIpCheckResult({
+          host: cleanHost,
+          probe,
+          shares: res.shares,
+          shareMessage: res.message,
+          requiresAuth: false,
+        });
+      } else {
+        const needsAuth = res.errorCode === 'auth_required' || res.errorCode === 'guest_blocked';
+        setManualIpCheckResult({
+          host: cleanHost,
+          probe,
+          shares: [],
+          shareMessage: res.message,
+          requiresAuth: needsAuth,
+        });
+      }
+    } finally {
+      setIsCheckingManualIp(false);
     }
   };
 
@@ -1134,14 +1716,17 @@ export const ClientPanel: React.FC<ClientPanelProps> = ({
         setValidationError(
           tx('보안 계정 연결 모드에서는 사용자 ID를 입력하세요.', 'Enter a username in Secure Account mode.')
         );
+        focusCredentialInput(config);
         return;
       }
       if (!config.password) {
         setValidationError(
           tx('보안 계정 연결 모드에서는 접속 암호를 입력하세요.', 'Enter a password in Secure Account mode.')
         );
+        focusCredentialInput(config);
         return;
       }
+      saveTempClientCred(config.targetHost, config.username, config.password);
     }
     setValidationError(null);
     void onConnect(config);
@@ -1361,15 +1946,56 @@ export const ClientPanel: React.FC<ClientPanelProps> = ({
             </div>
           </div>
 
-          <div className="flex items-center gap-2 shrink-0 self-end md:self-center">
+          <div className="flex flex-wrap items-center gap-2 shrink-0 self-end md:self-center">
             <button
               id="btn-portable-autofill"
               type="button"
               onClick={() => applyPortableChoice(activePortableChoice, true)}
-              className="px-4 py-2 text-xs font-semibold text-white bg-indigo-600 hover:bg-indigo-500 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400"
+              className="ahbi-btn-primary px-4 py-2 text-xs font-semibold text-white bg-indigo-600 hover:bg-indigo-500 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400"
             >
               {isPortableApplied ? tx('연결 정보 다시 채우기', 'Refill Connection Info') : tx('원클릭 자동 채우기', '1-Click Auto-Fill')}
             </button>
+            {onOpenBatchMount && (() => {
+              const hostIpLower = (activePortableEntry.sourceIp || '').trim().toLowerCase();
+              const hostNameLower = (activePortableEntry.sourceHostName || '').trim().toLowerCase();
+              const seen = new Set<string>();
+              const sameHostShares: string[] = [];
+              for (const choice of selectablePortableItems) {
+                const e = choice.entry;
+                const ipMatch = hostIpLower && (e.sourceIp || '').trim().toLowerCase() === hostIpLower;
+                const nameMatch = hostNameLower && (e.sourceHostName || '').trim().toLowerCase() === hostNameLower;
+                if ((ipMatch || nameMatch) && e.shareName.trim()) {
+                  const key = e.shareName.trim().toLowerCase();
+                  if (!seen.has(key)) {
+                    seen.add(key);
+                    sameHostShares.push(e.shareName.trim());
+                  }
+                }
+              }
+              if (sameHostShares.length < 2) return null;
+              return (
+                <button
+                  id="btn-portable-batch-fill"
+                  type="button"
+                  onClick={() =>
+                    onOpenBatchMount({
+                      key: `portable-${Date.now()}-${activePortableEntry.sourceIp}`,
+                      targetHost: activePortableEntry.sourceIp || activePortableEntry.sourceHostName,
+                      targetHostName: activePortableEntry.sourceHostName,
+                      authMode: activePortableEntry.authMode,
+                      username: activePortableChoice.effectiveUsername || '',
+                      password: activePortableChoice.effectivePassword || '',
+                      shareNames: sameHostShares,
+                      sourceLabel: activePortableEntry.sourceHostName || activePortableEntry.sourceIp,
+                    })
+                  }
+                  className="ahbi-btn-secondary ahbi-btn-icon-pop px-3 py-2 text-xs font-semibold text-indigo-700 dark:text-indigo-300 bg-white dark:bg-slate-900 hover:bg-indigo-50 dark:hover:bg-indigo-950/60 border border-indigo-500/40 rounded-lg inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  <Layers className="w-3.5 h-3.5 shrink-0" />
+                  <span>{tx(`이 PC 공유 ${sameHostShares.length}개 일괄 연결`, `Batch Mount All (${sameHostShares.length})`)}</span>
+                </button>
+              );
+            })()}
             {onDeletePortableShare && (
               confirmingDeletePortable ? (
                 <div className="inline-flex items-center gap-1">
@@ -1447,9 +2073,14 @@ export const ClientPanel: React.FC<ClientPanelProps> = ({
                     type="button"
                     onClick={() => void onRefresh()}
                     disabled={isRefreshing || isConnecting || isScanning}
-                    className="px-3.5 py-2 text-xs font-semibold text-slate-800 dark:text-slate-100 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 border border-slate-300 dark:border-slate-700 rounded-lg inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-50"
+                    aria-busy={isRefreshing}
+                    className={`ahbi-btn-secondary ahbi-btn-icon-spin px-3.5 py-2 text-xs font-semibold text-slate-800 dark:text-slate-100 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 border border-slate-300 dark:border-slate-700 rounded-lg inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-50 ${isRefreshing ? 'ahbi-btn-busy' : ''}`}
                   >
-                    <RefreshCw className={`w-3.5 h-3.5 ${isRefreshing ? 'animate-spin text-indigo-500' : ''}`} />
+                    {isRefreshing ? (
+                      <span className="ahbi-btn-spinner ahbi-btn-spinner-sm ahbi-btn-spinner-dark" aria-hidden="true" />
+                    ) : (
+                      <RefreshCw className="w-3.5 h-3.5" />
+                    )}
                     {isRefreshing ? tx('새로고침 중...', 'Refreshing...') : tx('새로고침', 'Refresh')}
                   </button>
                 )}
@@ -1457,9 +2088,14 @@ export const ClientPanel: React.FC<ClientPanelProps> = ({
                   type="button"
                   onClick={() => void onScanLan()}
                   disabled={isScanning || isRefreshing}
-                  className="px-4 py-2 text-xs font-semibold text-slate-800 dark:text-slate-100 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 border border-slate-300 dark:border-slate-700 rounded-lg flex items-center gap-2 whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-50"
+                  aria-busy={isScanning}
+                  className={`ahbi-btn-secondary ahbi-btn-icon-pop px-4 py-2 text-xs font-semibold text-slate-800 dark:text-slate-100 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 border border-slate-300 dark:border-slate-700 rounded-lg flex items-center gap-2 whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-50 ${isScanning ? 'ahbi-btn-busy' : ''}`}
                 >
-                  <Radar className={`w-4 h-4 ${isScanning ? 'animate-spin text-indigo-500' : ''}`} />
+                  {isScanning ? (
+                    <span className="ahbi-btn-spinner ahbi-btn-spinner-sm ahbi-btn-spinner-dark" aria-hidden="true" />
+                  ) : (
+                    <Radar className="w-4 h-4" />
+                  )}
                   {isScanning ? tx('LAN 스캔 중...', 'Scanning LAN...') : tx('LAN PC 자동 탐색', 'Auto-Scan LAN PCs')}
                 </button>
               </div>
@@ -1518,6 +2154,256 @@ export const ClientPanel: React.FC<ClientPanelProps> = ({
                   )}
                 </p>
               )}
+            </div>
+
+            <div id="client-manual-ip-box" className="pt-3 border-t border-slate-200 dark:border-slate-800 space-y-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <label htmlFor="client-manual-ip-input" className="text-xs font-semibold text-slate-700 dark:text-slate-300">
+                  {tx('수동 IP / 호스트명 직접 입력 확인', 'Manual IP / Hostname Check')}
+                </label>
+                <span className="text-[11px] text-slate-500 dark:text-slate-400">
+                  {tx('자동 탐색에 안 뜰 때 IP를 넣고 TCP 445·공유폴더를 바로 확인합니다', 'Enter IP directly to test TCP 445 and list shares')}
+                </span>
+              </div>
+
+              <div className="flex flex-col sm:flex-row gap-2">
+                <div className="relative flex-1 min-w-0">
+                  <input
+                    ref={manualIpInputRef}
+                    id="client-manual-ip-input"
+                    type="text"
+                    value={config.targetHost}
+                    onChange={(e) => {
+                      const rawVal = e.target.value;
+                      setManualIpError(null);
+                      setValidationError(null);
+                      setIsolatedCodeNotice(null);
+                      if (rawCodeInput) {
+                        setRawCodeInput('');
+                        setCodeParseState('empty');
+                      }
+                      const uncMatch = rawVal.trim().replace(/\//g, '\\').match(/^\\\\([^\\]+)\\([^\\]+)/);
+                      if (uncMatch) {
+                        setConfig({
+                          ...config,
+                          targetHost: uncMatch[1].trim(),
+                          targetHostName: undefined,
+                          shareName: uncMatch[2].trim(),
+                        });
+                      } else {
+                        setConfig({ ...config, targetHost: rawVal, targetHostName: undefined });
+                      }
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        void handleCheckManualIp();
+                      }
+                    }}
+                    placeholder={tx('예: 192.168.0.10 또는 MAIN-PC (Enter로 바로 확인)', 'e.g. 192.168.0.10 or MAIN-PC (Press Enter to check)')}
+                    className="w-full pl-3.5 pr-8 py-2 text-sm tabular-data bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                  />
+                  {config.targetHost && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setConfig({ ...config, targetHost: '', targetHostName: undefined });
+                        setManualIpError(null);
+                        setManualIpCheckResult(null);
+                        manualIpInputRef.current?.focus();
+                      }}
+                      aria-label={tx('IP 입력 비우기', 'Clear IP input')}
+                      className="absolute right-2 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 cursor-pointer"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+                </div>
+
+                <button
+                  id="btn-client-manual-ip-check"
+                  type="button"
+                  disabled={isCheckingManualIp || isConnecting || isRefreshing || !config.targetHost.trim()}
+                  aria-busy={isCheckingManualIp}
+                  onClick={() => void handleCheckManualIp()}
+                  className={`ahbi-btn-secondary ahbi-btn-icon-pop px-4 py-2 text-xs font-semibold rounded-lg border border-indigo-500/40 bg-indigo-500/10 hover:bg-indigo-500/20 text-indigo-700 dark:text-indigo-300 inline-flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-50 ${
+                    isCheckingManualIp ? 'ahbi-btn-busy' : ''
+                  }`}
+                >
+                  {isCheckingManualIp ? (
+                    <span className="ahbi-btn-spinner ahbi-btn-spinner-sm ahbi-btn-spinner-dark" aria-hidden="true" />
+                  ) : (
+                    <Search className="w-3.5 h-3.5 shrink-0" />
+                  )}
+                  <span>{isCheckingManualIp ? tx('확인 중...', 'Checking...') : tx('IP 연결 확인', 'Check IP')}</span>
+                </button>
+              </div>
+
+              {manualIpError && (
+                <p id="client-manual-ip-error" className="text-xs text-red-600 dark:text-red-400 flex items-center gap-1.5">
+                  <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+                  <span>{manualIpError}</span>
+                </p>
+              )}
+
+              {manualIpCheckResult &&
+                manualIpCheckResult.host.toLowerCase() === config.targetHost.trim().replace(/^[\\/]+|[\\/]+$/g, '').split('\\')[0].trim().toLowerCase() && (
+                  <div
+                    id="client-manual-ip-result"
+                    role="status"
+                    className={`px-3.5 py-2.5 rounded-lg border text-xs space-y-2 ${
+                      manualIpCheckResult.probe.reachable || manualIpCheckResult.shares.length > 0
+                        ? 'border-emerald-500/35 bg-emerald-500/10 text-emerald-900 dark:text-emerald-200'
+                        : manualIpCheckResult.probe.unsupportedInBrowser
+                          ? 'border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950/60 text-slate-700 dark:text-slate-300'
+                          : 'border-amber-500/40 bg-amber-500/10 text-amber-900 dark:text-amber-200'
+                    }`}
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex items-center gap-1.5 font-semibold min-w-0">
+                        {manualIpCheckResult.probe.reachable || manualIpCheckResult.shares.length > 0 ? (
+                          <Check className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0 ahbi-check-draw" />
+                        ) : (
+                          <AlertCircle className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 shrink-0" />
+                        )}
+                        <span className="tabular-data truncate">
+                          {manualIpCheckResult.probe.reachable
+                            ? tx(
+                                `${manualIpCheckResult.host} 연결 가능 (TCP 445 열림 · ${manualIpCheckResult.probe.latencyMs ?? 1}ms${manualIpCheckResult.probe.resolvedIp && manualIpCheckResult.probe.resolvedIp !== manualIpCheckResult.host ? ` · ${manualIpCheckResult.probe.resolvedIp}` : ''})`,
+                                `${manualIpCheckResult.host} reachable (TCP 445 open · ${manualIpCheckResult.probe.latencyMs ?? 1}ms)`
+                              )
+                            : manualIpCheckResult.probe.unsupportedInBrowser
+                              ? manualIpCheckResult.probe.error || tx('웹 미리보기 환경', 'Web preview mode')
+                              : tx(`${manualIpCheckResult.host} TCP 445 응답 없음`, `${manualIpCheckResult.host} TCP 445 unreachable`)}
+                        </span>
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                        <button
+                          id="btn-manual-ip-open-explorer"
+                          type="button"
+                          onClick={() => void onOpenDrive(`\\\\${manualIpCheckResult.host}`)}
+                          className="px-2 py-1 text-[11px] font-medium rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 hover:border-indigo-500 inline-flex items-center gap-1 cursor-pointer"
+                        >
+                          <ExternalLink className="w-3 h-3" />
+                          <span>{tx('IP 열기', 'Open IP')}</span>
+                        </button>
+                        {onCreateIpShortcut && (
+                          <button
+                            id="btn-manual-ip-shortcut"
+                            type="button"
+                            disabled={shortcutBusyKey !== null}
+                            onClick={() =>
+                              void handleTriggerIpShortcut(
+                                `manual::${manualIpCheckResult.host}`,
+                                manualIpCheckResult.host
+                              )
+                            }
+                            className={`px-2 py-1 text-[11px] font-medium rounded-md border inline-flex items-center gap-1 cursor-pointer transition-colors disabled:opacity-50 ${
+                              shortcutDoneKey === `manual::${manualIpCheckResult.host}`
+                                ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-500/40'
+                                : 'border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 hover:border-indigo-500'
+                            }`}
+                          >
+                            {shortcutBusyKey === `manual::${manualIpCheckResult.host}` ? (
+                              <Loader2 className="w-3 h-3 animate-spin" />
+                            ) : shortcutDoneKey === `manual::${manualIpCheckResult.host}` ? (
+                              <Check className="w-3 h-3" />
+                            ) : (
+                              <Link2 className="w-3 h-3" />
+                            )}
+                            <span>
+                              {shortcutDoneKey === `manual::${manualIpCheckResult.host}`
+                                ? tx('생성됨', 'Created')
+                                : tx('IP 바로가기', 'IP Shortcut')}
+                            </span>
+                          </button>
+                        )}
+                      </div>
+                    </div>
+
+                    {manualIpCheckResult.shares.length > 0 ? (
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="text-[11px] opacity-85">
+                          {tx(`공유폴더 ${manualIpCheckResult.shares.length}개:`, `${manualIpCheckResult.shares.length} share(s):`)}
+                        </span>
+                        {manualIpCheckResult.shares.map((sh) => {
+                          const isSelected =
+                            config.targetHost.trim().toLowerCase() === manualIpCheckResult.host.toLowerCase() &&
+                            config.shareName.trim().toLowerCase() === sh.toLowerCase();
+                          return (
+                            <button
+                              key={`manual-sh-${sh}`}
+                              type="button"
+                              onClick={() => {
+                                const nextCfg = {
+                                  ...configRef.current,
+                                  targetHost: manualIpCheckResult.host,
+                                  shareName: sh,
+                                };
+                                configRef.current = nextCfg;
+                                setConfig(nextCfg);
+                                void runShareAuthProbe(manualIpCheckResult.host, sh);
+                              }}
+                              className={`px-2.5 py-1 text-xs font-medium rounded-md border transition-colors cursor-pointer ${
+                                isSelected
+                                  ? 'bg-indigo-600 text-white border-indigo-600'
+                                  : 'bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-200 border-slate-300 dark:border-slate-700 hover:border-indigo-500'
+                              }`}
+                            >
+                              {sh}
+                            </button>
+                          );
+                        })}
+                        {onOpenBatchMount && manualIpCheckResult.shares.length >= 2 && (
+                          <button
+                            id="btn-manual-ip-batch-mount"
+                            type="button"
+                            onClick={() => {
+                              onOpenBatchMount({
+                                key: `manual-${Date.now()}-${manualIpCheckResult.host}`,
+                                targetHost: manualIpCheckResult.host,
+                                targetHostName: config.targetHostName,
+                                authMode: config.authMode,
+                                username: config.authMode === 'account' ? config.username.trim() : '',
+                                password: config.authMode === 'account' ? config.password : '',
+                                shareNames: manualIpCheckResult.shares,
+                                sourceLabel: manualIpCheckResult.host,
+                              });
+                            }}
+                            className="ahbi-btn-secondary px-2.5 py-1 text-xs font-semibold rounded-md border border-indigo-500/40 bg-indigo-500/10 hover:bg-indigo-500/20 text-indigo-700 dark:text-indigo-300 inline-flex items-center gap-1 cursor-pointer"
+                          >
+                            <Layers className="w-3 h-3 shrink-0" />
+                            <span>{tx(`일괄 연결 (${manualIpCheckResult.shares.length})`, `Mount All (${manualIpCheckResult.shares.length})`)}</span>
+                          </button>
+                        )}
+                      </div>
+                    ) : (
+                      <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] opacity-90">
+                        <span>
+                          {manualIpCheckResult.requiresAuth
+                            ? tx(
+                                '익명 목록 조회가 차단되어 있습니다. 아래에서 [보안 계정] ID·암호를 입력한 뒤 [목록 조회]를 누르거나 공유 폴더 이름을 직접 입력하세요.',
+                                'Anonymous listing is blocked. Enter Secure Account credentials below and click [Browse], or enter the share name directly.'
+                              )
+                            : manualIpCheckResult.shareMessage}
+                        </span>
+                        {manualIpCheckResult.requiresAuth && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              switchToAccountMode(manualIpCheckResult.host, configRef.current.shareName);
+                              focusCredentialInput(configRef.current);
+                            }}
+                            className="px-2.5 py-1 text-[11px] font-semibold rounded-md border border-indigo-500/40 bg-indigo-500/10 text-indigo-700 dark:text-indigo-300 hover:bg-indigo-500/20 cursor-pointer whitespace-nowrap"
+                          >
+                            {tx('보안 계정 입력으로 이동', 'Enter Credentials')}
+                          </button>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                )}
             </div>
 
             {savedLocationTargets.length > 0 && (
@@ -1579,23 +2465,67 @@ export const ClientPanel: React.FC<ClientPanelProps> = ({
             )}
 
             <div className="pt-2">
-              <div className="flex items-center justify-between mb-2">
-                <span className="text-xs font-semibold text-slate-700 dark:text-slate-300">
-                  {tx('탐색된 로컬 네트워크 공유 PC', 'Discovered LAN Share PCs')} ({peers.length})
-                </span>
-                <span className="text-xs text-slate-500 dark:text-slate-400">
-                  {tx('공유 폴더를 클릭하면 연결 대상이 자동 선택됩니다', 'Click a share to auto-select the connection target')}
-                </span>
+              <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="text-xs font-semibold text-slate-700 dark:text-slate-300">
+                    {tx('탐색된 로컬 네트워크 공유 PC', 'Discovered LAN Share PCs')} (
+                    {filterPcOnly && otherPeerCount > 0
+                      ? `${visiblePeers.length}/${peers.length}`
+                      : peers.length}
+                    )
+                  </span>
+                  <span className="text-xs text-slate-500 dark:text-slate-400">
+                    {tx('공유 폴더를 클릭하면 연결 대상이 자동 선택됩니다', 'Click a share to auto-select the connection target')}
+                  </span>
+                </div>
+
+                <label
+                  htmlFor="chk-peer-pc-only"
+                  className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-700 dark:text-slate-300 cursor-pointer select-none px-2.5 py-1 rounded-md border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/70 hover:border-indigo-400 transition-colors"
+                >
+                  <input
+                    id="chk-peer-pc-only"
+                    type="checkbox"
+                    checked={filterPcOnly}
+                    onChange={(e) => setFilterPcOnly(e.target.checked)}
+                    className="w-3.5 h-3.5 accent-indigo-600 rounded cursor-pointer"
+                  />
+                  <span>{tx('컴퓨터(PC)만 보기', 'Computers (PC) only')}</span>
+                  {otherPeerCount > 0 && (
+                    <span className="tabular-data text-[11px] text-slate-500 dark:text-slate-400">
+                      · {filterPcOnly
+                        ? tx(`기타 ${otherPeerCount}대 숨김`, `${otherPeerCount} hidden`)
+                        : tx(`기타 ${otherPeerCount}대 포함`, `${otherPeerCount} other`)}
+                    </span>
+                  )}
+                </label>
               </div>
 
               {peers.length === 0 ? (
                 <div className="py-6 text-center border border-dashed border-slate-300 dark:border-slate-700 rounded-lg">
                   <p className="text-xs text-slate-500 dark:text-slate-400">
                     {tx(
-                      '감지된 SMB(445) 호스트가 없습니다. [LAN PC 자동 탐색]을 누르거나 아래에 IP를 직접 입력하세요.',
-                      'No SMB (445) hosts detected. Click [Auto-Scan LAN PCs] or enter the host IP below.'
+                      '감지된 SMB(445) 호스트가 없습니다. [LAN PC 자동 탐색]을 누르거나 위 수동 IP 확인 칸에 직접 입력하세요.',
+                      'No SMB (445) hosts detected. Click [Auto-Scan LAN PCs] or use the manual IP check box above.'
                     )}
                   </p>
+                </div>
+              ) : visiblePeers.length === 0 ? (
+                <div className="py-6 px-4 text-center border border-dashed border-slate-300 dark:border-slate-700 rounded-lg space-y-2.5">
+                  <p className="text-xs text-slate-600 dark:text-slate-300">
+                    {tx(
+                      `탐색된 ${peers.length}대 모두 NAS·프린터 등 기타 네트워크 장비로 분류되어 [컴퓨터(PC)만 보기] 필터로 숨겨졌습니다.`,
+                      `All ${peers.length} detected host(s) were classified as NAS/printer/other devices and hidden by the PC-only filter.`
+                    )}
+                  </p>
+                  <button
+                    id="btn-show-hidden-other-peers"
+                    type="button"
+                    onClick={() => setFilterPcOnly(false)}
+                    className="ahbi-btn-secondary px-3 py-1.5 text-xs font-semibold rounded-lg border border-indigo-500/40 bg-indigo-500/10 hover:bg-indigo-500/20 text-indigo-700 dark:text-indigo-300 cursor-pointer"
+                  >
+                    {tx(`숨겨진 장비 ${peers.length}대 모두 보기`, `Show all ${peers.length} device(s)`)}
+                  </button>
                 </div>
               ) : (
                 <div className="border border-slate-200 dark:border-slate-800 rounded-lg overflow-hidden">
@@ -1608,10 +2538,23 @@ export const ClientPanel: React.FC<ClientPanelProps> = ({
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
-                      {peers.map((peer, idx) => (
+                      {visiblePeers.map(({ peer, category, deviceLabel }, idx) => (
                         <tr key={peer.ipAddress} className="hover:bg-slate-50 dark:hover:bg-slate-800/40">
                           <td className="py-2.5 px-3 align-top">
-                            <div className="font-semibold text-slate-900 dark:text-slate-100">{peer.hostName}</div>
+                            <div className="flex flex-wrap items-center gap-1.5 font-semibold text-slate-900 dark:text-slate-100">
+                              <span>{peer.hostName}</span>
+                              {!filterPcOnly && (
+                                <span
+                                  className={`px-1.5 py-0.5 text-[10px] font-semibold rounded border ${
+                                    category === 'pc'
+                                      ? 'border-indigo-500/35 bg-indigo-500/10 text-indigo-700 dark:text-indigo-300'
+                                      : 'border-slate-300 dark:border-slate-600 bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300'
+                                  }`}
+                                >
+                                  {deviceLabel}
+                                </span>
+                              )}
+                            </div>
                             <div className="tabular-data text-slate-500 dark:text-slate-400">
                               {peer.ipAddress}
                               {peer.authModeHint === 'account' && (
@@ -1629,23 +2572,66 @@ export const ClientPanel: React.FC<ClientPanelProps> = ({
                           <td className="py-2.5 px-3">
                             <div className="flex flex-wrap gap-1.5">
                               {peer.availableShares.length > 0 ? (
-                                peer.availableShares.map((sh) => {
-                                  const isSelected = config.targetHost === peer.ipAddress && config.shareName === sh;
-                                  return (
+                                <>
+                                  {peer.availableShares.map((sh) => {
+                                    const isSelected = config.targetHost === peer.ipAddress && config.shareName === sh;
+                                    return (
+                                      <button
+                                        key={sh}
+                                        type="button"
+                                        onClick={() => handleSelectPeerShare(peer, sh)}
+                                        className={`px-2.5 py-1 text-xs font-medium rounded-md border transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                                          isSelected
+                                            ? 'bg-indigo-600 text-white border-indigo-600'
+                                            : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700 hover:border-indigo-500'
+                                        }`}
+                                      >
+                                        {sh}
+                                      </button>
+                                    );
+                                  })}
+                                  {onOpenBatchMount && peer.availableShares.length >= 2 && (
                                     <button
-                                      key={sh}
+                                      id={`btn-peer-batch-mount-${idx}`}
                                       type="button"
-                                      onClick={() => handleSelectPeerShare(peer, sh)}
-                                      className={`px-2.5 py-1 text-xs font-medium rounded-md border transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                                        isSelected
-                                          ? 'bg-indigo-600 text-white border-indigo-600'
-                                          : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700 hover:border-indigo-500'
-                                      }`}
+                                      onClick={() => {
+                                        const resolved = resolveClientAccountCredentials({
+                                          targetHost: peer.ipAddress,
+                                          hostCandidates: [peer.ipAddress, peer.hostName],
+                                          shareName: peer.availableShares[0],
+                                          currentHostName: currentHostname,
+                                          requireAccountOnly: true,
+                                          savedLocationTargets,
+                                          locationSavedShares,
+                                          locationHostPreset,
+                                          portableShares,
+                                          activeShares,
+                                        });
+                                        const hintedMode: AuthMode | undefined =
+                                          peer.authModeHint === 'guest' || peer.authModeHint === 'account'
+                                            ? peer.authModeHint
+                                            : undefined;
+                                        const mode: AuthMode =
+                                          hintedMode ||
+                                          (resolved?.username || config.username.trim() ? 'account' : config.authMode);
+                                        onOpenBatchMount({
+                                          key: `peer-${Date.now()}-${peer.ipAddress}`,
+                                          targetHost: peer.ipAddress,
+                                          targetHostName: peer.hostName,
+                                          authMode: mode,
+                                          username: mode === 'account' ? resolved?.username || config.username.trim() : '',
+                                          password: mode === 'account' ? resolved?.password || config.password : '',
+                                          shareNames: peer.availableShares,
+                                          sourceLabel: peer.hostName || peer.ipAddress,
+                                        });
+                                      }}
+                                      className="ahbi-btn-secondary px-2.5 py-1 text-xs font-semibold rounded-md border border-indigo-500/40 bg-indigo-500/10 hover:bg-indigo-500/20 text-indigo-700 dark:text-indigo-300 inline-flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer"
                                     >
-                                      {sh}
+                                      <Layers className="w-3 h-3 shrink-0" />
+                                      <span>{tx(`일괄 연결 (${peer.availableShares.length})`, `Mount All (${peer.availableShares.length})`)}</span>
                                     </button>
-                                  );
-                                })
+                                  )}
+                                </>
                               ) : (
                                 <div className="space-y-1">
                                   <button
@@ -1815,6 +2801,7 @@ export const ClientPanel: React.FC<ClientPanelProps> = ({
                       void runShareAuthProbe(config.targetHost, config.shareName);
                     }
                   }}
+                  placeholder={tx('예: 192.168.0.10 또는 MAIN-PC', 'e.g. 192.168.0.10 or MAIN-PC')}
                   className="w-full px-3.5 py-2 text-sm tabular-data bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-indigo-500"
                 />
               </div>
@@ -1833,10 +2820,11 @@ export const ClientPanel: React.FC<ClientPanelProps> = ({
                       '입력한 IP/NAS의 실제 공유폴더 목록을 불러옵니다 (인증 필요 시 보안 계정 입력 후 조회)',
                       'Browse real shared folders on this IP/NAS (enter credentials first if required)'
                     )}
-                    className="inline-flex items-center gap-1 px-2 py-0.5 text-[11px] font-semibold text-indigo-700 dark:text-indigo-300 bg-indigo-500/10 hover:bg-indigo-500/20 border border-indigo-500/30 rounded cursor-pointer disabled:opacity-50"
+                    aria-busy={isListingShares}
+                    className={`ahbi-btn-secondary ahbi-btn-icon-pop inline-flex items-center gap-1 px-2 py-0.5 text-[11px] font-semibold text-indigo-700 dark:text-indigo-300 bg-indigo-500/10 hover:bg-indigo-500/20 border border-indigo-500/30 rounded cursor-pointer disabled:opacity-50 ${isListingShares ? 'ahbi-btn-busy' : ''}`}
                   >
                     {isListingShares ? (
-                      <Loader2 className="w-3 h-3 animate-spin" />
+                      <span className="ahbi-btn-spinner ahbi-btn-spinner-sm ahbi-btn-spinner-dark" aria-hidden="true" />
                     ) : (
                       <Search className="w-3 h-3" />
                     )}
@@ -1888,6 +2876,8 @@ export const ClientPanel: React.FC<ClientPanelProps> = ({
               </div>
             </div>
 
+            <Port445ProbeBar targetHost={config.targetHost} />
+
             {peerSelectionNotice &&
               peerSelectionNotice.host.trim().toLowerCase() === config.targetHost.trim().toLowerCase() && (
               <div
@@ -1935,9 +2925,19 @@ export const ClientPanel: React.FC<ClientPanelProps> = ({
                               setCodeParseState('empty');
                             }
                             const nextCfg = { ...configRef.current, shareName: sh };
+                            if (nextCfg.authMode === 'account' && (!nextCfg.username.trim() || !nextCfg.password)) {
+                              const cached = tempCachedCred || readTempClientCred();
+                              if (cached) {
+                                nextCfg.username = nextCfg.username.trim() || cached.username;
+                                nextCfg.password = nextCfg.password || cached.password;
+                              }
+                            }
                             configRef.current = nextCfg;
                             setConfig(nextCfg);
                             void runShareAuthProbe(nextCfg.targetHost.trim(), sh);
+                            if (nextCfg.authMode === 'account' && (!nextCfg.username.trim() || !nextCfg.password)) {
+                              focusCredentialInput(nextCfg);
+                            }
                           }}
                           className={`px-2.5 py-1 text-xs font-medium rounded-md border cursor-pointer transition-colors ${
                             active
@@ -1949,6 +2949,28 @@ export const ClientPanel: React.FC<ClientPanelProps> = ({
                         </button>
                       );
                     })}
+                    {onOpenBatchMount && remoteShareBrowseState.shares.length >= 2 && (
+                      <button
+                        id="btn-browse-batch-mount"
+                        type="button"
+                        onClick={() =>
+                          onOpenBatchMount({
+                            key: `browse-${Date.now()}-${config.targetHost}`,
+                            targetHost: config.targetHost.trim(),
+                            targetHostName: config.targetHostName,
+                            authMode: config.authMode,
+                            username: config.authMode === 'account' ? config.username.trim() : '',
+                            password: config.authMode === 'account' ? config.password : '',
+                            shareNames: remoteShareBrowseState.shares,
+                            sourceLabel: config.targetHostName || config.targetHost.trim(),
+                          })
+                        }
+                        className="ahbi-btn-secondary px-2.5 py-1 text-xs font-semibold rounded-md border border-indigo-500/45 bg-indigo-600 text-white hover:bg-indigo-500 inline-flex items-center gap-1 cursor-pointer"
+                      >
+                        <Layers className="w-3 h-3 shrink-0" />
+                        <span>{tx(`조회된 ${remoteShareBrowseState.shares.length}개 일괄 연결`, `Batch Mount All (${remoteShareBrowseState.shares.length})`)}</span>
+                      </button>
+                    )}
                   </div>
                 )}
               </div>
@@ -2039,6 +3061,169 @@ export const ClientPanel: React.FC<ClientPanelProps> = ({
 
               {config.authMode === 'account' && (
                 <div className="space-y-3 pt-1">
+                  <div
+                    id="client-temp-cred-manager"
+                    className="rounded-lg border border-slate-200 dark:border-slate-700/80 bg-slate-50/80 dark:bg-slate-950/60 overflow-hidden"
+                  >
+                    <div className="px-3.5 py-2 border-b border-slate-200/80 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex items-center gap-2 min-w-0">
+                        <KeyRound className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400 shrink-0" />
+                        <span className="text-xs font-semibold text-slate-800 dark:text-slate-100">
+                          {tx('임시 자격증명 관리', 'Temporary Credentials')}
+                        </span>
+                        <span className="text-[11px] tabular-data font-medium text-indigo-700 dark:text-indigo-300">
+                          {tempCredList.length}/{MAX_TEMP_CLIENT_CREDS}
+                        </span>
+                        <span className="hidden sm:inline text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                          {tx('· 현재 세션 한정 (종료 시 자동 삭제)', '· Session only (cleared on close)')}
+                        </span>
+                      </div>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        {(config.username || config.password) && (
+                          <button
+                            id="btn-clear-current-cred-inputs"
+                            type="button"
+                            onClick={resetCurrentCredInputs}
+                            className="ahbi-btn-secondary px-2 py-0.5 text-[11px] font-semibold rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-300 cursor-pointer"
+                          >
+                            {tx('입력 초기화', 'Clear Inputs')}
+                          </button>
+                        )}
+                        {tempCredList.length > 0 && (
+                          <button
+                            id="btn-reset-all-temp-creds"
+                            type="button"
+                            onClick={clearTempClientCred}
+                            className="ahbi-btn-danger px-2 py-0.5 text-[11px] font-semibold rounded border border-rose-500/35 bg-white dark:bg-slate-900 hover:bg-rose-50 dark:hover:bg-rose-950/50 text-rose-700 dark:text-rose-300 cursor-pointer inline-flex items-center gap-1"
+                          >
+                            <Trash2 className="w-3 h-3" />
+                            {tx('전체 초기화', 'Reset All')}
+                          </button>
+                        )}
+                      </div>
+                    </div>
+
+                    {tempCredList.length === 0 ? (
+                      lastClientIdentity ? (
+                        <div
+                          id="client-reboot-identity-hint"
+                          className="px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-700 dark:text-slate-300"
+                        >
+                          <div className="min-w-0">
+                            {tx(
+                              `재부팅·재실행으로 임시 비밀번호는 자동 비워졌습니다. 직전 ID: ${lastClientIdentity.username}${lastClientIdentity.targetHost ? ` (${lastClientIdentity.targetHost})` : ''}`,
+                              `Temp password was cleared on close/reboot. Last ID: ${lastClientIdentity.username}${lastClientIdentity.targetHost ? ` (${lastClientIdentity.targetHost})` : ''}`
+                            )}
+                          </div>
+                          <div className="flex items-center gap-1.5 shrink-0">
+                            <button
+                              id="btn-apply-last-identity"
+                              type="button"
+                              onClick={() => {
+                                const nextCfg = {
+                                  ...configRef.current,
+                                  targetHost: configRef.current.targetHost.trim()
+                                    ? configRef.current.targetHost
+                                    : lastClientIdentity.targetHost,
+                                  username: lastClientIdentity.username,
+                                };
+                                configRef.current = nextCfg;
+                                setConfig(nextCfg);
+                                focusCredentialInput(nextCfg);
+                              }}
+                              className="ahbi-btn-secondary px-2 py-0.5 text-[11px] font-semibold rounded border border-indigo-500/40 bg-white dark:bg-slate-900 hover:bg-indigo-50 dark:hover:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 cursor-pointer"
+                            >
+                              {tx('ID 적용·암호 입력', 'Fill ID & Focus Password')}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={clearLastClientIdentityOnly}
+                              className="px-2 py-0.5 text-[11px] font-semibold rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-300 cursor-pointer"
+                            >
+                              {tx('삭제', 'Forget')}
+                            </button>
+                          </div>
+                        </div>
+                      ) : (
+                        <div className="px-3.5 py-2.5 text-[11px] text-slate-500 dark:text-slate-400">
+                          {tx(
+                            '연결 또는 [목록 조회] 시 입력한 ID·임시 비밀번호가 이곳에 보관됩니다(USB·디스크 미저장).',
+                            'IDs and temporary passwords entered during browse/connect appear here for quick reuse (never saved to USB/disk).'
+                          )}
+                        </div>
+                      )
+                    ) : (
+                      <div className="divide-y divide-slate-200/70 dark:divide-slate-800/80">
+                        {tempCredList.map((entry, idx) => {
+                          const revealed = Boolean(revealedTempCredIds[entry.id]);
+                          const timeLabel = formatTempCredTime(entry.savedAt);
+                          return (
+                            <div
+                              key={entry.id}
+                              id={idx === 0 ? 'client-temp-cred-banner' : undefined}
+                              className="px-3.5 py-2 flex flex-wrap items-center justify-between gap-2 text-xs"
+                            >
+                              <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 min-w-0">
+                                <span className="font-semibold text-slate-900 dark:text-slate-100 tabular-data truncate max-w-[140px]">
+                                  {entry.username}
+                                </span>
+                                <span className="text-[11px] text-slate-500 dark:text-slate-400 tabular-data truncate max-w-[140px]">
+                                  {entry.targetHost || tx('공통', 'Any host')}
+                                </span>
+                                <span className="inline-flex items-center gap-1 text-[11px] tabular-data text-slate-600 dark:text-slate-300">
+                                  <span>{revealed ? entry.password : '••••••••'}</span>
+                                  <button
+                                    type="button"
+                                    onClick={() => toggleRevealTempCred(entry.id)}
+                                    aria-label={
+                                      revealed
+                                        ? tx('임시 비밀번호 숨기기', 'Hide temporary password')
+                                        : tx('임시 비밀번호 보기', 'Show temporary password')
+                                    }
+                                    className="p-0.5 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 cursor-pointer"
+                                  >
+                                    {revealed ? <EyeOff className="w-3 h-3" /> : <Eye className="w-3 h-3" />}
+                                  </button>
+                                </span>
+                                {timeLabel && (
+                                  <span className="text-[10px] tabular-data text-slate-400 dark:text-slate-500">
+                                    {timeLabel}
+                                  </span>
+                                )}
+                              </div>
+                              <div className="flex items-center gap-1.5 shrink-0">
+                                <button
+                                  id={idx === 0 ? 'btn-apply-temp-cred' : undefined}
+                                  type="button"
+                                  onClick={() => {
+                                    setValidationError(null);
+                                    setConfig((prev) => ({
+                                      ...prev,
+                                      targetHost: prev.targetHost.trim() ? prev.targetHost : entry.targetHost,
+                                      username: entry.username,
+                                      password: entry.password,
+                                    }));
+                                  }}
+                                  className="ahbi-btn-secondary px-2 py-0.5 text-[11px] font-semibold rounded border border-indigo-500/40 bg-white dark:bg-slate-900 hover:bg-indigo-50 dark:hover:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 cursor-pointer"
+                                >
+                                  {tx('적용', 'Reuse')}
+                                </button>
+                                <button
+                                  id={idx === 0 ? 'btn-clear-temp-cred' : undefined}
+                                  type="button"
+                                  onClick={() => removeSingleTempClientCred(entry)}
+                                  className="ahbi-btn-danger px-2 py-0.5 text-[11px] font-semibold rounded border border-rose-500/35 bg-white dark:bg-slate-900 hover:bg-rose-50 dark:hover:bg-rose-950/50 text-rose-700 dark:text-rose-300 cursor-pointer inline-flex items-center gap-1"
+                                >
+                                  <Trash2 className="w-3 h-3" />
+                                  {tx('제거', 'Remove')}
+                                </button>
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
                   <PresetPasswordGrid
                     currentUsername={config.username}
                     currentPassword={config.password}
@@ -2053,9 +3238,16 @@ export const ClientPanel: React.FC<ClientPanelProps> = ({
                   />
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <div>
-                    <label htmlFor="client-acc-user" className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
-                      {tx('전용 계정 ID', 'Account Username')}
-                    </label>
+                    <div className="flex items-center justify-between gap-2 mb-1.5">
+                      <label htmlFor="client-acc-user" className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
+                        {tx('전용 계정 ID', 'Account Username')}
+                      </label>
+                      {credFocusHighlight === 'user' && (
+                        <span className="text-[11px] font-semibold text-indigo-600 dark:text-indigo-400">
+                          {tx('← 여기에 ID 입력', '← Enter ID here')}
+                        </span>
+                      )}
+                    </div>
                     <input
                       ref={usernameInputRef}
                       id="client-acc-user"
@@ -2066,15 +3258,40 @@ export const ClientPanel: React.FC<ClientPanelProps> = ({
                         setConfig({ ...config, username: e.target.value });
                       }}
                       placeholder={tx('사용자 ID (예: AhBiShare)', 'Username (e.g., AhBiShare)')}
-                      className="w-full px-3.5 py-2 text-sm tabular-data bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                      className={`w-full px-3.5 py-2 text-sm tabular-data bg-slate-50 dark:bg-slate-950 rounded-lg text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-indigo-500 transition-shadow ${
+                        credFocusHighlight === 'user'
+                          ? 'border-2 border-indigo-500 ring-2 ring-indigo-500/30'
+                          : 'border border-slate-300 dark:border-slate-700'
+                      }`}
                     />
                   </div>
                   <div>
-                    <label htmlFor="client-acc-pass" className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
-                      {tx('공유 계정 암호', 'Account Password')}
-                    </label>
+                    <div className="flex items-center justify-between gap-2 mb-1.5">
+                      <label htmlFor="client-acc-pass" className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
+                        {tx('공유 계정 암호', 'Account Password')}
+                      </label>
+                      <div className="flex items-center gap-2">
+                        {credFocusHighlight === 'pass' && (
+                          <span className="text-[11px] font-semibold text-indigo-600 dark:text-indigo-400">
+                            {tx('← 여기에 암호 입력', '← Enter password here')}
+                          </span>
+                        )}
+                        {Boolean(config.targetHost.trim() && config.username.trim() && config.password && remoteShareBrowseState?.isError) && (
+                          <button
+                            id="btn-retry-browse-with-cred"
+                            type="button"
+                            disabled={isListingShares}
+                            onClick={() => void handleBrowseRemoteShares()}
+                            className="text-[11px] font-semibold text-indigo-700 dark:text-indigo-300 hover:underline cursor-pointer disabled:opacity-50"
+                          >
+                            {tx('목록 조회', 'Browse')}
+                          </button>
+                        )}
+                      </div>
+                    </div>
                     <div className="relative">
                       <input
+                        ref={passwordInputRef}
                         id="client-acc-pass"
                         type={showClientPass ? 'text' : 'password'}
                         value={config.password}
@@ -2083,7 +3300,11 @@ export const ClientPanel: React.FC<ClientPanelProps> = ({
                           setConfig({ ...config, password: e.target.value });
                         }}
                         placeholder={tx('공유 계정 암호', 'Account Password')}
-                        className="w-full px-3.5 py-2 pr-10 text-sm tabular-data bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                        className={`w-full px-3.5 py-2 pr-10 text-sm tabular-data bg-slate-50 dark:bg-slate-950 rounded-lg text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-indigo-500 transition-shadow ${
+                          credFocusHighlight === 'pass'
+                            ? 'border-2 border-indigo-500 ring-2 ring-indigo-500/30'
+                            : 'border border-slate-300 dark:border-slate-700'
+                        }`}
                       />
                       <button
                         type="button"
@@ -2133,15 +3354,64 @@ export const ClientPanel: React.FC<ClientPanelProps> = ({
                 {tx('재부팅 후에도 드라이브 연결 유지', 'Reconnect at sign-in (persistent)')}
               </label>
 
-              <button
-                id="btn-client-oneclick"
-                type="submit"
-                disabled={isConnecting || isRefreshing}
-                className="px-5 py-2.5 text-sm font-semibold text-white bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 rounded-lg flex items-center gap-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400"
-              >
-                <Link2 className="w-4 h-4" />
-                {isConnecting ? tx('드라이브 연결 중...', 'Connecting Drive...') : tx('원클릭 공유폴더 연결', 'Connect Share (1-Click)')}
-              </button>
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                {onOpenBatchMount && (
+                  <button
+                    id="btn-client-batch-open"
+                    type="button"
+                    disabled={isConnecting || isRefreshing}
+                    onClick={() => {
+                      const cleanHost = config.targetHost.trim();
+                      const hostLower = cleanHost.toLowerCase();
+                      const matchedPeer = peers.find(
+                        (p) =>
+                          p.ipAddress.trim().toLowerCase() === hostLower ||
+                          p.hostName.trim().toLowerCase() === hostLower
+                      );
+                      const browseShares =
+                        remoteShareBrowseState &&
+                        remoteShareBrowseState.host.trim().toLowerCase() === hostLower
+                          ? remoteShareBrowseState.shares
+                          : [];
+                      const mergedShares = Array.from(
+                        new Set([
+                          ...(matchedPeer?.availableShares || []),
+                          ...browseShares,
+                          ...(config.shareName.trim() ? [config.shareName.trim()] : []),
+                        ])
+                      );
+                      onOpenBatchMount({
+                        key: `form-${Date.now()}-${cleanHost}`,
+                        targetHost: cleanHost || peers[0]?.ipAddress || '',
+                        targetHostName: config.targetHostName || matchedPeer?.hostName,
+                        authMode: config.authMode,
+                        username: config.authMode === 'account' ? config.username.trim() : '',
+                        password: config.authMode === 'account' ? config.password : '',
+                        shareNames: mergedShares.length > 0 ? mergedShares : matchedPeer?.availableShares || [],
+                        sourceLabel: config.targetHostName || matchedPeer?.hostName || cleanHost,
+                      });
+                    }}
+                    className="ahbi-btn-secondary ahbi-btn-icon-pop px-3.5 py-2.5 text-xs font-semibold text-indigo-700 dark:text-indigo-300 bg-indigo-500/10 hover:bg-indigo-500/20 border border-indigo-500/35 rounded-lg inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-50"
+                  >
+                    <Layers className="w-3.5 h-3.5 shrink-0" />
+                    <span>{tx('다중 일괄 연결', 'Batch Mount')}</span>
+                  </button>
+                )}
+                <button
+                  id="btn-client-oneclick"
+                  type="submit"
+                  disabled={isConnecting || isRefreshing}
+                  aria-busy={isConnecting}
+                  className={`ahbi-btn-primary px-5 py-2.5 text-sm font-semibold text-white bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 rounded-lg flex items-center gap-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400 ${isConnecting ? 'ahbi-btn-busy ahbi-btn-busy-wave' : ''}`}
+                >
+                  {isConnecting ? (
+                    <span className="ahbi-btn-spinner" aria-hidden="true" />
+                  ) : (
+                    <Link2 className="w-4 h-4 shrink-0" />
+                  )}
+                  <span>{isConnecting ? tx('드라이브 연결 중...', 'Connecting Drive...') : tx('원클릭 공유폴더 연결', 'Connect Share (1-Click)')}</span>
+                </button>
+              </div>
             </div>
           </form>
         </div>
@@ -2182,7 +3452,7 @@ export const ClientPanel: React.FC<ClientPanelProps> = ({
                           id="btn-failure-open-diag"
                           type="button"
                           onClick={() => onOpenDiagnostics(failedStep?.error)}
-                          className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-amber-600 hover:bg-amber-500 rounded-lg cursor-pointer shadow-sm"
+                          className="ahbi-btn-primary ahbi-btn-amber inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-amber-600 hover:bg-amber-500 rounded-lg cursor-pointer shadow-sm"
                         >
                           <KeyRound className="w-3.5 h-3.5" />
                           {tx('통합 해결 가이드 & 도구 열기', 'Open Fix Guide & Tools')}
@@ -2192,7 +3462,7 @@ export const ClientPanel: React.FC<ClientPanelProps> = ({
                         id="btn-failure-switch-account"
                         type="button"
                         onClick={switchToAccountMode}
-                        className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-indigo-700 dark:text-indigo-300 bg-white dark:bg-slate-900 hover:bg-indigo-50 dark:hover:bg-indigo-950/40 border border-indigo-300 dark:border-indigo-700 rounded-lg cursor-pointer"
+                        className="ahbi-btn-secondary inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-indigo-700 dark:text-indigo-300 bg-white dark:bg-slate-900 hover:bg-indigo-50 dark:hover:bg-indigo-950/40 border border-indigo-300 dark:border-indigo-700 rounded-lg cursor-pointer"
                       >
                         <Shield className="w-3.5 h-3.5" />
                         {tx('보안 계정 모드로 즉시 전환', 'Switch to Secure Account Mode')}
@@ -2201,7 +3471,7 @@ export const ClientPanel: React.FC<ClientPanelProps> = ({
                         id="btn-failure-copy-host-cmd"
                         type="button"
                         onClick={() => void handleCopyHostGuestCmd()}
-                        className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-300 bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/30 rounded-lg cursor-pointer"
+                        className={`ahbi-btn-secondary inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-300 bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/30 rounded-lg cursor-pointer ${hostCmdCopied ? 'ahbi-btn-success-pop' : ''}`}
                       >
                         {hostCmdCopied ? <Check className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
                         {hostCmdCopied ? tx('복구 명령 복사됨!', 'Fix Command Copied!') : tx('호스트 원클릭 복구 명령 복사', 'Copy Host 1-Click Fix Command')}
@@ -2213,7 +3483,7 @@ export const ClientPanel: React.FC<ClientPanelProps> = ({
                         id="btn-failure-open-matrix"
                         type="button"
                         onClick={onOpenMatrix}
-                        className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-amber-600 hover:bg-amber-500 rounded-lg cursor-pointer"
+                        className="ahbi-btn-primary ahbi-btn-amber inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-amber-600 hover:bg-amber-500 rounded-lg cursor-pointer"
                       >
                         <ArrowLeftRight className="w-3.5 h-3.5" />
                         {diag.actionLabel}
@@ -2225,7 +3495,7 @@ export const ClientPanel: React.FC<ClientPanelProps> = ({
                       id="btn-failure-open-wizard"
                       type="button"
                       onClick={onOpenTroubleshootWizard}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-indigo-600 hover:bg-indigo-500 rounded-lg cursor-pointer shadow-sm"
+                      className="ahbi-btn-primary inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-indigo-600 hover:bg-indigo-500 rounded-lg cursor-pointer shadow-sm"
                     >
                       <Wrench className="w-3.5 h-3.5" />
                       {tx('단계별 해결 마법사 열기', 'Open Step-by-Step Troubleshoot Wizard')}
@@ -2277,10 +3547,11 @@ export const ClientPanel: React.FC<ClientPanelProps> = ({
                         type="button"
                         onClick={() => void onRecoverAllOfflineDrives()}
                         disabled={isRecoveringDrives || isConnecting}
-                        className="px-3 py-1.5 text-xs font-semibold text-white bg-indigo-600 hover:bg-indigo-500 rounded-lg inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-50"
+                        aria-busy={isRecoveringDrives && !recoveringDriveLetter}
+                        className={`ahbi-btn-primary px-3 py-1.5 text-xs font-semibold text-white bg-indigo-600 hover:bg-indigo-500 rounded-lg inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-50 ${isRecoveringDrives && !recoveringDriveLetter ? 'ahbi-btn-busy ahbi-btn-busy-wave' : ''}`}
                       >
                         {isRecoveringDrives && !recoveringDriveLetter ? (
-                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                          <span className="ahbi-btn-spinner ahbi-btn-spinner-sm" aria-hidden="true" />
                         ) : (
                           <RefreshCw className="w-3.5 h-3.5" />
                         )}
@@ -2296,7 +3567,7 @@ export const ClientPanel: React.FC<ClientPanelProps> = ({
                         type="button"
                         onClick={() => void onCleanAllOfflineDrives()}
                         disabled={isRecoveringDrives || isConnecting}
-                        className="px-3 py-1.5 text-xs font-semibold text-slate-700 dark:text-slate-200 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 border border-slate-300 dark:border-slate-700 rounded-lg inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-50"
+                        className="ahbi-btn-danger px-3 py-1.5 text-xs font-semibold text-slate-700 dark:text-slate-200 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 border border-slate-300 dark:border-slate-700 rounded-lg inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-50"
                       >
                         <Trash2 className="w-3.5 h-3.5 text-red-600 dark:text-red-400" />
                         {tx(

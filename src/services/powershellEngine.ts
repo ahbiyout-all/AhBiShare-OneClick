@@ -616,7 +616,7 @@ export function buildHostStepScripts(
                   Set-LocalUser -Name $uName -Password $secPass -PasswordNeverExpires $true -UserMayNotChangePassword $true -ErrorAction Stop
                   Enable-LocalUser -Name $uName -ErrorAction SilentlyContinue
                 } else {
-                  New-LocalUser -Name $uName -Password $secPass -FullName 'AhBiShare User' -Description 'AhBiShare OneClick Managed Account' -PasswordNeverExpires -UserMayNotChangePassword -ErrorAction Stop | Out-Null
+                  New-LocalUser -Name $uName -Password $secPass -FullName 'AhBiShare User' -Description 'AhBi_Share_OneClick Managed Account' -PasswordNeverExpires -UserMayNotChangePassword -ErrorAction Stop | Out-Null
                 }
               } else {
                 & net.exe user $uName 2>$null | Out-Null
@@ -999,43 +999,85 @@ export function buildClientStepScripts(config: ClientTargetConfig, osEra?: Windo
       script:
         config.authMode === 'guest'
           ? `
+            $policyChanged = $false
+            function Set-RegDwordIfChanged([string]$path, [string]$name, [int]$value) {
+              try {
+                if (-not (Test-Path -LiteralPath $path)) { New-Item -Path $path -Force -ErrorAction SilentlyContinue | Out-Null }
+                $cur = Get-ItemProperty -LiteralPath $path -Name $name -ErrorAction SilentlyContinue
+                if ($null -eq $cur -or $null -eq $cur.$name -or [int]$cur.$name -ne $value) {
+                  Set-ItemProperty -LiteralPath $path -Name $name -Value $value -Type DWord -Force -ErrorAction Stop | Out-Null
+                  $script:policyChanged = $true
+                }
+              } catch {
+                if ($name -eq 'AllowInsecureGuestAuth' -and $path -like '*LanmanWorkstation\\Parameters') {
+                  throw "${escapePsSingle(tx('AllowInsecureGuestAuth 레지스트리 설정 실패 (관리자 권한 필요)', 'Failed to set AllowInsecureGuestAuth registry key (Administrator privileges required)'))}"
+                }
+              }
+            }
             try {
               if (Get-Command Set-SmbClientConfiguration -ErrorAction SilentlyContinue) {
-                Set-SmbClientConfiguration -EnableInsecureGuestLogons $true -RequireSecuritySignature $false -Confirm:$false -ErrorAction SilentlyContinue | Out-Null
+                $sc = Get-SmbClientConfiguration -ErrorAction SilentlyContinue
+                if ($sc -and ($sc.EnableInsecureGuestLogons -ne $true -or $sc.RequireSecuritySignature -ne $false -or $sc.BlockNTLM -ne $false -or $sc.RequireEncryption -ne $false)) {
+                  Set-SmbClientConfiguration -EnableInsecureGuestLogons $true -RequireSecuritySignature $false -Confirm:$false -ErrorAction SilentlyContinue | Out-Null
+                  try { Set-SmbClientConfiguration -BlockNTLM $false -Confirm:$false -ErrorAction SilentlyContinue | Out-Null } catch {}
+                  try { Set-SmbClientConfiguration -RequireEncryption $false -Confirm:$false -ErrorAction SilentlyContinue | Out-Null } catch {}
+                  $script:policyChanged = $true
+                }
               }
             } catch {}
-            try { if (Get-Command Set-SmbClientConfiguration -ErrorAction SilentlyContinue) { Set-SmbClientConfiguration -BlockNTLM $false -Confirm:$false -ErrorAction SilentlyContinue | Out-Null } } catch {}
-            try { if (Get-Command Set-SmbClientConfiguration -ErrorAction SilentlyContinue) { Set-SmbClientConfiguration -RequireEncryption $false -Confirm:$false -ErrorAction SilentlyContinue | Out-Null } } catch {}
-            reg add "HKLM\\SYSTEM\\CurrentControlSet\\Services\\LanmanWorkstation\\Parameters" /v RequireSecuritySignature /t REG_DWORD /d 0 /f 2>$null | Out-Null
-            reg add "HKLM\\SYSTEM\\CurrentControlSet\\Services\\LanmanWorkstation\\Parameters" /v AllowInsecureGuestAuth /t REG_DWORD /d 1 /f | Out-Null
-            if ($LASTEXITCODE -ne 0) { throw "${escapePsSingle(tx('AllowInsecureGuestAuth 레지스트리 설정 실패 (관리자 권한 필요)', 'Failed to set AllowInsecureGuestAuth registry key (Administrator privileges required)'))}" }
-            reg add "HKLM\\SYSTEM\\CurrentControlSet\\Services\\LanmanWorkstation\\Parameters" /v BlockNTLM /t REG_DWORD /d 0 /f 2>$null | Out-Null
-            reg add "HKLM\\SYSTEM\\CurrentControlSet\\Services\\LanmanWorkstation\\Parameters" /v RequireEncryption /t REG_DWORD /d 0 /f 2>$null | Out-Null
-            reg add "HKLM\\SOFTWARE\\Policies\\Microsoft\\Windows\\LanmanWorkstation" /v AllowInsecureGuestAuth /t REG_DWORD /d 1 /f 2>$null | Out-Null
-            reg add "HKLM\\SOFTWARE\\Policies\\Microsoft\\Windows\\LanmanWorkstation" /v BlockNTLM /t REG_DWORD /d 0 /f 2>$null | Out-Null
-            reg add "HKLM\\SOFTWARE\\Policies\\Microsoft\\Windows\\LanmanWorkstation" /v RequireEncryption /t REG_DWORD /d 0 /f 2>$null | Out-Null
-            Restart-Service -Name LanmanWorkstation -Force -ErrorAction SilentlyContinue | Out-Null
-            Write-Output "Win11 24H2~26H2 guest auth, BlockNTLM=0 & SMB signature bypass applied (service refreshed, no reboot required)"
+            Set-RegDwordIfChanged 'HKLM:\\SYSTEM\\CurrentControlSet\\Services\\LanmanWorkstation\\Parameters' 'RequireSecuritySignature' 0
+            Set-RegDwordIfChanged 'HKLM:\\SYSTEM\\CurrentControlSet\\Services\\LanmanWorkstation\\Parameters' 'AllowInsecureGuestAuth' 1
+            Set-RegDwordIfChanged 'HKLM:\\SYSTEM\\CurrentControlSet\\Services\\LanmanWorkstation\\Parameters' 'BlockNTLM' 0
+            Set-RegDwordIfChanged 'HKLM:\\SYSTEM\\CurrentControlSet\\Services\\LanmanWorkstation\\Parameters' 'RequireEncryption' 0
+            Set-RegDwordIfChanged 'HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows\\LanmanWorkstation' 'AllowInsecureGuestAuth' 1
+            Set-RegDwordIfChanged 'HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows\\LanmanWorkstation' 'BlockNTLM' 0
+            Set-RegDwordIfChanged 'HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows\\LanmanWorkstation' 'RequireEncryption' 0
+            if ($policyChanged) {
+              Restart-Service -Name LanmanWorkstation -Force -ErrorAction SilentlyContinue | Out-Null
+              Write-Output "Win11 24H2~26H2 guest auth, BlockNTLM=0 & SMB signature bypass applied (service refreshed, no reboot required)"
+            } else {
+              Write-Output "Win11 24H2~26H2 guest auth policy already aligned (skipped LanmanWorkstation restart to preserve active drives)"
+            }
           `.trim()
           : `
+            $policyChanged = $false
+            function Set-RegDwordIfChanged([string]$path, [string]$name, [int]$value) {
+              try {
+                if (-not (Test-Path -LiteralPath $path)) { New-Item -Path $path -Force -ErrorAction SilentlyContinue | Out-Null }
+                $cur = Get-ItemProperty -LiteralPath $path -Name $name -ErrorAction SilentlyContinue
+                if ($null -eq $cur -or $null -eq $cur.$name -or [int]$cur.$name -ne $value) {
+                  Set-ItemProperty -LiteralPath $path -Name $name -Value $value -Type DWord -Force -ErrorAction SilentlyContinue | Out-Null
+                  $script:policyChanged = $true
+                }
+              } catch {}
+            }
             try {
               if (Get-Command Set-SmbClientConfiguration -ErrorAction SilentlyContinue) {
-                Set-SmbClientConfiguration -RequireSecuritySignature $false -Confirm:$false -ErrorAction SilentlyContinue | Out-Null
+                $sc = Get-SmbClientConfiguration -ErrorAction SilentlyContinue
+                if ($sc -and ($sc.RequireSecuritySignature -ne $false -or $sc.BlockNTLM -ne $false -or $sc.RequireEncryption -ne $false)) {
+                  Set-SmbClientConfiguration -RequireSecuritySignature $false -Confirm:$false -ErrorAction SilentlyContinue | Out-Null
+                  try { Set-SmbClientConfiguration -BlockNTLM $false -Confirm:$false -ErrorAction SilentlyContinue | Out-Null } catch {}
+                  try { Set-SmbClientConfiguration -RequireEncryption $false -Confirm:$false -ErrorAction SilentlyContinue | Out-Null } catch {}
+                  $script:policyChanged = $true
+                }
               }
             } catch {}
-            try { if (Get-Command Set-SmbClientConfiguration -ErrorAction SilentlyContinue) { Set-SmbClientConfiguration -BlockNTLM $false -Confirm:$false -ErrorAction SilentlyContinue | Out-Null } } catch {}
-            try { if (Get-Command Set-SmbClientConfiguration -ErrorAction SilentlyContinue) { Set-SmbClientConfiguration -RequireEncryption $false -Confirm:$false -ErrorAction SilentlyContinue | Out-Null } } catch {}
-            reg add "HKLM\\SYSTEM\\CurrentControlSet\\Services\\LanmanWorkstation\\Parameters" /v RequireSecuritySignature /t REG_DWORD /d 0 /f 2>$null | Out-Null
-            reg add "HKLM\\SYSTEM\\CurrentControlSet\\Services\\LanmanWorkstation\\Parameters" /v BlockNTLM /t REG_DWORD /d 0 /f 2>$null | Out-Null
-            reg add "HKLM\\SYSTEM\\CurrentControlSet\\Services\\LanmanWorkstation\\Parameters" /v RequireEncryption /t REG_DWORD /d 0 /f 2>$null | Out-Null
-            reg add "HKLM\\SOFTWARE\\Policies\\Microsoft\\Windows\\LanmanWorkstation" /v BlockNTLM /t REG_DWORD /d 0 /f 2>$null | Out-Null
-            reg add "HKLM\\SOFTWARE\\Policies\\Microsoft\\Windows\\LanmanWorkstation" /v RequireEncryption /t REG_DWORD /d 0 /f 2>$null | Out-Null
+            Set-RegDwordIfChanged 'HKLM:\\SYSTEM\\CurrentControlSet\\Services\\LanmanWorkstation\\Parameters' 'RequireSecuritySignature' 0
+            Set-RegDwordIfChanged 'HKLM:\\SYSTEM\\CurrentControlSet\\Services\\LanmanWorkstation\\Parameters' 'BlockNTLM' 0
+            Set-RegDwordIfChanged 'HKLM:\\SYSTEM\\CurrentControlSet\\Services\\LanmanWorkstation\\Parameters' 'RequireEncryption' 0
+            Set-RegDwordIfChanged 'HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows\\LanmanWorkstation' 'BlockNTLM' 0
+            Set-RegDwordIfChanged 'HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows\\LanmanWorkstation' 'RequireEncryption' 0
             $lsa = Get-ItemProperty 'HKLM:\\SYSTEM\\CurrentControlSet\\Control\\Lsa' -ErrorAction SilentlyContinue
             if (-not $lsa -or $null -eq $lsa.LmCompatibilityLevel -or [int]$lsa.LmCompatibilityLevel -lt 3) {
               reg add "HKLM\\SYSTEM\\CurrentControlSet\\Control\\Lsa" /v LmCompatibilityLevel /t REG_DWORD /d 3 /f 2>$null | Out-Null
+              $policyChanged = $true
             }
-            Restart-Service -Name LanmanWorkstation -Force -ErrorAction SilentlyContinue | Out-Null
-            Write-Output "Client authenticated SMB policy & BlockNTLM=0 aligned"
+            if ($policyChanged) {
+              Restart-Service -Name LanmanWorkstation -Force -ErrorAction SilentlyContinue | Out-Null
+              Write-Output "Client authenticated SMB policy & BlockNTLM=0 aligned"
+            } else {
+              Write-Output "Client authenticated SMB policy already aligned (skipped LanmanWorkstation restart to preserve active drives)"
+            }
           `.trim(),
     },
     {
@@ -1087,55 +1129,150 @@ export function buildClientStepScripts(config: ClientTargetConfig, osEra?: Windo
             $p_aliasUser = '${aliasUsername}'
             $p_dispUser = '${username}'
             $p_pass = '${password}'
-            if (Get-Command Get-SmbMapping -ErrorAction SilentlyContinue) {
-              Get-SmbMapping -ErrorAction SilentlyContinue | Where-Object {
-                $_.RemotePath -like ("\\\\" + $p_host + "\\*") -or ($p_hostAlias -and $_.RemotePath -like ("\\\\" + $p_hostAlias + "\\*"))
-              } | ForEach-Object {
-                Remove-SmbMapping -LocalPath $_.LocalPath -RemotePath $_.RemotePath -Force -ErrorAction SilentlyContinue | Out-Null
+            $p_cmdTargetUser = if ($p_aliasUser -and ($p_host -match '^\\d+\\.\\d+\\.\\d+\\.\\d+$')) { $p_aliasUser } else { $p_user }
+
+            function Get-OtherHostMappings {
+              $found = @()
+              $seen = @{}
+              if (Get-Command Get-SmbMapping -ErrorAction SilentlyContinue) {
+                try {
+                  Get-SmbMapping -ErrorAction SilentlyContinue | ForEach-Object {
+                    $rp = "$($_.RemotePath)".Trim()
+                    $lp = "$($_.LocalPath)".Trim()
+                    $isSameHost = ($rp -like ("\\\\" + $p_host + "\\*")) -or ($p_hostAlias -and $rp -like ("\\\\" + $p_hostAlias + "\\*"))
+                    $isSameShare = ($rp -ieq $p_unc)
+                    if ($isSameHost -and (-not $isSameShare) -and ($rp -notmatch '\\\\IPC\\$$')) {
+                      $key = ($lp + '|' + $rp).ToLower()
+                      if (-not $seen.ContainsKey($key)) {
+                        $seen[$key] = $true
+                        $entryLabel = if ($lp) { "$lp $rp" } else { $rp }
+                        $found += $entryLabel
+                      }
+                    }
+                  }
+                } catch {}
+              }
+              try {
+                $nuLines = & net.exe use 2>$null
+                $escH = [regex]::Escape($p_host)
+                $escA = if ($p_hostAlias) { [regex]::Escape($p_hostAlias) } else { '' }
+                foreach ($ln in $nuLines) {
+                  $s = "$ln"
+                  $matchedRp = ''
+                  if ($s -match ('\\\\\\\\' + $escH + '\\\\[^\\s]+')) { $matchedRp = $matches[0] }
+                  elseif ($escA -and ($s -match ('\\\\\\\\' + $escA + '\\\\[^\\s]+'))) { $matchedRp = $matches[0] }
+                  if ($matchedRp -and ($matchedRp -ine $p_unc) -and ($matchedRp -notmatch '\\\\IPC\\$$')) {
+                    $lp = ''
+                    if ($s -match '\\b([A-Za-z]:)\\s+\\\\\\\\') { $lp = $matches[1].ToUpper() }
+                    $key = ($lp + '|' + $matchedRp).ToLower()
+                    if (-not $seen.ContainsKey($key)) {
+                      $seen[$key] = $true
+                      $entryLabel = if ($lp) { "$lp $matchedRp" } else { $matchedRp }
+                      $found += $entryLabel
+                    }
+                  }
+                }
+              } catch {}
+              return @($found)
+            }
+
+            $otherHostMappings = @(Get-OtherHostMappings)
+            $hasExistingHostShare = ($otherHostMappings.Count -gt 0)
+
+            $alreadySavedSameUser = $false
+            if ($hasExistingHostShare) {
+              try {
+                $ckList = (& cmdkey.exe "/list:$p_host" 2>$null) -join ' '
+                $candUsers = @($p_cmdTargetUser, $p_user, $p_dispUser, $p_aliasUser) | Where-Object { $_ } | Select-Object -Unique
+                foreach ($cu in $candUsers) {
+                  if ($ckList -and ($ckList -match [regex]::Escape($cu))) {
+                    $alreadySavedSameUser = $true
+                    break
+                  }
+                }
+              } catch {}
+            }
+
+            if ($alreadySavedSameUser) {
+              Write-Output ("Reusing existing cmdkey & active session for " + $p_host + " (" + $p_dispUser + ") — keeping " + $otherHostMappings.Count + " mounted drive(s)")
+            } else {
+              if (-not $hasExistingHostShare) {
+                & net.exe use $p_unc /delete /y 2>$null | Out-Null
+                & net.exe use $p_ipc /delete /y 2>$null | Out-Null
+                & cmdkey.exe "/delete:$p_host" 2>$null | Out-Null
+                & cmdkey.exe "/delete:TERMSRV/$p_host" 2>$null | Out-Null
+                if ($p_hostAlias -and ($p_hostAlias -ine $p_host)) {
+                  & net.exe use ("\\\\" + $p_hostAlias + "\\IPC$") /delete /y 2>$null | Out-Null
+                  & cmdkey.exe "/delete:$p_hostAlias" 2>$null | Out-Null
+                  & cmdkey.exe "/delete:TERMSRV/$p_hostAlias" 2>$null | Out-Null
+                }
+              }
+              try { [Console]::OutputEncoding = [System.Text.Encoding]::Default } catch {}
+              $script:__cmdOut = (& cmdkey.exe "/add:$p_host" "/user:$p_cmdTargetUser" "/pass:$p_pass" 2>&1) -join ' '
+              $cmdExit = $LASTEXITCODE
+              if ($p_hostAlias -and ($p_hostAlias -ine $p_host)) {
+                & cmdkey.exe "/add:$p_hostAlias" "/user:$p_aliasUser" "/pass:$p_pass" 2>$null | Out-Null
+              }
+              try { [Console]::OutputEncoding = New-Object System.Text.UTF8Encoding($false) } catch {}
+              if ($cmdExit -ne 0) { throw ("${escapePsSingle(tx('cmdkey 자격 증명 등록 실패 (', 'Failed to register cmdkey credential ('))}" + $p_host + "): " + $script:__cmdOut) }
+              if ($hasExistingHostShare) {
+                Write-Output ("Updated cmdkey credential in-place for " + $p_host + " (" + $p_dispUser + ") — preserved " + $otherHostMappings.Count + " mounted drive(s)")
+              } else {
+                Write-Output ("Saved Windows credentials for " + $p_host + " (" + $p_dispUser + ")")
               }
             }
-            & net.exe use $p_unc /delete /y 2>$null | Out-Null
-            & net.exe use $p_ipc /delete /y 2>$null | Out-Null
-            & cmdkey.exe "/delete:$p_host" 2>$null | Out-Null
-            & cmdkey.exe "/delete:TERMSRV/$p_host" 2>$null | Out-Null
-            if ($p_hostAlias -and ($p_hostAlias -ine $p_host)) {
-              & cmdkey.exe "/delete:$p_hostAlias" 2>$null | Out-Null
-              & cmdkey.exe "/delete:TERMSRV/$p_hostAlias" 2>$null | Out-Null
-              & net.exe use ("\\\\" + $p_hostAlias + "\\IPC$") /delete /y 2>$null | Out-Null
-            }
-            $p_cmdTargetUser = if ($p_aliasUser -and ($p_host -match '^\\d+\\.\\d+\\.\\d+\\.\\d+$')) { $p_aliasUser } else { $p_user }
-            try { [Console]::OutputEncoding = [System.Text.Encoding]::Default } catch {}
-            $script:__cmdOut = (& cmdkey.exe "/add:$p_host" "/user:$p_cmdTargetUser" "/pass:$p_pass" 2>&1) -join ' '
-            $cmdExit = $LASTEXITCODE
-            if ($p_hostAlias -and ($p_hostAlias -ine $p_host)) {
-              & cmdkey.exe "/add:$p_hostAlias" "/user:$p_aliasUser" "/pass:$p_pass" 2>$null | Out-Null
-            }
-            try { [Console]::OutputEncoding = New-Object System.Text.UTF8Encoding($false) } catch {}
-            if ($cmdExit -ne 0) { throw ("${escapePsSingle(tx('cmdkey 자격 증명 등록 실패 (', 'Failed to register cmdkey credential ('))}" + $p_host + "): " + $script:__cmdOut) }
-            Write-Output ("Saved Windows credentials for " + $p_host + " (" + $p_dispUser + ")")
           `.trim()
           : `
             $p_host = '${host}'
             $p_hostAlias = '${hostAlias}'
             $p_unc = '${unc}'
             $p_ipc = '${ipcUnc}'
+            $otherHostMappings = @()
             if (Get-Command Get-SmbMapping -ErrorAction SilentlyContinue) {
-              Get-SmbMapping -ErrorAction SilentlyContinue | Where-Object {
-                $_.RemotePath -like ("\\\\" + $p_host + "\\*") -or ($p_hostAlias -and $_.RemotePath -like ("\\\\" + $p_hostAlias + "\\*"))
-              } | ForEach-Object {
-                Remove-SmbMapping -LocalPath $_.LocalPath -RemotePath $_.RemotePath -Force -ErrorAction SilentlyContinue | Out-Null
+              try {
+                $otherHostMappings = @(Get-SmbMapping -ErrorAction SilentlyContinue | Where-Object {
+                  $rp = "$($_.RemotePath)".Trim()
+                  (($rp -like ("\\\\" + $p_host + "\\*")) -or ($p_hostAlias -and $rp -like ("\\\\" + $p_hostAlias + "\\*"))) -and ($rp -ine $p_unc) -and ($rp -notmatch '\\\\IPC\\$$')
+                })
+              } catch {}
+            }
+            if ($otherHostMappings.Count -eq 0) {
+              try {
+                $nuLines = & net.exe use 2>$null
+                $escH = [regex]::Escape($p_host)
+                $escA = if ($p_hostAlias) { [regex]::Escape($p_hostAlias) } else { '' }
+                foreach ($ln in $nuLines) {
+                  $s = "$ln"
+                  $matchedRp = ''
+                  if ($s -match ('\\\\\\\\' + $escH + '\\\\[^\\s]+')) { $matchedRp = $matches[0] }
+                  elseif ($escA -and ($s -match ('\\\\\\\\' + $escA + '\\\\[^\\s]+'))) { $matchedRp = $matches[0] }
+                  if ($matchedRp -and ($matchedRp -ine $p_unc) -and ($matchedRp -notmatch '\\\\IPC\\$$')) {
+                    $otherHostMappings += $matchedRp
+                  }
+                }
+              } catch {}
+            }
+            if ($otherHostMappings.Count -gt 0) {
+              Write-Output ("Preserving " + $otherHostMappings.Count + " active drive session(s) on " + $p_host + " — skipping destructive session/cmdkey wipe")
+            } else {
+              if (Get-Command Get-SmbMapping -ErrorAction SilentlyContinue) {
+                Get-SmbMapping -ErrorAction SilentlyContinue | Where-Object {
+                  $_.RemotePath -like ("\\\\" + $p_host + "\\*") -or ($p_hostAlias -and $_.RemotePath -like ("\\\\" + $p_hostAlias + "\\*"))
+                } | ForEach-Object {
+                  Remove-SmbMapping -LocalPath $_.LocalPath -RemotePath $_.RemotePath -Force -ErrorAction SilentlyContinue | Out-Null
+                }
               }
+              & net.exe use $p_unc /delete /y 2>$null | Out-Null
+              & net.exe use $p_ipc /delete /y 2>$null | Out-Null
+              & cmdkey.exe "/delete:$p_host" 2>$null | Out-Null
+              & cmdkey.exe "/delete:TERMSRV/$p_host" 2>$null | Out-Null
+              if ($p_hostAlias -and ($p_hostAlias -ine $p_host)) {
+                & cmdkey.exe "/delete:$p_hostAlias" 2>$null | Out-Null
+                & cmdkey.exe "/delete:TERMSRV/$p_hostAlias" 2>$null | Out-Null
+                & net.exe use ("\\\\" + $p_hostAlias + "\\IPC$") /delete /y 2>$null | Out-Null
+              }
+              Write-Output ("Cleared stale SMB sessions & cached credentials for " + $p_host)
             }
-            & net.exe use $p_unc /delete /y 2>$null | Out-Null
-            & net.exe use $p_ipc /delete /y 2>$null | Out-Null
-            & cmdkey.exe "/delete:$p_host" 2>$null | Out-Null
-            & cmdkey.exe "/delete:TERMSRV/$p_host" 2>$null | Out-Null
-            if ($p_hostAlias -and ($p_hostAlias -ine $p_host)) {
-              & cmdkey.exe "/delete:$p_hostAlias" 2>$null | Out-Null
-              & cmdkey.exe "/delete:TERMSRV/$p_hostAlias" 2>$null | Out-Null
-              & net.exe use ("\\\\" + $p_hostAlias + "\\IPC$") /delete /y 2>$null | Out-Null
-            }
-            Write-Output ("Cleared stale SMB sessions & cached credentials for " + $p_host)
           `.trim(),
     },
     {
@@ -1149,6 +1286,7 @@ export function buildClientStepScripts(config: ClientTargetConfig, osEra?: Windo
         $p_drive = '${drive}'
         $p_host = '${host}'
         $p_hostAlias = '${hostAlias}'
+        $p_share = '${escapePsSingle(shareRaw)}'
         $p_unc = '${unc}'
         $p_mode = '${config.authMode}'
         $p_user = '${credUsername}'
@@ -1167,11 +1305,63 @@ export function buildClientStepScripts(config: ClientTargetConfig, osEra?: Windo
           throw ("${escapePsSingle(tx('드라이브 문자 ', 'Drive letter '))}" + $p_drive + "${escapePsSingle(tx('는 로컬 디스크에서 이미 사용 중입니다. 다른 드라이브 문자(Y:, X: 등)를 선택하세요.', ' is already used by a local disk. Choose another drive letter (e.g., Y:, X:).'))}")
         }
 
-        function Clear-HostAndDriveConflicts {
+        function Get-OtherHostMappings {
+          $found = @()
+          $seen = @{}
+          if (Get-Command Get-SmbMapping -ErrorAction SilentlyContinue) {
+            try {
+              Get-SmbMapping -ErrorAction SilentlyContinue | ForEach-Object {
+                $rp = "$($_.RemotePath)".Trim()
+                $lp = "$($_.LocalPath)".Trim()
+                $isSameHost = ($rp -like ("\\\\" + $p_host + "\\*")) -or ($p_hostAlias -and $rp -like ("\\\\" + $p_hostAlias + "\\*"))
+                $isSameDrive = ($lp -and ($lp -ieq $p_drive))
+                $isSameShare = ($rp -ieq $p_unc)
+                if ($isSameHost -and (-not $isSameDrive) -and (-not $isSameShare) -and ($rp -notmatch '\\\\IPC\\$$')) {
+                  $key = ($lp + '|' + $rp).ToLower()
+                  if (-not $seen.ContainsKey($key)) {
+                    $seen[$key] = $true
+                    $entryLabel = if ($lp) { "$lp ($rp)" } else { $rp }
+                    $found += $entryLabel
+                  }
+                }
+              }
+            } catch {}
+          }
+          try {
+            $nuLines = & net.exe use 2>$null
+            $escH = [regex]::Escape($p_host)
+            $escA = if ($p_hostAlias) { [regex]::Escape($p_hostAlias) } else { '' }
+            foreach ($ln in $nuLines) {
+              $s = "$ln"
+              $matchedRp = ''
+              if ($s -match ('\\\\\\\\' + $escH + '\\\\[^\\s]+')) { $matchedRp = $matches[0] }
+              elseif ($escA -and ($s -match ('\\\\\\\\' + $escA + '\\\\[^\\s]+'))) { $matchedRp = $matches[0] }
+              if ($matchedRp -and ($matchedRp -ine $p_unc) -and ($matchedRp -notmatch '\\\\IPC\\$$')) {
+                $lp = ''
+                if ($s -match '\\b([A-Za-z]:)\\s+\\\\\\\\') { $lp = $matches[1].ToUpper() }
+                if ($lp -and ($lp -ieq $p_drive)) { continue }
+                $key = ($lp + '|' + $matchedRp).ToLower()
+                if (-not $seen.ContainsKey($key)) {
+                  $seen[$key] = $true
+                  $entryLabel = if ($lp) { "$lp ($matchedRp)" } else { $matchedRp }
+                  $found += $entryLabel
+                }
+              }
+            }
+          } catch {}
+          return @($found)
+        }
+
+        function Clear-TargetDriveOnly {
           if (Get-Command Remove-SmbMapping -ErrorAction SilentlyContinue) {
             Remove-SmbMapping -LocalPath $p_drive -Force -UpdateProfile -ErrorAction SilentlyContinue | Out-Null
           }
           & net.exe use $p_drive /delete /y 2>$null | Out-Null
+          & net.exe use $p_unc /delete /y 2>$null | Out-Null
+        }
+
+        function Clear-HostAndDriveConflicts {
+          Clear-TargetDriveOnly
           if (Get-Command Get-SmbMapping -ErrorAction SilentlyContinue) {
             Get-SmbMapping -ErrorAction SilentlyContinue | Where-Object {
               $_.RemotePath -like ("\\\\" + $p_host + "\\*") -or ($p_hostAlias -and $_.RemotePath -like ("\\\\" + $p_hostAlias + "\\*"))
@@ -1189,6 +1379,28 @@ export function buildClientStepScripts(config: ClientTargetConfig, osEra?: Windo
                 & net.exe use $matches[0] /delete /y 2>$null | Out-Null
               }
             }
+          } catch {}
+        }
+
+        function Ensure-PersistentDriveRegistry([string]$drv, [string]$uncPath, [string]$userArg, [bool]$persistBool) {
+          if (-not $persistBool) { return }
+          try {
+            $letter = ($drv -replace '[^A-Za-z]', '').ToUpper()
+            if (-not $letter -or $letter.Length -ne 1) { return }
+            $regPath = "HKCU:\\Network\\$letter"
+            if (-not (Test-Path -LiteralPath $regPath)) {
+              New-Item -Path $regPath -Force -ErrorAction SilentlyContinue | Out-Null
+            }
+            New-ItemProperty -Path $regPath -Name 'RemotePath' -Value $uncPath -PropertyType String -Force -ErrorAction SilentlyContinue | Out-Null
+            New-ItemProperty -Path $regPath -Name 'ConnectionType' -Value 1 -PropertyType DWord -Force -ErrorAction SilentlyContinue | Out-Null
+            New-ItemProperty -Path $regPath -Name 'ProviderName' -Value 'Microsoft Windows Network' -PropertyType String -Force -ErrorAction SilentlyContinue | Out-Null
+            New-ItemProperty -Path $regPath -Name 'ProviderType' -Value 131072 -PropertyType DWord -Force -ErrorAction SilentlyContinue | Out-Null
+            New-ItemProperty -Path $regPath -Name 'ConnectFlags' -Value 0 -PropertyType DWord -Force -ErrorAction SilentlyContinue | Out-Null
+            New-ItemProperty -Path $regPath -Name 'DeferFlags' -Value 4 -PropertyType DWord -Force -ErrorAction SilentlyContinue | Out-Null
+            if ($userArg) {
+              New-ItemProperty -Path $regPath -Name 'UserName' -Value $userArg -PropertyType String -Force -ErrorAction SilentlyContinue | Out-Null
+            }
+            reg add "HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Policies\\System" /v EnableLinkedConnections /t REG_DWORD /d 1 /f 2>$null | Out-Null
           } catch {}
         }
 
@@ -1223,7 +1435,7 @@ export function buildClientStepScripts(config: ClientTargetConfig, osEra?: Windo
             }
             $stdOut = $proc.StandardOutput.ReadToEnd()
             $stdErr = $proc.StandardError.ReadToEnd()
-            $combined = (($stdOut + ' ' + $stdErr) -replace '\s+', ' ').Trim()
+            $combined = (($stdOut + ' ' + $stdErr) -replace '\\s+', ' ').Trim()
             return New-Object PSObject -Property @{ Code = $proc.ExitCode; Output = $combined }
           } catch {
             return New-Object PSObject -Property @{ Code = -1; Output = $_.Exception.Message }
@@ -1306,66 +1518,111 @@ public class AhBiMprNet {
           }
         }
 
-        Clear-HostAndDriveConflicts
+        $alreadySameMounted = $false
+        if ($vol -and $vol.DriveType -eq 4 -and $vol.ProviderName -and ("$($vol.ProviderName)".Trim() -ieq $p_unc)) {
+          $alreadySameMounted = $true
+        }
         $mounted = $false
         $lastCode = 0
         $lastOut = ''
+        if ($alreadySameMounted) {
+          $mounted = $true
+          $lastOut = 'Already connected to target share (preserved existing session)'
+          Ensure-PersistentDriveRegistry $p_drive $p_unc $p_user $p_persistBool
+        } else {
+          Clear-TargetDriveOnly
+        }
 
-        if ($p_mode -eq 'account') {
+        if (-not $mounted -and $p_mode -eq 'account') {
           $p_primaryUser = if ($p_aliasUser -and ($p_host -match '^\\d+\\.\\d+\\.\\d+\\.\\d+$')) { $p_aliasUser } else { $p_user }
           $p_secondaryUser = if ($p_primaryUser -ieq $p_aliasUser) { $p_user } else { $p_aliasUser }
           $canUseCliPass = ($p_pass -and $p_pass -ne '*' -and -not $p_pass.StartsWith('/'))
-          if ($canUseCliPass -and $p_primaryUser) {
+
+          # 1) Reuse existing authenticated session / cmdkey first so additional NAS shares never drop previously mapped drives
+          $rReuse = Invoke-NetUseSafe @('use', $p_drive, $p_unc, $p_persist)
+          if ($rReuse.Code -eq 0) {
+            $mounted = $true; $lastCode = 0; $lastOut = $rReuse.Output
+          } else {
+            $lastCode = $rReuse.Code; $lastOut = $rReuse.Output
+          }
+
+          if (-not $mounted -and $canUseCliPass -and $p_primaryUser) {
+            Clear-TargetDriveOnly
             $r1 = Invoke-NetUseSafe @('use', $p_drive, $p_unc, $p_pass, "/user:$p_primaryUser", $p_persist)
-            $lastCode = $r1.Code; $lastOut = $r1.Output
-            if ($lastCode -eq 0) { $mounted = $true }
+            $lastCode = $r1.Code; $lastOut = ($lastOut + ' | ' + $r1.Output).Trim(' |')
+            if ($r1.Code -eq 0) { $mounted = $true; $lastCode = 0; $lastOut = $r1.Output }
           }
 
           if (-not $mounted -and $canUseCliPass -and $p_bareUser -and ($p_bareUser -ine $p_primaryUser)) {
-            Clear-HostAndDriveConflicts
+            Clear-TargetDriveOnly
             $r2 = Invoke-NetUseSafe @('use', $p_drive, $p_unc, $p_pass, "/user:$p_bareUser", $p_persist)
             if ($r2.Code -eq 0) { $mounted = $true; $lastCode = 0; $lastOut = $r2.Output }
             else { $lastCode = $r2.Code; $lastOut = ($lastOut + ' | ' + $r2.Output).Trim(' |') }
           }
 
           if (-not $mounted -and $canUseCliPass -and $p_secondaryUser -and ($p_secondaryUser -ine $p_primaryUser) -and ($p_secondaryUser -ine $p_bareUser)) {
-            Clear-HostAndDriveConflicts
+            Clear-TargetDriveOnly
             $rAlias = Invoke-NetUseSafe @('use', $p_drive, $p_unc, $p_pass, "/user:$p_secondaryUser", $p_persist)
             if ($rAlias.Code -eq 0) { $mounted = $true; $lastCode = 0; $lastOut = $rAlias.Output }
             else { $lastCode = $rAlias.Code; $lastOut = ($lastOut + ' | AltNet: ' + $rAlias.Output).Trim(' |') }
           }
 
           if (-not $mounted -and $p_primaryUser -and $p_pass) {
-            Clear-HostAndDriveConflicts
+            Clear-TargetDriveOnly
             $rw1 = Invoke-WNetMap $p_drive $p_unc $p_primaryUser $p_pass $p_persistBool
             if ($rw1.Code -eq 0) { $mounted = $true; $lastCode = 0; $lastOut = $rw1.Output }
             elseif ($rw1.Code -ne -1) { $lastCode = $rw1.Code; $lastOut = ($lastOut + ' | WNet: ' + $rw1.Output).Trim(' |') }
           }
 
           if (-not $mounted -and $p_bareUser -and ($p_bareUser -ine $p_primaryUser) -and $p_pass) {
-            Clear-HostAndDriveConflicts
+            Clear-TargetDriveOnly
             $rw2 = Invoke-WNetMap $p_drive $p_unc $p_bareUser $p_pass $p_persistBool
             if ($rw2.Code -eq 0) { $mounted = $true; $lastCode = 0; $lastOut = $rw2.Output }
             elseif ($rw2.Code -ne -1) { $lastCode = $rw2.Code; $lastOut = ($lastOut + ' | WNetBare: ' + $rw2.Output).Trim(' |') }
           }
 
           if (-not $mounted -and $p_secondaryUser -and ($p_secondaryUser -ine $p_primaryUser) -and ($p_secondaryUser -ine $p_bareUser) -and $p_pass) {
-            Clear-HostAndDriveConflicts
+            Clear-TargetDriveOnly
             $rwAlias = Invoke-WNetMap $p_drive $p_unc $p_secondaryUser $p_pass $p_persistBool
             if ($rwAlias.Code -eq 0) { $mounted = $true; $lastCode = 0; $lastOut = $rwAlias.Output }
             elseif ($rwAlias.Code -ne -1) { $lastCode = $rwAlias.Code; $lastOut = ($lastOut + ' | WNetAlt: ' + $rwAlias.Output).Trim(' |') }
           }
 
-          if (-not $mounted -and -not $p_pass) {
-            Clear-HostAndDriveConflicts
-            $rDef = Invoke-NetUseSafe @('use', $p_drive, $p_unc, $p_persist)
-            if ($rDef.Code -eq 0) { $mounted = $true; $lastCode = 0; $lastOut = $rDef.Output }
-            else { $lastCode = $rDef.Code; $lastOut = ($lastOut + ' | ' + $rDef.Output).Trim(' |') }
+          if (-not $mounted -and $lastCode -eq 1219) {
+            $siblingDrives = @(Get-OtherHostMappings)
+            if ($siblingDrives.Count -eq 0) {
+              Clear-HostAndDriveConflicts
+              if ($canUseCliPass -and $p_primaryUser) {
+                $r1219 = Invoke-NetUseSafe @('use', $p_drive, $p_unc, $p_pass, "/user:$p_primaryUser", $p_persist)
+                if ($r1219.Code -eq 0) { $mounted = $true; $lastCode = 0; $lastOut = $r1219.Output }
+                else { $lastCode = $r1219.Code; $lastOut = ($lastOut + ' | Retry1219: ' + $r1219.Output).Trim(' |') }
+              }
+            } else {
+              # Preserve active sibling drives on the same host; try alternate host alias for an isolated SMB session first
+              if ($p_hostAlias -and ($p_hostAlias -ine $p_host) -and $p_share) {
+                $aliasUnc = ('\\\\' + $p_hostAlias + '\\' + $p_share)
+                $rIso = if ($canUseCliPass -and $p_primaryUser) {
+                  Invoke-NetUseSafe @('use', $p_drive, $aliasUnc, $p_pass, "/user:$p_primaryUser", $p_persist)
+                } else {
+                  Invoke-NetUseSafe @('use', $p_drive, $aliasUnc, $p_persist)
+                }
+                if ($rIso.Code -eq 0) {
+                  $mounted = $true; $lastCode = 0; $lastOut = ('AliasSession: ' + $rIso.Output)
+                  $p_unc = $aliasUnc
+                } else {
+                  $lastOut = ($lastOut + ' | Alias1219: ' + $rIso.Output).Trim(' |')
+                }
+              }
+              if (-not $mounted) {
+                $keepList = ($siblingDrives -join ', ')
+                throw ("${escapePsSingle(tx('중복 세션 충돌(Error 1219): 기존 연결 드라이브를 끊지 않도록 보호했습니다 [유지 중: ', 'Duplicate session conflict (Error 1219): preserved existing mounted drive(s) ['))}" + $keepList + "${escapePsSingle(tx(']. 기존 드라이브와 동일한 ID/암호를 사용하거나 해당 드라이브를 먼저 해제하세요.', ']. Use the same ID/password as the existing drive or disconnect it first.'))}")
+              }
+            }
           }
 
           if (-not $mounted -and (Get-Command New-SmbMapping -ErrorAction SilentlyContinue)) {
             try {
-              Clear-HostAndDriveConflicts
+              Clear-TargetDriveOnly
               if ($p_primaryUser -and $p_pass) {
                 New-SmbMapping -LocalPath $p_drive -RemotePath $p_unc -UserName $p_primaryUser -Password $p_pass -Persistent:$p_persistBool -ErrorAction Stop | Out-Null
               } else {
@@ -1376,7 +1633,10 @@ public class AhBiMprNet {
               $lastOut = ($lastOut + ' | New-SmbMapping: ' + $_.Exception.Message).Trim(' |')
             }
           }
-        } else {
+          if ($mounted) {
+            Ensure-PersistentDriveRegistry $p_drive $p_unc $p_primaryUser $p_persistBool
+          }
+        } elseif (-not $mounted) {
           $rwGuest = Invoke-WNetMap $p_drive $p_unc 'Guest' '' $p_persistBool
           if ($rwGuest.Code -eq 0) {
             $mounted = $true; $lastCode = 0; $lastOut = $rwGuest.Output
@@ -1385,7 +1645,7 @@ public class AhBiMprNet {
           }
 
           if (-not $mounted) {
-            Clear-HostAndDriveConflicts
+            Clear-TargetDriveOnly
             $rwHostGuest = Invoke-WNetMap $p_drive $p_unc ($p_host + '\\Guest') '' $p_persistBool
             if ($rwHostGuest.Code -eq 0) {
               $mounted = $true; $lastCode = 0; $lastOut = $rwHostGuest.Output
@@ -1395,7 +1655,7 @@ public class AhBiMprNet {
           }
 
           if (-not $mounted) {
-            Clear-HostAndDriveConflicts
+            Clear-TargetDriveOnly
             $ahbiNullStr = if ('System.Management.Automation.Language.NullString' -as [type]) { [System.Management.Automation.Language.NullString]::Value } else { $null }
             $rwDefNull = Invoke-WNetMap $p_drive $p_unc $ahbiNullStr $ahbiNullStr $p_persistBool
             if ($rwDefNull.Code -eq 0) {
@@ -1406,7 +1666,7 @@ public class AhBiMprNet {
           }
 
           if (-not $mounted) {
-            Clear-HostAndDriveConflicts
+            Clear-TargetDriveOnly
             $rwNull = Invoke-WNetMap $p_drive $p_unc '' '' $p_persistBool
             if ($rwNull.Code -eq 0) {
               $mounted = $true; $lastCode = 0; $lastOut = $rwNull.Output
@@ -1416,28 +1676,28 @@ public class AhBiMprNet {
           }
 
           if (-not $mounted) {
-            Clear-HostAndDriveConflicts
+            Clear-TargetDriveOnly
             $r2 = Invoke-NetUseBlankPass $p_drive $p_unc 'Guest' $p_persist
             if ($r2.Code -eq 0) { $mounted = $true; $lastCode = 0; $lastOut = $r2.Output }
             else { $lastCode = $r2.Code; $lastOut = ($lastOut + ' | Guest: ' + $r2.Output).Trim(' |') }
           }
 
           if (-not $mounted) {
-            Clear-HostAndDriveConflicts
+            Clear-TargetDriveOnly
             $r2b = Invoke-NetUseBlankPass $p_drive $p_unc ($p_host + '\\Guest') $p_persist
             if ($r2b.Code -eq 0) { $mounted = $true; $lastCode = 0; $lastOut = $r2b.Output }
             else { $lastCode = $r2b.Code; $lastOut = ($lastOut + ' | HostGuestNet: ' + $r2b.Output).Trim(' |') }
           }
 
           if (-not $mounted) {
-            Clear-HostAndDriveConflicts
+            Clear-TargetDriveOnly
             $r1 = Invoke-NetUseSafe @('use', $p_drive, $p_unc, $p_persist)
             if ($r1.Code -eq 0) { $mounted = $true; $lastCode = 0; $lastOut = $r1.Output }
             else { $lastCode = $r1.Code; $lastOut = ($lastOut + ' | Default: ' + $r1.Output).Trim(' |') }
           }
 
           if (-not $mounted) {
-            Clear-HostAndDriveConflicts
+            Clear-TargetDriveOnly
             $rwAnon = Invoke-WNetMap $p_drive $p_unc 'Anonymous' '' $p_persistBool
             if ($rwAnon.Code -eq 0) {
               $mounted = $true; $lastCode = 0; $lastOut = $rwAnon.Output
@@ -1448,14 +1708,30 @@ public class AhBiMprNet {
             }
           }
 
+          if (-not $mounted -and $lastCode -eq 1219) {
+            $siblingGuestDrives = @(Get-OtherHostMappings)
+            if ($siblingGuestDrives.Count -eq 0) {
+              Clear-HostAndDriveConflicts
+              $rG1219 = Invoke-NetUseBlankPass $p_drive $p_unc 'Guest' $p_persist
+              if ($rG1219.Code -eq 0) { $mounted = $true; $lastCode = 0; $lastOut = $rG1219.Output }
+              else { $lastCode = $rG1219.Code; $lastOut = ($lastOut + ' | GuestRetry1219: ' + $rG1219.Output).Trim(' |') }
+            } else {
+              $keepList = ($siblingGuestDrives -join ', ')
+              throw ("${escapePsSingle(tx('중복 세션 충돌(Error 1219): 기존 연결 드라이브를 끊지 않도록 보호했습니다 [유지 중: ', 'Duplicate session conflict (Error 1219): preserved existing mounted drive(s) ['))}" + $keepList + "${escapePsSingle(tx(']. 동일 인증 모드로 맞추거나 기존 드라이브를 먼저 해제하세요.', ']. Match the authentication mode or disconnect the existing drive first.'))}")
+            }
+          }
+
           if (-not $mounted -and (Get-Command New-SmbMapping -ErrorAction SilentlyContinue)) {
             try {
-              Clear-HostAndDriveConflicts
+              Clear-TargetDriveOnly
               New-SmbMapping -LocalPath $p_drive -RemotePath $p_unc -Persistent:$p_persistBool -ErrorAction Stop | Out-Null
               $mounted = $true
             } catch {
               $lastOut = ($lastOut + ' | New-SmbMapping: ' + $_.Exception.Message).Trim(' |')
             }
+          }
+          if ($mounted) {
+            Ensure-PersistentDriveRegistry $p_drive $p_unc '' $p_persistBool
           }
         }
 
@@ -1547,11 +1823,11 @@ export function buildRollbackScript(scope: 'host' | 'client'): string {
         $managedPeerNames = @()
         if (Get-Command Get-LocalUser -ErrorAction SilentlyContinue) {
           Get-LocalUser -ErrorAction SilentlyContinue | Where-Object {
-            $_.Name -like 'ABPeer_*' -and $_.Description -eq 'AhBiShare OneClick Managed Account'
+            $_.Name -like 'ABPeer_*' -and ($_.Description -eq 'AhBi_Share_OneClick Managed Account' -or $_.Description -eq 'AhBiShare OneClick Managed Account')
           } | ForEach-Object { $managedPeerNames += $_.Name }
         } else {
           Get-WmiObject Win32_UserAccount -Filter "LocalAccount=True" -ErrorAction SilentlyContinue | Where-Object {
-            $_.Name -like 'ABPeer_*' -and $_.Description -eq 'AhBiShare OneClick Managed Account'
+            $_.Name -like 'ABPeer_*' -and ($_.Description -eq 'AhBi_Share_OneClick Managed Account' -or $_.Description -eq 'AhBiShare OneClick Managed Account')
           } | ForEach-Object { $managedPeerNames += $_.Name }
         }
         foreach ($sp in $rollbackSharePaths) {
@@ -2969,9 +3245,9 @@ export function buildHostGuestUnlockBatchScript(
   const lines = [
     '@echo off',
     'setlocal EnableExtensions',
-    'title AhBiShare OneClick - Host Passwordless Guest Sharing Unblock',
+    'title AhBi_Share_OneClick - Host Passwordless Guest Sharing Unblock',
     'echo ========================================================================',
-    'echo   AhBiShare OneClick - Host Passwordless Guest Sharing Unblock',
+    'echo   AhBi_Share_OneClick - Host Passwordless Guest Sharing Unblock',
     'echo   Resolves Error 86 / Error 1223 / Error 1385 / 0x80070035',
     'echo ========================================================================',
     'echo.',
@@ -4169,16 +4445,444 @@ public class AhBiShareEnumHelper {
     } finally {
       if ($openedTempIpc -and $win32Ready) {
         try {
-          $cRc = [AhBiShareEnumHelper]::WNetCancelConnection2($p_ipc, 0, $true)
-          if ($cRc -ne 0) {
-            & net.exe use $p_ipc /delete /y 2>$null | Out-Null
-          }
+          [AhBiShareEnumHelper]::WNetCancelConnection2($p_ipc, 0, $false) | Out-Null
         } catch {}
       }
     }
   `.trim();
 }
 
+export function buildListLocalPrintersScript(): string {
+  return `
+    $ErrorActionPreference = 'SilentlyContinue'
+    ${PS_JSON_HELPER}
+    $results = @()
+    $useGetPrinter = $null -ne (Get-Command Get-Printer -ErrorAction SilentlyContinue)
+    if ($useGetPrinter) {
+      $defaultName = ''
+      try {
+        $defWmi = Get-WmiObject -Class Win32_Printer -Filter "Default = True" -ErrorAction SilentlyContinue | Select-Object -First 1
+        if ($defWmi) { $defaultName = "$($defWmi.Name)" }
+      } catch {}
+      $printers = @(Get-Printer -ErrorAction SilentlyContinue)
+      foreach ($p in $printers) {
+        if (-not $p -or -not $p.Name) { continue }
+        $isNet = ("$($p.Type)" -eq 'Connection') -or ("$($p.Name)".StartsWith('\\\\'))
+        $shareNm = if ($p.ShareName) { "$($p.ShareName)" } else { '' }
+        $results += @{
+          name = "$($p.Name)"
+          shareName = $shareNm
+          isShared = [bool]$p.Shared
+          isDefault = ("$($p.Name)" -eq $defaultName)
+          portName = if ($p.PortName) { "$($p.PortName)" } else { '' }
+          driverName = if ($p.DriverName) { "$($p.DriverName)" } else { '' }
+          status = if ($p.PrinterStatus) { "$($p.PrinterStatus)" } else { 'Normal' }
+          isNetworkConnection = $isNet
+        }
+      }
+    } else {
+      $printers = @(Get-WmiObject -Class Win32_Printer -ErrorAction SilentlyContinue)
+      foreach ($p in $printers) {
+        if (-not $p -or -not $p.Name) { continue }
+        $isNet = [bool]$p.Network -or ("$($p.Name)".StartsWith('\\\\'))
+        $shareNm = if ($p.ShareName) { "$($p.ShareName)" } else { '' }
+        $results += @{
+          name = "$($p.Name)"
+          shareName = $shareNm
+          isShared = [bool]$p.Shared
+          isDefault = [bool]$p.Default
+          portName = if ($p.PortName) { "$($p.PortName)" } else { '' }
+          driverName = if ($p.DriverName) { "$($p.DriverName)" } else { '' }
+          status = if ($p.WorkOffline) { 'Offline' } else { 'Normal' }
+          isNetworkConnection = $isNet
+        }
+      }
+    }
+    $spooler = Get-Service -Name Spooler -ErrorAction SilentlyContinue
+    $spoolerRunning = ($null -ne $spooler -and "$($spooler.Status)" -eq 'Running')
+    @{
+      success = $true
+      spoolerRunning = $spoolerRunning
+      printers = @($results)
+    } | ConvertTo-AhBiJson -Depth 4
+  `.trim();
+}
 
+export function buildListRemotePrintersScript(targetHost: string): string {
+  const safeHost = escapePsSingle(String(targetHost || '').replace(/^[\\/\s]+|[\\/\s]+$/g, ''));
+  return `
+    $ErrorActionPreference = 'SilentlyContinue'
+    ${PS_JSON_HELPER}
+    $p_host = '${safeHost}'
+    if (-not $p_host) {
+      @{ success = $false; printers = @(); error = 'Invalid target host' } | ConvertTo-AhBiJson -Depth 3
+      return
+    }
+    $uncHost = "\\\\$p_host"
+    $found = @()
+    $seen = @{}
+    $netOut = & net.exe view $uncHost 2>&1
+    if ($LASTEXITCODE -eq 0 -and $netOut) {
+      foreach ($line in $netOut) {
+        $text = "$line"
+        if ($text -match '^(.+?)\\s+Print\\s+') {
+          $sh = $matches[1].Trim()
+          if ($sh -and -not $seen.ContainsKey($sh.ToLower())) {
+            $seen[$sh.ToLower()] = $true
+            $found += @{
+              name = "\\\\$p_host\\$sh"
+              shareName = $sh
+              isShared = $true
+              isDefault = $false
+              uncPath = "\\\\$p_host\\$sh"
+              status = 'Available'
+              isNetworkConnection = $true
+            }
+          }
+        }
+      }
+    }
+    if ($found.Count -eq 0) {
+      try {
+        $wmiPrinters = @(Get-WmiObject -ComputerName $p_host -Class Win32_Printer -Filter "Shared = True" -ErrorAction Stop)
+        foreach ($wp in $wmiPrinters) {
+          $sh = if ($wp.ShareName) { "$($wp.ShareName)".Trim() } else { '' }
+          if ($sh -and -not $seen.ContainsKey($sh.ToLower())) {
+            $seen[$sh.ToLower()] = $true
+            $found += @{
+              name = "\\\\$p_host\\$sh"
+              shareName = $sh
+              isShared = $true
+              isDefault = $false
+              uncPath = "\\\\$p_host\\$sh"
+              driverName = if ($wp.DriverName) { "$($wp.DriverName)" } else { '' }
+              status = 'Available'
+              isNetworkConnection = $true
+            }
+          }
+        }
+      } catch {}
+    }
+    @{
+      success = ($LASTEXITCODE -eq 0 -or $found.Count -gt 0)
+      targetHost = $p_host
+      printers = @($found)
+      error = if ($LASTEXITCODE -ne 0 -and $found.Count -eq 0) { ($netOut | Out-String).Trim() } else { '' }
+    } | ConvertTo-AhBiJson -Depth 4
+  `.trim();
+}
 
+export function buildSetPrinterSharingScript(
+  printerName: string,
+  shareName: string,
+  enabled: boolean
+): string {
+  const safePrinter = escapePsSingle(String(printerName || '').trim());
+  const cleanedShare = String(shareName || '')
+    .trim()
+    .replace(/[\\/:*?"<>|]/g, '_');
+  const safeShare = escapePsSingle(cleanedShare || 'SharedPrinter');
+  const flag = enabled ? '$true' : '$false';
+  return `
+    $ErrorActionPreference = 'Stop'
+    ${PS_JSON_HELPER}
+    $p_name = '${safePrinter}'
+    $p_share = '${safeShare}'
+    $p_enable = ${flag}
+    if (-not $p_name) {
+      @{ success = $false; error = 'Missing printer name' } | ConvertTo-AhBiJson -Depth 3
+      return
+    }
+    try {
+      $svc = Get-Service -Name Spooler -ErrorAction SilentlyContinue
+      if ($svc -and "$($svc.Status)" -ne 'Running') {
+        Start-Service -Name Spooler -ErrorAction SilentlyContinue
+      }
+      if ($p_enable) {
+        & netsh.exe advfirewall firewall set rule group="File and Printer Sharing" new enable=Yes 2>$null | Out-Null
+      }
+      $method = 'WMI'
+      if ($null -ne (Get-Command Set-Printer -ErrorAction SilentlyContinue)) {
+        if ($p_enable) {
+          Set-Printer -Name $p_name -Shared $true -ShareName $p_share
+        } else {
+          Set-Printer -Name $p_name -Shared $false
+        }
+        $method = 'Set-Printer'
+      } else {
+        $wmiFilter = "Name='" + $p_name.Replace("'", "''").Replace("\\", "\\\\") + "'"
+        $wmiPrinter = Get-WmiObject -Class Win32_Printer -Filter $wmiFilter -ErrorAction Stop
+        if (-not $wmiPrinter) {
+          throw "Printer not found: $p_name"
+        }
+        $wmiPrinter.Shared = $p_enable
+        if ($p_enable) {
+          $wmiPrinter.ShareName = $p_share
+        }
+        $wmiPrinter.Put() | Out-Null
+      }
+      $hostNm = $env:COMPUTERNAME
+      $unc = if ($p_enable) { "\\\\$hostNm\\$p_share" } else { '' }
+      @{
+        success = $true
+        printerName = $p_name
+        shareName = if ($p_enable) { $p_share } else { '' }
+        uncPath = $unc
+        method = $method
+      } | ConvertTo-AhBiJson -Depth 3
+    } catch {
+      @{
+        success = $false
+        printerName = $p_name
+        error = $_.Exception.Message
+      } | ConvertTo-AhBiJson -Depth 3
+    }
+  `.trim();
+}
 
+export function buildConnectSharedPrinterScript(uncPath: string, setDefault: boolean): string {
+  const normalizedUnc = String(uncPath || '').trim().replace(/\//g, '\\');
+  const safeUnc = escapePsSingle(normalizedUnc);
+  const defFlag = setDefault ? '$true' : '$false';
+  return `
+    $ErrorActionPreference = 'Stop'
+    ${PS_JSON_HELPER}
+    $p_unc = '${safeUnc}'
+    $p_default = ${defFlag}
+    if (-not ($p_unc -match '^\\\\\\\\[^\\\\]+\\\\.+$')) {
+      @{ success = $false; uncPath = $p_unc; error = 'Invalid printer UNC path (expected \\\\HOST\\PrinterShare)' } | ConvertTo-AhBiJson -Depth 3
+      return
+    }
+    try {
+      $svc = Get-Service -Name Spooler -ErrorAction SilentlyContinue
+      if ($svc -and "$($svc.Status)" -ne 'Running') {
+        Start-Service -Name Spooler -ErrorAction SilentlyContinue
+      }
+      $method = 'Add-Printer'
+      if ($null -ne (Get-Command Add-Printer -ErrorAction SilentlyContinue)) {
+        Add-Printer -ConnectionName $p_unc -ErrorAction Stop
+      } else {
+        $method = 'PrintUI'
+        $argStr = "printui.dll,PrintUIEntry /in /n \`"$p_unc\`" /q"
+        $proc = Start-Process -FilePath 'rundll32.exe' -ArgumentList $argStr -Wait -PassThru
+        if ($proc.ExitCode -ne 0) {
+          throw "PrintUIEntry exited with code $($proc.ExitCode)"
+        }
+      }
+      if ($p_default) {
+        try {
+          $wmiNet = New-Object -ComObject WScript.Network
+          $wmiNet.SetDefaultPrinter($p_unc)
+        } catch {
+          try {
+            $argDef = "printui.dll,PrintUIEntry /y /n \`"$p_unc\`""
+            Start-Process -FilePath 'rundll32.exe' -ArgumentList $argDef -Wait -ErrorAction SilentlyContinue | Out-Null
+          } catch {}
+        }
+      }
+      @{
+        success = $true
+        uncPath = $p_unc
+        method = $method
+      } | ConvertTo-AhBiJson -Depth 3
+    } catch {
+      @{
+        success = $false
+        uncPath = $p_unc
+        error = $_.Exception.Message
+      } | ConvertTo-AhBiJson -Depth 3
+    }
+  `.trim();
+}
+
+export function buildSetNetworkProfileScript(category: 'Private' | 'Public'): string {
+  const safeCat = category === 'Public' ? 'Public' : 'Private';
+  const comVal = safeCat === 'Private' ? 1 : 0;
+  return `
+    $ErrorActionPreference = 'Stop'
+    ${PS_JSON_HELPER}
+    $cat = '${safeCat}'
+    $updated = 0
+    try {
+      if (Get-Command Set-NetConnectionProfile -ErrorAction SilentlyContinue) {
+        $profiles = @(Get-NetConnectionProfile -ErrorAction SilentlyContinue | Where-Object {
+          $_.IPv4Connectivity -ne 'Disconnected' -and $_.NetworkCategory -ne 'DomainAuthenticated'
+        })
+        foreach ($prof in $profiles) {
+          Set-NetConnectionProfile -InterfaceIndex $prof.InterfaceIndex -NetworkCategory $cat -ErrorAction SilentlyContinue
+          $updated++
+        }
+      }
+      if ($updated -eq 0) {
+        $nlmType = [Type]::GetTypeFromCLSID([Guid]'{DCB00C01-570F-4A9B-8D69-199FDBA5723B}')
+        $nlm = [Activator]::CreateInstance($nlmType)
+        $networks = $nlm.GetNetworks(1)
+        foreach ($net in $networks) {
+          $net.SetCategory(${comVal})
+          $updated++
+        }
+      }
+      @{
+        success = $true
+        category = $cat
+        updated = $updated
+      } | ConvertTo-AhBiJson -Depth 3
+    } catch {
+      @{
+        success = $false
+        category = $cat
+        error = $_.Exception.Message
+      } | ConvertTo-AhBiJson -Depth 3
+    }
+  `.trim();
+}
+
+export function buildRegisterTempCmdkeyScript(options: {
+  targetHost: string;
+  username: string;
+  password: string;
+  hostAlias?: string;
+}): string {
+  const hostRaw = options.targetHost.trim();
+  const aliasRaw = (options.hostAlias || '').trim();
+  const userRaw = options.username.trim();
+  const credUserRaw =
+    userRaw.includes('\\') || userRaw.includes('@') || !userRaw ? userRaw : `${hostRaw}\\${userRaw}`;
+  const aliasUserRaw =
+    aliasRaw && !userRaw.includes('\\') && !userRaw.includes('@') && userRaw
+      ? `${aliasRaw}\\${userRaw}`
+      : credUserRaw;
+
+  const pHost = escapePsSingle(hostRaw);
+  const pAlias = escapePsSingle(aliasRaw);
+  const pUser = escapePsSingle(credUserRaw);
+  const pAliasUser = escapePsSingle(aliasUserRaw);
+  const pPass = escapePsSingle(options.password || '');
+
+  return `
+    $ErrorActionPreference = 'Stop'
+    ${PS_JSON_HELPER}
+    $p_host = '${pHost}'
+    $p_alias = '${pAlias}'
+    $p_user = '${pUser}'
+    $p_aliasUser = '${pAliasUser}'
+    $p_pass = '${pPass}'
+    try {
+      try { [Console]::OutputEncoding = [System.Text.Encoding]::Default } catch {}
+      $out = (& cmdkey.exe "/add:$p_host" "/user:$p_user" "/pass:$p_pass" 2>&1) -join ' '
+      $rc = $LASTEXITCODE
+      if ($p_alias -and ($p_alias -ine $p_host)) {
+        & cmdkey.exe "/add:$p_alias" "/user:$p_aliasUser" "/pass:$p_pass" 2>$null | Out-Null
+      }
+      try { [Console]::OutputEncoding = New-Object System.Text.UTF8Encoding($false) } catch {}
+      @{
+        success = ($rc -eq 0)
+        targetHost = $p_host
+        error = if ($rc -ne 0) { $out } else { '' }
+      } | ConvertTo-AhBiJson -Depth 3
+    } catch {
+      @{
+        success = $false
+        targetHost = $p_host
+        error = $_.Exception.Message
+      } | ConvertTo-AhBiJson -Depth 3
+    }
+  `.trim();
+}
+
+export function buildDeleteTempCmdkeyScript(options: {
+  targetHost: string;
+  hostAlias?: string;
+}): string {
+  const pHost = escapePsSingle(options.targetHost.trim());
+  const pAlias = escapePsSingle((options.hostAlias || '').trim());
+  return `
+    $ErrorActionPreference = 'SilentlyContinue'
+    ${PS_JSON_HELPER}
+    $p_host = '${pHost}'
+    $p_alias = '${pAlias}'
+    try {
+      if ($p_host) {
+        & cmdkey.exe "/delete:$p_host" 2>$null | Out-Null
+        & cmdkey.exe "/delete:TERMSRV/$p_host" 2>$null | Out-Null
+      }
+      if ($p_alias -and ($p_alias -ine $p_host)) {
+        & cmdkey.exe "/delete:$p_alias" 2>$null | Out-Null
+        & cmdkey.exe "/delete:TERMSRV/$p_alias" 2>$null | Out-Null
+      }
+      @{
+        success = $true
+        targetHost = $p_host
+      } | ConvertTo-AhBiJson -Depth 3
+    } catch {
+      @{
+        success = $false
+        targetHost = $p_host
+        error = $_.Exception.Message
+      } | ConvertTo-AhBiJson -Depth 3
+    }
+  `.trim();
+}
+
+export function buildTcp445ProbeScript(targetHost: string, timeoutMs = 1500): string {
+  const pHost = escapePsSingle(String(targetHost || '').trim());
+  const safeTimeout = Math.max(400, Math.min(5000, Math.floor(timeoutMs)));
+  return `
+    $ErrorActionPreference = 'SilentlyContinue'
+    ${PS_JSON_HELPER}
+    $p_host = '${pHost}'
+    $p_timeout = ${safeTimeout}
+    $resolvedIp = ''
+    $reachable = $false
+    $latencyMs = $null
+    $errMsg = ''
+    try {
+      try {
+        $addrs = [System.Net.Dns]::GetHostAddresses($p_host)
+        if ($addrs -and $addrs.Count -gt 0) {
+          $ipv4 = $addrs | Where-Object { $_.AddressFamily -eq [System.Net.Sockets.AddressFamily]::InterNetwork } | Select-Object -First 1
+          if ($ipv4) { $resolvedIp = $ipv4.IPAddressToString } else { $resolvedIp = $addrs[0].IPAddressToString }
+        }
+      } catch {}
+      $dialTarget = if ($resolvedIp) { $resolvedIp } else { $p_host }
+      $sw = New-Object System.Diagnostics.Stopwatch
+      $client = New-Object System.Net.Sockets.TcpClient
+      try {
+        $sw.Start()
+        $ar = $client.BeginConnect($dialTarget, 445, $null, $null)
+        $waitOk = $ar.AsyncWaitHandle.WaitOne($p_timeout, $false)
+        if ($waitOk -and $client.Connected) {
+          try { $client.EndConnect($ar) } catch {}
+          $sw.Stop()
+          $reachable = $true
+          $latencyMs = [int][Math]::Max(1, [Math]::Round($sw.Elapsed.TotalMilliseconds))
+        } elseif (-not $waitOk) {
+          $sw.Stop()
+          $errMsg = 'Timeout'
+        } else {
+          $sw.Stop()
+          $errMsg = 'Refused'
+        }
+      } finally {
+        try { $client.Close() } catch {}
+      }
+      @{
+        success = $true
+        targetHost = $p_host
+        resolvedIp = $resolvedIp
+        reachable = $reachable
+        latencyMs = $latencyMs
+        error = $errMsg
+      } | ConvertTo-AhBiJson -Depth 3
+    } catch {
+      @{
+        success = $false
+        targetHost = $p_host
+        resolvedIp = $resolvedIp
+        reachable = $false
+        latencyMs = $null
+        error = $_.Exception.Message
+      } | ConvertTo-AhBiJson -Depth 3
+    }
+  `.trim();
+}

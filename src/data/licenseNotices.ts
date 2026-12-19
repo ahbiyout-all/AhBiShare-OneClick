@@ -66,7 +66,7 @@ ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
 OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.`;
 
 export const PROJECT_LICENSE_INFO: ProjectLicenseInfo = {
-  productName: 'AhBiShare OneClick',
+  productName: 'AhBi_Share_OneClick',
   version: APP_VERSION,
   spdx: 'MIT',
   copyrightLine: 'Copyright © 2026 AhBiYout. All rights reserved.',

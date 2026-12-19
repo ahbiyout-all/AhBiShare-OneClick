@@ -1,4 +1,4 @@
-# AhBiShare OneClick — GitHub 저장소 및 릴리즈 운영 가이드
+# AhBi_Share_OneClick — GitHub 저장소 및 릴리즈 운영 가이드
 
 [⬅️ 문서 허브 (`docs/README.md`)](README.md) · [패치 노트 (`docs/PATCH_NOTES.md`)](PATCH_NOTES.md) · [GitHub 릴리즈 소개 (`docs/github_release_post.md`)](github_release_post.md)
 
@@ -45,8 +45,8 @@ GitHub 저장소에는 앱 빌드·실행·배포·문서화에 꼭 필요한 **
 - **릴리즈 본문**: `docs/PATCH_NOTES.md`(`## 📌 최신 변경 내역` 포함)를 자동 추출하여 릴리즈 노트에 반영합니다.
 - **버전 동기화**: 버전 승격 시 `npm run version:bump`가 `package.json`, `public/config.json`, `src/version.ts`, `main.js`, `installer/setup.iss`, `src-tauri/tauri.conf.json`, `src-tauri/Cargo.toml`, `build.bat`, `build_release.bat`, `push_github.bat`, `README.md`, `README.en.md`, `docs/*`를 일괄 동기화합니다.
 - **릴리즈 첨부 파일 규칙**: GitHub Releases에는 **버전 번호(`_vX.Y.Z`)가 붙은 실행 파일만** 생성·첨부되며 구버전/비버전 자산은 자동 정리(`gh release delete-asset`)됩니다:
-  - `AhBiShare_OneClick_v<version>.exe` (표준 Electron 포터블)
-  - `AhBiShare_OneClick-Lite_v<version>.exe` (Tauri v2 WebView2 초경량 포터블, ~6–8 MB)
-  - `AhBiShare_OneClick-Lite-Setup_v<version>.exe` (Tauri v2 WebView2 경량 설치 프로그램)
-  - `AhBiShare_OneClick_Win7_v<version>.exe` (Windows 7 SP1 ~ 8.1 전용 포터블)
-  - `AhBiShare_OneClick-Setup_v<version>.exe` (표준 Electron Windows 설치 프로그램)
+  - `AhBi_Share_OneClick_v<version>.exe` (표준 Electron 포터블)
+  - `AhBi_Share_OneClick-Lite_v<version>.exe` (Tauri v2 WebView2 초경량 포터블, ~6–8 MB)
+  - `AhBi_Share_OneClick-Lite-Setup_v<version>.exe` (Tauri v2 WebView2 경량 설치 프로그램)
+  - `AhBi_Share_OneClick_Win7_v<version>.exe` (Windows 7 SP1 ~ 8.1 전용 포터블)
+  - `AhBi_Share_OneClick-Setup_v<version>.exe` (표준 Electron Windows 설치 프로그램)

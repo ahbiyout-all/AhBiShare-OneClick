@@ -2127,12 +2127,19 @@ export const LegacySharingPanel: React.FC<LegacySharingPanelProps> = ({
                   id="btn-legacy-host-oneclick"
                   type="submit"
                   disabled={isBusy}
-                  className="px-5 py-2.5 text-sm font-semibold text-white bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 rounded-lg inline-flex items-center gap-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400"
+                  aria-busy={isHostExecuting}
+                  className={`ahbi-btn-primary px-5 py-2.5 text-sm font-semibold text-white bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 rounded-lg inline-flex items-center gap-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400 ${isHostExecuting ? 'ahbi-btn-busy ahbi-btn-busy-wave' : ''}`}
                 >
-                  <Play className="w-4 h-4 shrink-0" />
-                  {isHostExecuting
-                    ? tx('브릿지·공유 통합 개설 중...', 'Creating bridge & share...')
-                    : tx('구형 호환 브릿지 + 공유폴더 통합 원클릭 개설', 'Legacy Bridge + Share One-Click Setup')}
+                  {isHostExecuting ? (
+                    <span className="ahbi-btn-spinner" aria-hidden="true" />
+                  ) : (
+                    <Play className="w-4 h-4 shrink-0" />
+                  )}
+                  <span>
+                    {isHostExecuting
+                      ? tx('브릿지·공유 통합 개설 중...', 'Creating bridge & share...')
+                      : tx('구형 호환 브릿지 + 공유폴더 통합 원클릭 개설', 'Legacy Bridge + Share One-Click Setup')}
+                  </span>
                 </button>
               </div>
             </form>
@@ -3140,12 +3147,19 @@ export const LegacySharingPanel: React.FC<LegacySharingPanelProps> = ({
                     id="btn-legacy-client-oneclick"
                     type="submit"
                     disabled={isBusy}
-                    className="px-5 py-2.5 text-sm font-semibold text-white bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 rounded-lg inline-flex items-center gap-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400"
+                    aria-busy={isClientConnecting}
+                    className={`ahbi-btn-primary px-5 py-2.5 text-sm font-semibold text-white bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 rounded-lg inline-flex items-center gap-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400 ${isClientConnecting ? 'ahbi-btn-busy ahbi-btn-busy-wave' : ''}`}
                   >
-                    <Link2 className="w-4 h-4 shrink-0" />
-                    {isClientConnecting
-                      ? tx('브릿지·드라이브 연결 중...', 'Aligning & Mounting...')
-                      : tx('구형 호환 브릿지 + 드라이브 통합 원클릭 연결', 'Legacy Bridge + Drive One-Click Mount')}
+                    {isClientConnecting ? (
+                      <span className="ahbi-btn-spinner" aria-hidden="true" />
+                    ) : (
+                      <Link2 className="w-4 h-4 shrink-0" />
+                    )}
+                    <span>
+                      {isClientConnecting
+                        ? tx('브릿지·드라이브 연결 중...', 'Aligning & Mounting...')
+                        : tx('구형 호환 브릿지 + 드라이브 통합 원클릭 연결', 'Legacy Bridge + Drive One-Click Mount')}
+                    </span>
                   </button>
                 </div>
               </form>

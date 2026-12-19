@@ -1,4 +1,4 @@
-# AhBiShare OneClick v1.3.1
+# AhBi_Share_OneClick v1.3.1
 
 [![Version](https://img.shields.io/badge/version-v1.3.1-4f46e5?style=flat-square)](https://github.com/ahbiyout-all/AhBiShare-OneClick/releases/latest)
 [![Platform](https://img.shields.io/badge/Windows-7%20SP1%20~%2011%2026H2%20(x64)-0284c7?style=flat-square)](#배포-에디션-안내)
@@ -15,11 +15,11 @@ Windows 컴퓨터 간 공유폴더 개설(메인 PC)과 원격 드라이브 연�
 
 | 배포 파일명 | 권장 환경 | 특징 |
 | :--- | :--- | :--- |
-| **`AhBiShare_OneClick_v1.3.1.exe`** | Windows 10 / 11 (x64) | 표준 단일 포터블 실행 파일 (Electron · 무설치 USB 휴대 실행) |
-| **`AhBiShare_OneClick-Lite_v1.3.1.exe`** | Windows 10 / 11 (x64, WebView2) | **Tauri v2 WebView2** 네이티브 초경량 포터블 (~6–8 MB 단일 EXE) |
-| **`AhBiShare_OneClick-Lite-Setup_v1.3.1.exe`** | Windows 10 / 11 (x64, WebView2) | **Tauri v2 WebView2** 경량 Inno Setup 설치형 (WebView2 사전 확인 포함) |
-| **`AhBiShare_OneClick_Win7_v1.3.1.exe`** | Windows 7 SP1 / 8 / 8.1 (x64) | 구형 OS 전용 Electron 21 기반 호환 포터블 빌드 |
-| **`AhBiShare_OneClick-Setup_v1.3.1.exe`** | Windows 7 ~ 11 (x64) | 표준 Electron Inno Setup 설치형 (바로가기·바탕 화면·방화벽 자동 등록) |
+| **`AhBi_Share_OneClick_v1.3.1.exe`** | Windows 10 / 11 (x64) | 표준 단일 포터블 실행 파일 (Electron · 무설치 USB 휴대 실행) |
+| **`AhBi_Share_OneClick-Lite_v1.3.1.exe`** | Windows 10 / 11 (x64, WebView2) | **Tauri v2 WebView2** 네이티브 초경량 포터블 (~6–8 MB 단일 EXE) |
+| **`AhBi_Share_OneClick-Lite-Setup_v1.3.1.exe`** | Windows 10 / 11 (x64, WebView2) | **Tauri v2 WebView2** 경량 Inno Setup 설치형 (WebView2 사전 확인 포함) |
+| **`AhBi_Share_OneClick_Win7_v1.3.1.exe`** | Windows 7 SP1 / 8 / 8.1 (x64) | 구형 OS 전용 Electron 21 기반 호환 포터블 빌드 |
+| **`AhBi_Share_OneClick-Setup_v1.3.1.exe`** | Windows 7 ~ 11 (x64) | 표준 Electron Inno Setup 설치형 (바로가기·바탕 화면·방화벽 자동 등록) |
 
 ---
 
@@ -63,17 +63,17 @@ npm run dev                  # 웹 개발 서버 (http://localhost:3000)
 npm run lint                 # TypeScript 타입 검증 (tsc --noEmit)
 npm run build                # 프로덕션 웹 번들 빌드 (dist/, Chromium 106 호환)
 npm run verify               # 27개 릴리즈·보안·백업·동기화·i18n·라이선스·IP 바로가기·NAS 조회·1:1/팀원 격리·심층 점검·Tauri Lite·SemVer 검증
-npm run electron:build       # Windows 표준 포터블/설치형 EXE (AhBiShare_OneClick_v1.3.1.exe)
-npm run tauri:build:lite     # Tauri v2 WebView2 초경량 Lite 포터블 EXE (AhBiShare_OneClick-Lite_v1.3.1.exe, ~6–8 MB)
+npm run electron:build       # Windows 표준 포터블/설치형 EXE (AhBi_Share_OneClick_v1.3.1.exe)
+npm run tauri:build:lite     # Tauri v2 WebView2 초경량 Lite 포터블 EXE (AhBi_Share_OneClick-Lite_v1.3.1.exe, ~6–8 MB)
 npm run electron:build:lite  # (= tauri:build:lite 별칭) Windows Tauri Lite 포터블 EXE 빌드
-npm run electron:build:win7  # Windows 7 SP1~8.1 전용 EXE (AhBiShare_OneClick_Win7_v1.3.1.exe)
+npm run electron:build:win7  # Windows 7 SP1~8.1 전용 EXE (AhBi_Share_OneClick_Win7_v1.3.1.exe)
 npm run electron:build:all   # 표준(Electron) + 경량(Tauri WebView2) 포터블 EXE 일괄 빌드 및 용량 비교
 npm run version:bump -- patch --summary "변경 요약" --note "세부 기록"  # SemVer 버전 동기화 + 패치노트 자동 기록
 ```
 
-Windows 환경에서 루트 `build.bat`을 실행하면 의존성 확인, `lint`/`verify` 검증, 표준(Electron)·Lite(Tauri WebView2)·Win 7(Electron 21) 포터블 EXE 및 표준/Lite Inno Setup 인스톨러(`AhBiShare_OneClick-Setup_v1.3.1.exe` · `AhBiShare_OneClick-Lite-Setup_v1.3.1.exe`)를 메타데이터 버전 번호와 함께 자동 빌드하고 `release\` 폴더를 엽니다.
+Windows 환경에서 루트 `build.bat`을 실행하면 의존성 확인, `lint`/`verify` 검증, 표준(Electron)·Lite(Tauri WebView2)·Win 7(Electron 21) 포터블 EXE 및 표준/Lite Inno Setup 인스톨러(`AhBi_Share_OneClick-Setup_v1.3.1.exe` · `AhBi_Share_OneClick-Lite-Setup_v1.3.1.exe`)를 메타데이터 버전 번호와 함께 자동 빌드하고 `release\` 폴더를 엽니다.
 
-### 경량 버전(`AhBiShare_OneClick-Lite_v1.3.1.exe`) 초경량 Tauri WebView2 아키텍처
+### 경량 버전(`AhBi_Share_OneClick-Lite_v1.3.1.exe`) 초경량 Tauri WebView2 아키텍처
 - **Electron/Chromium 동봉 제거**: Windows 10/11에 내장된 시스템 **Microsoft Edge WebView2 런타임**을 활용하고 Rust(`src-tauri/`) 네이티브 백엔드로 전환하여 단일 포터블 EXE 용량을 ~140 MB에서 **약 6–8 MB** 수준으로 획기적으로 축소했습니다. (Windows 7/8.1 구형 OS는 기존 `Win7` Electron 21 에디션 유지)
 - **완전한 기능·암호화 호환성(100% IPC 패리티)**: `src/services/tauriBridgeShim.ts`가 33개 Tauri IPC 명령을 `window.ahbiShareElectron` 인터페이스로 투명하게 연결하며, `scrypt` + `AES-256-GCM` 저장소·`ABSHARE://` 토큰·`<appDir>/backup` 20개 회전·일일 로그·PowerShell 2.0/5.1 실행·LAN 탐색·GitHub 포터블 자가 교체까지 Standard 에디션과 동일하게 동작·데이터를 공유합니다.
 - **Standalone / Setup 배포 호환**: 실행 시 UAC 관리자 권한(`requireAdministrator`)으로 시작되며, `scripts/upgradedHostGuestUnblock.bat`·법적 고지(`LICENSE`, `NOTICE`, `THIRD-PARTY-NOTICES.md`)가 바이너리에 내장되어 단독 EXE 복사만으로도 동작합니다.

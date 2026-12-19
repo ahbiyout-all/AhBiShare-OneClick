@@ -1,5 +1,5 @@
 # =======================================================================
-# AhBiShare OneClick - Curated Core Repository .gitignore
+# AhBi_Share_OneClick - Curated Core Repository .gitignore
 # Repository: https://github.com/ahbiyout-all/AhBiShare-OneClick
 # Policy: Track ONLY core source code, official docs, build/CI configs,
 #         and root build.bat. Strictly exclude local push scripts,

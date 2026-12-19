@@ -347,7 +347,7 @@ pub fn get_update_runtime_info(app_version: &str, locale: &str) -> Value {
         .as_ref()
         .and_then(|p| p.file_name())
         .map(|s| s.to_string_lossy().to_string())
-        .unwrap_or_else(|| "AhBiShare_OneClick_Lite.exe".to_string());
+        .unwrap_or_else(|| "AhBi_Share_OneClick_Lite.exe".to_string());
 
     if !cfg!(windows) {
         return json!({
