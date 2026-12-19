@@ -170,8 +170,12 @@ runCheck('App.tsx wires handleSaveBatchQueueToProfile and onPolicyRefresh callba
   );
 });
 
-// 5. ClientPanel manual IP check, stale-state reset & PC-only filter regex accuracy
-runCheck('ClientPanel resets stale state on host change and accurately filters PC vs printer/NAS names', () => {
+// 5. ClientPanel & LegacySharingPanel PC/NAS/Printer/Other filter & stale-state reset
+runCheck('ClientPanel and LegacySharingPanel apply synced PC, NAS, Printer, and Other filters accurately', () => {
+  const peerFilterUtilSrc = readRel('src/utils/peerDeviceFilter.ts');
+  const peerFilterBarSrc = readRel('src/components/PeerDeviceFilterBar.tsx');
+  const legacySrc = readRel('src/components/LegacySharingPanel.tsx');
+
   assert(
     clientSrc.includes('const hostChanged = cleanHost.toLowerCase() !== previousHostNorm;') &&
       clientSrc.includes('setAutoSwitchedTo(null);') &&
@@ -180,26 +184,53 @@ runCheck('ClientPanel resets stale state on host change and accurately filters P
     'ClientPanel must clear autoSwitchedTo, autoSwitchedFrom, and isolatedCodeNotice when target host changes'
   );
 
-  const pcRe = extractRegexLiteral(clientSrc, 'PC_DEVICE_NAME_RE');
-  const printerRe = extractRegexLiteral(clientSrc, 'PRINTER_DEVICE_NAME_RE');
-  const nasRe = extractRegexLiteral(clientSrc, 'NAS_OR_APPLIANCE_NAME_RE');
+  const pcRe = extractRegexLiteral(peerFilterUtilSrc, 'PC_DEVICE_NAME_RE');
+  const printerRe = extractRegexLiteral(peerFilterUtilSrc, 'PRINTER_DEVICE_NAME_RE');
+  const nasRe = extractRegexLiteral(peerFilterUtilSrc, 'NAS_DEVICE_NAME_RE');
+  const otherRe = extractRegexLiteral(peerFilterUtilSrc, 'OTHER_APPLIANCE_NAME_RE');
 
-  const isPcCandidate = (name) => !printerRe.test(name) && !nasRe.test(name);
+  const classify = (name) => {
+    if (printerRe.test(name)) return 'printer';
+    if (nasRe.test(name) && !pcRe.test(name)) return 'nas';
+    if (otherRe.test(name) && !pcRe.test(name)) return 'other';
+    if (pcRe.test(name)) return 'pc';
+    return 'unknown';
+  };
 
   for (const pcName of ['HP-PROBOOK', 'ASUS-PC', 'GalaxyBook-Pro', 'DESKTOP-ABC123', 'OFFICE-LAPTOP-01']) {
-    assert.strictEqual(isPcCandidate(pcName), true, `PC name should not be filtered out: ${pcName}`);
-    assert.strictEqual(pcRe.test(pcName), true, `Expected PC_DEVICE_NAME_RE match for: ${pcName}`);
+    assert.strictEqual(classify(pcName), 'pc', `Expected PC classification for: ${pcName}`);
+  }
+
+  for (const nasName of ['Synology-DS920', 'QNAP-TS-464', 'TrueNAS-Main', 'WDMyCloud-Home', 'Office-NAS']) {
+    assert.strictEqual(classify(nasName), 'nas', `Expected NAS classification for: ${nasName}`);
   }
 
   for (const printerName of ['NPI1234AB', 'HP-M404', 'Epson-L3250', 'Canon-MF654', 'Brother-HL-L2375']) {
-    assert.strictEqual(printerRe.test(printerName), true, `Expected printer filter match for: ${printerName}`);
-    assert.strictEqual(isPcCandidate(printerName), false, `Printer should be excluded from PC-only list: ${printerName}`);
+    assert.strictEqual(classify(printerName), 'printer', `Expected printer classification for: ${printerName}`);
   }
 
-  for (const nasName of ['Synology-DS920', 'QNAP-TS-464', 'TrueNAS-Main', 'ipTIME-A8004']) {
-    assert.strictEqual(nasRe.test(nasName), true, `Expected NAS/appliance filter match for: ${nasName}`);
-    assert.strictEqual(isPcCandidate(nasName), false, `NAS/appliance should be excluded from PC-only list: ${nasName}`);
+  for (const otherName of ['ipTIME-A8004', 'TP-Link-Archer', 'CCTV-NVR-01']) {
+    assert.strictEqual(classify(otherName), 'other', `Expected other appliance classification for: ${otherName}`);
   }
+
+  assert(
+    peerFilterBarSrc.includes('id={`peer-filter-${idPrefix}-all`}') &&
+      peerFilterBarSrc.includes('id={`peer-filter-${idPrefix}-pc`}') &&
+      peerFilterBarSrc.includes('id={`peer-filter-${idPrefix}-nas`}') &&
+      peerFilterBarSrc.includes('id={`peer-filter-${idPrefix}-printer`}') &&
+      peerFilterBarSrc.includes('id={`peer-filter-${idPrefix}-other`}'),
+    'PeerDeviceFilterBar must expose All, PC, NAS, Printer, and Other toggle buttons'
+  );
+
+  assert(
+    clientSrc.includes('<PeerDeviceFilterBar') &&
+      clientSrc.includes('idPrefix="client"') &&
+      clientSrc.includes('PEER_FILTER_SYNC_EVENT') &&
+      legacySrc.includes('<PeerDeviceFilterBar') &&
+      legacySrc.includes('idPrefix="legacy"') &&
+      legacySrc.includes('PEER_FILTER_SYNC_EVENT'),
+    'Both ClientPanel and LegacySharingPanel must mount PeerDeviceFilterBar with cross-panel sync'
+  );
 });
 
 // 6. FieldTechQuickBar role-scoped controls

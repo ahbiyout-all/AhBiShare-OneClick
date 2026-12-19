@@ -37,7 +37,23 @@ import { PipelineTracker } from './PipelineTracker';
 import { PresetPasswordGrid } from './PresetPasswordGrid';
 import { ShareAuthProbeBar } from './ShareAuthProbeBar';
 import { Port445ProbeBar } from './Port445ProbeBar';
+import { PeerDeviceFilterBar } from './PeerDeviceFilterBar';
 import type { BatchFieldPreset } from './BatchFieldSetupModal';
+import {
+  ALL_PEER_CATEGORY_SELECTION,
+  PEER_FILTER_SYNC_EVENT,
+  type PeerCategorySelection,
+  type PeerDeviceCategory,
+  broadcastPeerCategoryFilter,
+  classifyPeerDevices,
+  filterClassifiedPeers,
+  getPeerBadgeClass,
+  getPeerCategoryCounts,
+  isAllPeerCategoriesSelected,
+  readPeerCategoryFilter,
+  togglePeerCategorySelection,
+  writePeerCategoryFilter,
+} from '@/utils/peerDeviceFilter';
 import { useI18n } from '@/i18n/I18nContext';
 
 interface ClientPanelProps {
@@ -109,15 +125,7 @@ const AUTO_PROBE_SWITCH_KEY = 'ahbishare_auto_probe_switch';
 const TEMP_CLIENT_CRED_KEY = 'ahbishare_temp_client_cred_v1';
 const TEMP_CLIENT_CREDS_LIST_KEY = 'ahbishare_temp_client_creds_v1';
 const LAST_CLIENT_IDENTITY_KEY = 'ahbishare_last_client_identity_v1';
-const PEER_FILTER_PC_ONLY_KEY = 'ahbishare_peer_pc_only_v1';
 const MAX_TEMP_CLIENT_CREDS = 5;
-
-const PC_DEVICE_NAME_RE =
-  /(?:^|[-_.\s])(?:desktop|laptop|win\d+|probook|elitebook|thinkpad|ideapad|zenbook|vivobook|galaxybook|galaxy-book|optiplex|latitude|inspiron|vostro)(?:[-_.\s0-9]|$)|(?:^|[-_.\s])(pc|desktop|laptop|notebook|workstation)(?:[-_.\s0-9]|$)/i;
-const PRINTER_DEVICE_NAME_RE =
-  /^npi[0-9a-f]{4,}$|(?:^|[-_.\s])(epson|canon|brother|xerox|ricoh|kyocera|konica|lexmark|sharp|oki|printer|mfp|mfc|laserjet|officejet|deskjet|pagewide|ecotank|imageclass|workforce|pixma)(?:[-_.\s0-9]|$)|(?:^|[-_.\s])(hp[-_.](?:m\d{3,4}|laser|officejet|deskjet|pagewide|envy-?prn|mfp|prn|print)|prn|print|mfp|scx|clx|sl-[cm])/i;
-const NAS_OR_APPLIANCE_NAME_RE =
-  /(?:^|[-_.\s])(synology|diskstation|ds\d+|rs\d+|qnap|ts-\d+|truenas|freenas|asustor|terramaster|wdmycloud|mycloud|buffalo|linkstation|terastation|iptime|asus-?(?:router|ap|nas)|rt-(?:ac|ax|be|n)\d*|ax\d+|netgear|tp-?link|archer|deco|mikrotik|unifi|ubnt|omada|openwrt|samba|nas|storage|router|gateway|nvr|dvr|cctv|camera|bravia|webos|tizen|android|iphone|ipad)(?:[-_.\s0-9]|$)|(?:^|[-_])(nas|router|ap|nvr)\b|^nas\d*$/i;
 
 interface LastClientIdentity {
   targetHost: string;
@@ -339,13 +347,7 @@ export const ClientPanel: React.FC<ClientPanelProps> = ({
   const [credFocusHighlight, setCredFocusHighlight] = useState<'user' | 'pass' | null>(null);
   const tempCachedCred = tempCredList[0] || null;
 
-  const [filterPcOnly, setFilterPcOnly] = useState<boolean>(() => {
-    try {
-      return window.localStorage.getItem(PEER_FILTER_PC_ONLY_KEY) !== 'false';
-    } catch {
-      return true;
-    }
-  });
+  const [peerCategoryFilter, setPeerCategoryFilter] = useState<PeerCategorySelection>(() => readPeerCategoryFilter());
   const [isCheckingManualIp, setIsCheckingManualIp] = useState(false);
   const [manualIpError, setManualIpError] = useState<string | null>(null);
   const [manualIpCheckResult, setManualIpCheckResult] = useState<{
@@ -433,10 +435,31 @@ export const ClientPanel: React.FC<ClientPanelProps> = ({
   }, [config, onConfigChange]);
 
   useEffect(() => {
-    try {
-      window.localStorage.setItem(PEER_FILTER_PC_ONLY_KEY, filterPcOnly ? 'true' : 'false');
-    } catch {}
-  }, [filterPcOnly]);
+    const onPeerFilterSync = (ev: Event) => {
+      const customEv = ev as CustomEvent<PeerCategorySelection>;
+      if (customEv.detail) {
+        setPeerCategoryFilter(customEv.detail);
+      }
+    };
+    window.addEventListener(PEER_FILTER_SYNC_EVENT, onPeerFilterSync);
+    return () => window.removeEventListener(PEER_FILTER_SYNC_EVENT, onPeerFilterSync);
+  }, []);
+
+  const handleTogglePeerCategory = useCallback((key: 'all' | PeerDeviceCategory) => {
+    setPeerCategoryFilter((prev) => {
+      const next = togglePeerCategorySelection(prev, key);
+      writePeerCategoryFilter(next);
+      broadcastPeerCategoryFilter(next);
+      return next;
+    });
+  }, []);
+
+  const handleShowAllPeers = useCallback(() => {
+    const next = { ...ALL_PEER_CATEGORY_SELECTION };
+    setPeerCategoryFilter(next);
+    writePeerCategoryFilter(next);
+    broadcastPeerCategoryFilter(next);
+  }, []);
 
   useEffect(() => {
     const valid = rawCodeInput.trim().startsWith('ABSHARE://') && codeParseState === 'valid';
@@ -947,51 +970,24 @@ export const ClientPanel: React.FC<ClientPanelProps> = ({
     return set;
   }, [portableShares, locationSavedShares, activeShares, savedLocationTargets]);
 
-  const classifiedPeers = useMemo(() => {
-    return peers.map((peer) => {
-      const hostNameClean = String(peer.hostName || '').trim();
-      const ipClean = String(peer.ipAddress || '').trim();
-      const hostLower = hostNameClean.toLowerCase();
-      const ipLower = ipClean.toLowerCase();
-      const isKnownAppHost = knownAppHosts.has(ipLower) || (hostLower ? knownAppHosts.has(hostLower) : false);
+  const classifiedPeers = useMemo(
+    () => classifyPeerDevices(peers, knownAppHosts, tx),
+    [peers, knownAppHosts, tx]
+  );
 
-      let category: 'pc' | 'other' = 'pc';
-      let deviceLabel = tx('PC', 'PC');
-
-      if (PRINTER_DEVICE_NAME_RE.test(hostNameClean)) {
-        category = 'other';
-        deviceLabel = tx('프린터·복합기', 'Printer/MFP');
-      } else if (NAS_OR_APPLIANCE_NAME_RE.test(hostNameClean) && !PC_DEVICE_NAME_RE.test(hostNameClean)) {
-        category = 'other';
-        deviceLabel = tx('NAS·기타 장비', 'NAS/Other');
-      } else if (PC_DEVICE_NAME_RE.test(hostNameClean) || isKnownAppHost || (hostLower && hostLower !== ipLower)) {
-        category = 'pc';
-        deviceLabel = tx('PC', 'PC');
-      } else if (
-        peer.availableShares.length > 0 ||
-        peer.authModeHint === 'account' ||
-        peer.authModeHint === 'guest'
-      ) {
-        category = 'pc';
-        deviceLabel = tx('PC(이름 미확인)', 'PC (No DNS)');
-      } else {
-        category = 'other';
-        deviceLabel = tx('기타 장비', 'Other Device');
-      }
-
-      return { peer, category, deviceLabel };
-    });
-  }, [peers, knownAppHosts, tx]);
-
-  const otherPeerCount = useMemo(
-    () => classifiedPeers.filter((item) => item.category === 'other').length,
+  const peerCategoryCounts = useMemo(
+    () => getPeerCategoryCounts(classifiedPeers),
     [classifiedPeers]
   );
 
+  const allPeerCategoriesActive = isAllPeerCategoriesSelected(peerCategoryFilter);
+
   const visiblePeers = useMemo(
-    () => (filterPcOnly ? classifiedPeers.filter((item) => item.category === 'pc') : classifiedPeers),
-    [classifiedPeers, filterPcOnly]
+    () => filterClassifiedPeers(classifiedPeers, peerCategoryFilter),
+    [classifiedPeers, peerCategoryFilter]
   );
+
+  const hiddenPeerCount = Math.max(0, peers.length - visiblePeers.length);
 
   const selectablePortableItems = React.useMemo<PortableShareChoice[]>(() => {
     const localHostLower = currentHostname.trim().toLowerCase();
@@ -2481,7 +2477,7 @@ export const ClientPanel: React.FC<ClientPanelProps> = ({
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="text-xs font-semibold text-slate-700 dark:text-slate-300">
                     {tx('탐색된 로컬 네트워크 공유 PC', 'Discovered LAN Share PCs')} (
-                    {filterPcOnly && otherPeerCount > 0
+                    {!allPeerCategoriesActive && hiddenPeerCount > 0
                       ? `${visiblePeers.length}/${peers.length}`
                       : peers.length}
                     )
@@ -2491,26 +2487,12 @@ export const ClientPanel: React.FC<ClientPanelProps> = ({
                   </span>
                 </div>
 
-                <label
-                  htmlFor="chk-peer-pc-only"
-                  className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-700 dark:text-slate-300 cursor-pointer select-none px-2.5 py-1 rounded-md border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/70 hover:border-indigo-400 transition-colors"
-                >
-                  <input
-                    id="chk-peer-pc-only"
-                    type="checkbox"
-                    checked={filterPcOnly}
-                    onChange={(e) => setFilterPcOnly(e.target.checked)}
-                    className="w-3.5 h-3.5 accent-indigo-600 rounded cursor-pointer"
-                  />
-                  <span>{tx('컴퓨터(PC)만 보기', 'Computers (PC) only')}</span>
-                  {otherPeerCount > 0 && (
-                    <span className="tabular-data text-[11px] text-slate-500 dark:text-slate-400">
-                      · {filterPcOnly
-                        ? tx(`기타 ${otherPeerCount}대 숨김`, `${otherPeerCount} hidden`)
-                        : tx(`기타 ${otherPeerCount}대 포함`, `${otherPeerCount} other`)}
-                    </span>
-                  )}
-                </label>
+                <PeerDeviceFilterBar
+                  idPrefix="client"
+                  selection={peerCategoryFilter}
+                  counts={peerCategoryCounts}
+                  onToggle={handleTogglePeerCategory}
+                />
               </div>
 
               {peers.length === 0 ? (
@@ -2526,14 +2508,14 @@ export const ClientPanel: React.FC<ClientPanelProps> = ({
                 <div className="py-6 px-4 text-center border border-dashed border-slate-300 dark:border-slate-700 rounded-lg space-y-2.5">
                   <p className="text-xs text-slate-600 dark:text-slate-300">
                     {tx(
-                      `탐색된 ${peers.length}대 모두 NAS·프린터 등 기타 네트워크 장비로 분류되어 [컴퓨터(PC)만 보기] 필터로 숨겨졌습니다.`,
-                      `All ${peers.length} detected host(s) were classified as NAS/printer/other devices and hidden by the PC-only filter.`
+                      `현재 선택한 장비 유형 필터(컴퓨터·NAS·프린터)에 해당하는 항목이 없습니다. (${peers.length}대 숨김)`,
+                      `No discovered hosts match the active device filter (${peers.length} hidden).`
                     )}
                   </p>
                   <button
                     id="btn-show-hidden-other-peers"
                     type="button"
-                    onClick={() => setFilterPcOnly(false)}
+                    onClick={handleShowAllPeers}
                     className="ahbi-btn-secondary px-3 py-1.5 text-xs font-semibold rounded-lg border border-indigo-500/40 bg-indigo-500/10 hover:bg-indigo-500/20 text-indigo-700 dark:text-indigo-300 cursor-pointer"
                   >
                     {tx(`숨겨진 장비 ${peers.length}대 모두 보기`, `Show all ${peers.length} device(s)`)}
@@ -2555,17 +2537,11 @@ export const ClientPanel: React.FC<ClientPanelProps> = ({
                           <td className="py-2.5 px-3 align-top">
                             <div className="flex flex-wrap items-center gap-1.5 font-semibold text-slate-900 dark:text-slate-100">
                               <span>{peer.hostName}</span>
-                              {!filterPcOnly && (
-                                <span
-                                  className={`px-1.5 py-0.5 text-[10px] font-semibold rounded border ${
-                                    category === 'pc'
-                                      ? 'border-indigo-500/35 bg-indigo-500/10 text-indigo-700 dark:text-indigo-300'
-                                      : 'border-slate-300 dark:border-slate-600 bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300'
-                                  }`}
-                                >
-                                  {deviceLabel}
-                                </span>
-                              )}
+                              <span
+                                className={`px-1.5 py-0.5 text-[10px] font-semibold rounded border ${getPeerBadgeClass(category)}`}
+                              >
+                                {deviceLabel}
+                              </span>
                             </div>
                             <div className="tabular-data text-slate-500 dark:text-slate-400">
                               {peer.ipAddress}

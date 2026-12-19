@@ -83,6 +83,22 @@ import { useI18n } from '@/i18n/I18nContext';
 import { PipelineTracker } from './PipelineTracker';
 import { PresetPasswordGrid } from './PresetPasswordGrid';
 import { ShareAuthProbeBar } from './ShareAuthProbeBar';
+import { PeerDeviceFilterBar } from './PeerDeviceFilterBar';
+import {
+  ALL_PEER_CATEGORY_SELECTION,
+  PEER_FILTER_SYNC_EVENT,
+  type PeerCategorySelection,
+  type PeerDeviceCategory,
+  broadcastPeerCategoryFilter,
+  classifyPeerDevices,
+  filterClassifiedPeers,
+  getPeerBadgeClass,
+  getPeerCategoryCounts,
+  isAllPeerCategoriesSelected,
+  readPeerCategoryFilter,
+  togglePeerCategorySelection,
+  writePeerCategoryFilter,
+} from '@/utils/peerDeviceFilter';
 
 interface LegacySharingPanelProps {
   netInfo: LocalNetworkInfo;
@@ -420,6 +436,66 @@ export const LegacySharingPanel: React.FC<LegacySharingPanelProps> = ({
   const [confirmingReboot, setConfirmingReboot] = useState(false);
   const [isRebooting, setIsRebooting] = useState(false);
   const [rebootFeedback, setRebootFeedback] = useState<string | null>(null);
+  const [peerCategoryFilter, setPeerCategoryFilter] = useState<PeerCategorySelection>(() => readPeerCategoryFilter());
+
+  useEffect(() => {
+    const onPeerFilterSync = (ev: Event) => {
+      const customEv = ev as CustomEvent<PeerCategorySelection>;
+      if (customEv.detail) {
+        setPeerCategoryFilter(customEv.detail);
+      }
+    };
+    window.addEventListener(PEER_FILTER_SYNC_EVENT, onPeerFilterSync);
+    return () => window.removeEventListener(PEER_FILTER_SYNC_EVENT, onPeerFilterSync);
+  }, []);
+
+  const handleTogglePeerCategory = useCallback((key: 'all' | PeerDeviceCategory) => {
+    setPeerCategoryFilter((prev) => {
+      const next = togglePeerCategorySelection(prev, key);
+      writePeerCategoryFilter(next);
+      broadcastPeerCategoryFilter(next);
+      return next;
+    });
+  }, []);
+
+  const handleShowAllPeers = useCallback(() => {
+    const next = { ...ALL_PEER_CATEGORY_SELECTION };
+    setPeerCategoryFilter(next);
+    writePeerCategoryFilter(next);
+    broadcastPeerCategoryFilter(next);
+  }, []);
+
+  const legacyKnownAppHosts = useMemo(() => {
+    const set = new Set<string>();
+    const add = (val?: string) => {
+      const v = String(val || '').trim().toLowerCase();
+      if (v) set.add(v);
+    };
+    for (const s of portableShares) {
+      add(s.sourceIp);
+      add(s.sourceHostName);
+    }
+    for (const s of shares) {
+      add(s.sourceIp);
+      add(s.sourceHostName);
+    }
+    return set;
+  }, [portableShares, shares]);
+
+  const classifiedLegacyPeers = useMemo(
+    () => classifyPeerDevices(peers, legacyKnownAppHosts, tx),
+    [peers, legacyKnownAppHosts, tx]
+  );
+  const legacyPeerCategoryCounts = useMemo(
+    () => getPeerCategoryCounts(classifiedLegacyPeers),
+    [classifiedLegacyPeers]
+  );
+  const allLegacyPeerCategoriesActive = isAllPeerCategoriesSelected(peerCategoryFilter);
+  const visibleLegacyPeers = useMemo(
+    () => filterClassifiedPeers(classifiedLegacyPeers, peerCategoryFilter),
+    [classifiedLegacyPeers, peerCategoryFilter]
+  );
+  const hiddenLegacyPeerCount = Math.max(0, peers.length - visibleLegacyPeers.length);
 
   // USB Script Generator options
   const [includeGuestLogon, setIncludeGuestLogon] = useState(true);
@@ -2614,13 +2690,25 @@ export const LegacySharingPanel: React.FC<LegacySharingPanelProps> = ({
                 </div>
 
                 <div className="pt-2">
-                  <div className="flex items-center justify-between mb-2">
-                    <span className="text-xs font-semibold text-slate-700 dark:text-slate-300">
-                      {tx(`탐색된 로컬 네트워크 공유 PC (${peers.length})`, `Discovered LAN Shared PCs (${peers.length})`)}
-                    </span>
-                    <span className="text-xs text-slate-500 dark:text-slate-400">
-                      {tx('공유 폴더 클릭 시 자동 입력', 'Click a share to auto-fill')}
-                    </span>
+                  <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="text-xs font-semibold text-slate-700 dark:text-slate-300">
+                        {tx('탐색된 로컬 네트워크 공유 PC', 'Discovered LAN Shared PCs')} (
+                        {!allLegacyPeerCategoriesActive && hiddenLegacyPeerCount > 0
+                          ? `${visibleLegacyPeers.length}/${peers.length}`
+                          : peers.length}
+                        )
+                      </span>
+                      <span className="text-xs text-slate-500 dark:text-slate-400">
+                        {tx('공유 폴더 클릭 시 자동 입력', 'Click a share to auto-fill')}
+                      </span>
+                    </div>
+                    <PeerDeviceFilterBar
+                      idPrefix="legacy"
+                      selection={peerCategoryFilter}
+                      counts={legacyPeerCategoryCounts}
+                      onToggle={handleTogglePeerCategory}
+                    />
                   </div>
 
                   {peers.length === 0 ? (
@@ -2631,6 +2719,23 @@ export const LegacySharingPanel: React.FC<LegacySharingPanelProps> = ({
                           `No SMB (445) hosts found. Click [Auto-Scan LAN PCs] or enter ${legacyOsShort} IP below.`
                         )}
                       </p>
+                    </div>
+                  ) : visibleLegacyPeers.length === 0 ? (
+                    <div className="py-5 px-4 text-center border border-dashed border-slate-300 dark:border-slate-700 rounded-lg space-y-2.5">
+                      <p className="text-xs text-slate-600 dark:text-slate-300">
+                        {tx(
+                          `현재 선택한 장비 유형 필터(컴퓨터·NAS·프린터)에 해당하는 항목이 없습니다. (${peers.length}대 숨김)`,
+                          `No discovered hosts match the active device filter (${peers.length} hidden).`
+                        )}
+                      </p>
+                      <button
+                        id="btn-legacy-show-hidden-peers"
+                        type="button"
+                        onClick={handleShowAllPeers}
+                        className="ahbi-btn-secondary px-3 py-1.5 text-xs font-semibold rounded-lg border border-indigo-500/40 bg-indigo-500/10 hover:bg-indigo-500/20 text-indigo-700 dark:text-indigo-300 cursor-pointer"
+                      >
+                        {tx(`숨겨진 장비 ${peers.length}대 모두 보기`, `Show all ${peers.length} device(s)`)}
+                      </button>
                     </div>
                   ) : (
                     <div className="border border-slate-200 dark:border-slate-800 rounded-lg overflow-hidden">
@@ -2643,10 +2748,17 @@ export const LegacySharingPanel: React.FC<LegacySharingPanelProps> = ({
                           </tr>
                         </thead>
                         <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
-                          {peers.map((peer, idx) => (
+                          {visibleLegacyPeers.map(({ peer, category, deviceLabel }, idx) => (
                             <tr key={peer.ipAddress} className="hover:bg-slate-50 dark:hover:bg-slate-800/40">
                               <td className="py-2.5 px-3 align-top">
-                                <div className="font-semibold text-slate-900 dark:text-slate-100">{peer.hostName}</div>
+                                <div className="flex flex-wrap items-center gap-1.5 font-semibold text-slate-900 dark:text-slate-100">
+                                  <span>{peer.hostName}</span>
+                                  <span
+                                    className={`px-1.5 py-0.5 text-[10px] font-semibold rounded border ${getPeerBadgeClass(category)}`}
+                                  >
+                                    {deviceLabel}
+                                  </span>
+                                </div>
                                 <div className="tabular-nums text-slate-500 dark:text-slate-400">
                                   {peer.ipAddress}
                                   {peer.authModeHint === 'account' && (
