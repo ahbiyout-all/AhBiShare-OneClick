@@ -126,7 +126,7 @@ function main() {
   if (buildAll) {
     runStep(
       npxCmd,
-      ['electron-builder', '--win', 'portable', '--x64', ...extraWinArgs],
+      ['electron-builder', '--win', 'portable', '--x64', '--publish', 'never', ...extraWinArgs],
       `Packaging Standard Electron AhBi_Share_OneClick_v${ver}.exe`
     );
   }

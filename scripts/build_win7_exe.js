@@ -55,7 +55,7 @@ function main() {
   const outFileName = `AhBi_Share_OneClick_Win7_v${ver}.exe`;
   runStep(
     npxCmd,
-    ['electron-builder', '--config', 'build-config-win7.json', '--win', 'portable', '--x64', ...extraWinArgs],
+    ['electron-builder', '--config', 'build-config-win7.json', '--win', 'portable', '--x64', '--publish', 'never', ...extraWinArgs],
     `Packaging Windows 7/8/8.1 compatible ${outFileName}`
   );
 

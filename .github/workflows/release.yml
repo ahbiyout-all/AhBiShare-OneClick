@@ -63,13 +63,9 @@ jobs:
 
       - name: Package Standard (Electron) & Lite (Tauri WebView2) Portable EXEs (Versioned Only)
         run: npm run electron:build:all
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Package Windows 7/8/8.1 Portable EXE (Versioned Only)
         run: npm run electron:build:win7
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Package Windows Setup Installers (Standard & Lite, Versioned Only)
         shell: pwsh
@@ -90,7 +86,7 @@ jobs:
             if ($LASTEXITCODE -ne 0) { throw "Lite Inno Setup build failed." }
           } else {
             Write-Host "ISCC.exe not found, building Standard Electron NSIS & Tauri Lite NSIS installers v$ver..."
-            npx electron-builder --win nsis --x64
+            npx electron-builder --win nsis --x64 --publish never
             if ($LASTEXITCODE -ne 0) { throw "Standard NSIS build failed." }
             npx tauri build --bundles nsis --target x86_64-pc-windows-msvc
             if ($LASTEXITCODE -ne 0) { throw "Tauri Lite NSIS build failed." }
@@ -99,8 +95,6 @@ jobs:
               Copy-Item $tauriNsis.FullName -Destination "release\AhBi_Share_OneClick-Lite-Setup_v${ver}.exe" -Force
             }
           }
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Collect Strictly Version-Numbered Release Executables
         shell: pwsh
