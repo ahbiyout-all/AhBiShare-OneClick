@@ -58,6 +58,7 @@ import {
 import { shareBridge } from '@/services/shareBridge';
 import { SecurityRollbackReport } from '@/components/SecurityRollbackReport';
 import { ExpertComparisonView } from '@/components/ExpertComparisonView';
+import { formatSubnetExampleIp } from '@/utils/networkSubnet';
 import { useI18n } from '@/i18n/I18nContext';
 
 interface NetworkMatrixPanelProps {
@@ -1751,7 +1752,10 @@ export const NetworkMatrixPanel: React.FC<NetworkMatrixPanelProps> = ({
                           }
                         }
                       }}
-                      placeholder={tx('예: 192.168.0.105 또는 호스트명', 'e.g. 192.168.0.105 or hostname')}
+                      placeholder={tx(
+                        `예: ${formatSubnetExampleIp(netInfo.subnetPrefix || netInfo.primaryIp, 105)} 또는 호스트명`,
+                        `e.g. ${formatSubnetExampleIp(netInfo.subnetPrefix || netInfo.primaryIp, 105)} or hostname`
+                      )}
                       className="flex-1 min-w-0 px-3 py-1.5 text-xs tabular-data bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-indigo-500"
                     />
                     <button

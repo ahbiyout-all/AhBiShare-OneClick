@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { X, Printer, RefreshCw, Search, Link2, Share2, CheckCircle2, AlertTriangle, ChevronDown, ShieldAlert, RotateCcw } from 'lucide-react';
 import { DiscoveredPeer, SharedPrinterInfo } from '@/types/share';
 import {
@@ -9,12 +9,33 @@ import {
   listRemotePrinters,
   setPrinterSharing,
 } from '@/services/fieldToolsBridge';
+import { PeerDeviceFilterBar } from '@/components/PeerDeviceFilterBar';
+import {
+  type PeerCategorySelection,
+  type PeerDeviceCategory,
+  classifyPeerDevices,
+  filterClassifiedPeers,
+  getPeerBadgeClass,
+  getPeerCategoryCounts,
+  togglePeerCategorySelection,
+} from '@/utils/peerDeviceFilter';
+import {
+  IPV4_FULL_RE,
+  extractSubnetPrefix,
+  formatSubnetExampleIp,
+  isIncompleteIpv4Prefix,
+  isIpv4OnSubnet,
+  resolveSubnetDefaultHost,
+} from '@/utils/networkSubnet';
 import { useI18n } from '@/i18n/I18nContext';
+
+export { extractSubnetPrefix, isIpv4OnSubnet };
 
 interface PrinterSharingModalProps {
   isOpen: boolean;
   peers: DiscoveredPeer[];
   defaultHost?: string;
+  subnetPrefix?: string;
   initialTab?: 'connect' | 'share';
   viewMode?: 'connect' | 'share' | 'both';
   onClose: () => void;
@@ -23,10 +44,33 @@ interface PrinterSharingModalProps {
   onNotify?: (msg: string) => void;
 }
 
+const PRINTER_MODAL_DEFAULT_FILTER: PeerCategorySelection = {
+  pc: true,
+  nas: true,
+  printer: true,
+  other: false,
+};
+
+const PRINTER_PEER_SORT_ORDER: Record<PeerDeviceCategory, number> = {
+  printer: 0,
+  pc: 1,
+  nas: 2,
+  other: 3,
+};
+
+export function resolvePrinterDefaultHost(
+  defaultHost: string,
+  peers: DiscoveredPeer[],
+  subnetPrefix?: string
+): string {
+  return resolveSubnetDefaultHost(defaultHost, peers, subnetPrefix);
+}
+
 export const PrinterSharingModal: React.FC<PrinterSharingModalProps> = ({
   isOpen,
   peers,
   defaultHost = '',
+  subnetPrefix = '',
   initialTab = 'connect',
   viewMode = 'both',
   onClose,
@@ -45,7 +89,9 @@ export const PrinterSharingModal: React.FC<PrinterSharingModalProps> = ({
   const [shareNameDrafts, setShareNameDrafts] = useState<Record<string, string>>({});
   const [busyPrinter, setBusyPrinter] = useState<string | null>(null);
 
-  const [targetHost, setTargetHost] = useState(defaultHost);
+  const resolvedSubnetPrefix = extractSubnetPrefix(subnetPrefix, peers);
+  const resolvedDefaultHost = resolvePrinterDefaultHost(defaultHost, peers, resolvedSubnetPrefix);
+  const [targetHost, setTargetHost] = useState(resolvedDefaultHost);
   const [remotePrinters, setRemotePrinters] = useState<SharedPrinterInfo[]>([]);
   const [scanningRemote, setScanningRemote] = useState(false);
   const [manualUnc, setManualUnc] = useState('');
@@ -55,6 +101,37 @@ export const PrinterSharingModal: React.FC<PrinterSharingModalProps> = ({
   const [rpcFixHighlighted, setRpcFixHighlighted] = useState(false);
   const [rpcFixBusy, setRpcFixBusy] = useState<'compat' | 'default' | null>(null);
   const [statusMsg, setStatusMsg] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
+  const [peerCategoryFilter, setPeerCategoryFilter] = useState<PeerCategorySelection>(() => ({
+    ...PRINTER_MODAL_DEFAULT_FILTER,
+  }));
+
+  const classifiedPeers = useMemo(() => {
+    const classified = classifyPeerDevices(peers, new Set(), tx);
+    return [...classified].sort((a, b) => {
+      const rankDiff = PRINTER_PEER_SORT_ORDER[a.category] - PRINTER_PEER_SORT_ORDER[b.category];
+      if (rankDiff !== 0) return rankDiff;
+      const aSameSubnet = resolvedSubnetPrefix && isIpv4OnSubnet(a.peer.ipAddress, resolvedSubnetPrefix) ? 0 : 1;
+      const bSameSubnet = resolvedSubnetPrefix && isIpv4OnSubnet(b.peer.ipAddress, resolvedSubnetPrefix) ? 0 : 1;
+      if (aSameSubnet !== bSameSubnet) return aSameSubnet - bSameSubnet;
+      return (a.peer.hostName || a.peer.ipAddress).localeCompare(b.peer.hostName || b.peer.ipAddress);
+    });
+  }, [peers, resolvedSubnetPrefix, tx]);
+
+  const peerCategoryCounts = useMemo(
+    () => getPeerCategoryCounts(classifiedPeers),
+    [classifiedPeers]
+  );
+
+  const visiblePeers = useMemo(
+    () => filterClassifiedPeers(classifiedPeers, peerCategoryFilter),
+    [classifiedPeers, peerCategoryFilter]
+  );
+
+  const handleTogglePeerCategory = useCallback((key: 'all' | PeerDeviceCategory) => {
+    setPeerCategoryFilter((prev) => togglePeerCategorySelection(prev, key));
+  }, []);
+
+  const exampleHostIp = formatSubnetExampleIp(resolvedSubnetPrefix, 10);
 
   const refreshLocal = useCallback(async () => {
     setLoadingLocal(true);
@@ -81,7 +158,7 @@ export const PrinterSharingModal: React.FC<PrinterSharingModalProps> = ({
     }
   }, [onPrintersChanged, tx]);
 
-  const prevDefaultHostRef = useRef(defaultHost);
+  const prevResolvedDefaultHostRef = useRef(resolvedDefaultHost);
 
   useEffect(() => {
     if (!isOpen) {
@@ -93,15 +170,26 @@ export const PrinterSharingModal: React.FC<PrinterSharingModalProps> = ({
       setTab(viewMode === 'both' ? initialTab : viewMode);
       setStatusMsg(null);
       setRpcFixHighlighted(false);
-      if (defaultHost && (!targetHost || prevDefaultHostRef.current !== defaultHost)) {
-        setTargetHost(defaultHost);
+      const nextDefault = resolvePrinterDefaultHost(defaultHost, peers, subnetPrefix);
+      const currentTrimmed = targetHost.trim();
+      const currentIsOtherSubnetIpv4 =
+        Boolean(resolvedSubnetPrefix) &&
+        IPV4_FULL_RE.test(currentTrimmed) &&
+        !isIpv4OnSubnet(currentTrimmed, resolvedSubnetPrefix);
+      if (
+        nextDefault &&
+        (!currentTrimmed ||
+          currentIsOtherSubnetIpv4 ||
+          prevResolvedDefaultHostRef.current !== nextDefault)
+      ) {
+        setTargetHost(nextDefault);
         setRemotePrinters([]);
       }
-      prevDefaultHostRef.current = defaultHost;
+      prevResolvedDefaultHostRef.current = nextDefault;
       void refreshLocal();
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isOpen, initialTab, viewMode, defaultHost]);
+  }, [isOpen, initialTab, viewMode, defaultHost, subnetPrefix, peers]);
 
   const isModalBusy = Boolean(busyPrinter) || scanningRemote || Boolean(rpcFixBusy);
 
@@ -120,6 +208,16 @@ export const PrinterSharingModal: React.FC<PrinterSharingModalProps> = ({
     const host = (hostOverride ?? targetHost).trim().replace(/^[\\/]+|[\\/]+$/g, '');
     if (!host) {
       setStatusMsg({ type: 'err', text: tx('대상 PC IP 또는 호스트명을 입력하세요.', 'Enter a target PC IP or hostname.') });
+      return;
+    }
+    if (isIncompleteIpv4Prefix(host)) {
+      setStatusMsg({
+        type: 'err',
+        text: tx(
+          `상대 PC IP 끝자리를 입력해 주세요 (예: ${host}10).`,
+          `Enter the last octet of the remote PC IP (e.g. ${host}10).`
+        ),
+      });
       return;
     }
     setScanningRemote(true);
@@ -352,7 +450,10 @@ export const PrinterSharingModal: React.FC<PrinterSharingModalProps> = ({
                         void handleScanRemote();
                       }
                     }}
-                    placeholder={tx('예: 192.168.0.10 또는 MAIN-PC', 'e.g. 192.168.0.10 or MAIN-PC')}
+                    placeholder={tx(
+                      `예: ${exampleHostIp} 또는 MAIN-PC`,
+                      `e.g. ${exampleHostIp} or MAIN-PC`
+                    )}
                     className="flex-1 px-3 py-2 text-xs rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-white font-mono"
                   />
                   <button
@@ -375,20 +476,51 @@ export const PrinterSharingModal: React.FC<PrinterSharingModalProps> = ({
                 </div>
 
                 {peers.length > 0 && (
-                  <div className="flex flex-wrap gap-1.5">
-                    {peers.slice(0, 6).map((p) => (
-                      <button
-                        key={`${p.hostName}-${p.ipAddress}`}
-                        type="button"
-                        onClick={() => {
-                          setTargetHost(p.ipAddress);
-                          void handleScanRemote(p.ipAddress);
-                        }}
-                        className="px-2.5 py-1 text-[11px] font-medium text-slate-700 dark:text-slate-300 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 hover:border-indigo-400 rounded-md cursor-pointer"
-                      >
-                        {p.hostName} ({p.ipAddress})
-                      </button>
-                    ))}
+                  <div className="space-y-2 pt-1">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <PeerDeviceFilterBar
+                        idPrefix="printer"
+                        selection={peerCategoryFilter}
+                        counts={peerCategoryCounts}
+                        onToggle={handleTogglePeerCategory}
+                      />
+                      <span className="text-[11px] text-slate-500 dark:text-slate-400">
+                        {tx('프린터 우선 정렬', 'Printers first')}
+                      </span>
+                    </div>
+                    {visiblePeers.length > 0 ? (
+                      <div id="printer-peer-list" className="flex flex-wrap gap-1.5">
+                        {visiblePeers.slice(0, 12).map(({ peer: p, category, deviceLabel }) => (
+                          <button
+                            key={`${p.hostName}-${p.ipAddress}`}
+                            type="button"
+                            onClick={() => {
+                              setTargetHost(p.ipAddress);
+                              void handleScanRemote(p.ipAddress);
+                            }}
+                            className={`px-2.5 py-1 text-[11px] font-medium rounded-md border inline-flex items-center gap-1.5 cursor-pointer transition-colors ${
+                              category === 'printer'
+                                ? 'text-amber-900 dark:text-amber-200 bg-amber-50 dark:bg-amber-500/10 border-amber-400/60 hover:border-amber-500'
+                                : 'text-slate-700 dark:text-slate-300 bg-white dark:bg-slate-800 border-slate-300 dark:border-slate-700 hover:border-indigo-400'
+                            }`}
+                          >
+                            <span className={`px-1.5 py-0.5 text-[10px] font-semibold rounded border leading-none ${getPeerBadgeClass(category)}`}>
+                              {deviceLabel}
+                            </span>
+                            <span className="tabular-data">
+                              {p.hostName} ({p.ipAddress})
+                            </span>
+                          </button>
+                        ))}
+                      </div>
+                    ) : (
+                      <div className="text-[11px] text-slate-500 dark:text-slate-400">
+                        {tx(
+                          '선택한 유형에 해당하는 탐색 장비가 없습니다. 필터를 변경해 보세요.',
+                          'No discovered devices match the selected filter.'
+                        )}
+                      </div>
+                    )}
                   </div>
                 )}
 
@@ -465,7 +597,7 @@ export const PrinterSharingModal: React.FC<PrinterSharingModalProps> = ({
                             void handleConnect(trimmed);
                           }
                         }}
-                        placeholder="\\192.168.0.10\Office_HP_M404"
+                        placeholder={`\\\\${exampleHostIp}\\Office_HP_M404`}
                         className="flex-1 px-3 py-2 text-xs rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-white font-mono"
                       />
                       {(() => {

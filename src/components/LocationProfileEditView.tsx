@@ -36,6 +36,7 @@ import {
   validateShareName,
   validateTargetHost,
 } from '@/utils/connectionCode';
+import { extractSubnetPrefix, formatSubnetExampleIp } from '@/utils/networkSubnet';
 import { useI18n } from '@/i18n/I18nContext';
 
 type EditorTab = 'general' | 'shares' | 'clients' | 'preset';
@@ -108,6 +109,9 @@ export const LocationProfileEditView: React.FC<LocationProfileEditViewProps> = (
   onSave,
 }) => {
   const { locale, tx } = useI18n();
+  const activeSubnetPrefix = extractSubnetPrefix(netInfo.subnetPrefix, netInfo.primaryIp ? [netInfo.primaryIp] : []);
+  const exampleSubnetPrefix = activeSubnetPrefix || '192.168.0';
+  const exampleHostIp = formatSubnetExampleIp(activeSubnetPrefix, 10);
   const [activeTab, setActiveTab] = useState<EditorTab>('general');
   const [locationName, setLocationName] = useState(profile.locationName);
   const [description, setDescription] = useState(profile.description || '');
@@ -408,7 +412,7 @@ export const LocationProfileEditView: React.FC<LocationProfileEditViewProps> = (
     setClientTargets((prev) => [
       ...prev,
       {
-        targetHost: primaryIp.trim() || netInfo.primaryIp || '192.168.0.10',
+        targetHost: primaryIp.trim() || netInfo.primaryIp || exampleHostIp,
         shareName: savedShares[0]?.shareName || 'AhBiShared',
         driveLetter: nextAvailableDriveLetter(prev),
         authMode: 'guest',
@@ -1065,7 +1069,7 @@ export const LocationProfileEditView: React.FC<LocationProfileEditViewProps> = (
                     type="text"
                     value={subnetPrefix}
                     onChange={(e) => setSubnetPrefix(e.target.value)}
-                    placeholder={tx('예: 192.168.0', 'e.g. 192.168.0')}
+                    placeholder={tx(`예: ${exampleSubnetPrefix}`, `e.g. ${exampleSubnetPrefix}`)}
                     className="w-full px-3 py-2 tabular-data text-xs bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-indigo-500"
                   />
                 </div>
@@ -1081,7 +1085,7 @@ export const LocationProfileEditView: React.FC<LocationProfileEditViewProps> = (
                     type="text"
                     value={primaryIp}
                     onChange={(e) => setPrimaryIp(e.target.value)}
-                    placeholder={tx('예: 192.168.0.10', 'e.g. 192.168.0.10')}
+                    placeholder={tx(`예: ${exampleHostIp}`, `e.g. ${exampleHostIp}`)}
                     className="w-full px-3 py-2 tabular-data text-xs bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-indigo-500"
                   />
                 </div>
@@ -1688,7 +1692,7 @@ export const LocationProfileEditView: React.FC<LocationProfileEditViewProps> = (
                             onChange={(e) =>
                               handleUpdateClientTarget(idx, { targetHost: e.target.value })
                             }
-                            placeholder={tx('예: 192.168.0.10 또는 MAIN-PC', 'e.g. 192.168.0.10 or MAIN-PC')}
+                            placeholder={tx(`예: ${exampleHostIp} 또는 MAIN-PC`, `e.g. ${exampleHostIp} or MAIN-PC`)}
                             className="w-full px-3 py-1.5 tabular-data text-xs bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-indigo-500"
                           />
                         </div>

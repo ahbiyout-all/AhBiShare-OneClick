@@ -4,6 +4,21 @@
 
 ## 📌 최신 변경 내역
 
+## 📅 v1.6.0 (2026-12-20) — [MINOR] 서브넷 자동 동기화 통합, PC/NAS/프린터 다중 필터·우선 정렬 및 CI UI 테스트 연동
+- **변경 구분**: `MINOR` (하위 호환 신규 기능 추가 (MINOR))
+- **개발자 · 저작권**: AhBiYout · (주)청운정보시스템 (cisnet.co.kr)
+- **배포 파일**: `AhBi_Share_OneClick_v1.6.0.exe`, `AhBi_Share_OneClick-Lite_v1.6.0.exe`, `AhBi_Share_OneClick-Lite-Setup_v1.6.0.exe`, `AhBi_Share_OneClick_Win7_v1.6.0.exe`, `AhBi_Share_OneClick-Setup_v1.6.0.exe`
+
+### 주요 변경 및 특이점 기록
+1. **공통 서브넷 유틸리티(`src/utils/networkSubnet.ts`) 통합 자동 동기화**: `App.tsx`·`ClientPanel.tsx`·`LegacySharingPanel.tsx`·`BatchFieldSetupModal.tsx`·`PrinterSharingModal.tsx`·`DiagnosticsModal.tsx`·`NetworkMatrixPanel.tsx`·`LocationProfileEditView.tsx` 전반의 하드코딩 `192.168.0.10` 기본값·플레이스홀더를 현재 PC 활성 서브넷으로 통합 자동 동기화하고, 불완전 IPv4 접두사(끝자리 점) 차단 및 수동 편집 보호 가드(`userEditedTargetRef`·`legacyTargetEditedRef`)를 적용했습니다.
+2. **탐색된 LAN 장비 PC/NAS/프린터 다중 선택 필터 (`PeerDeviceFilterBar.tsx` · `src/utils/peerDeviceFilter.ts`)**: `ClientPanel` 및 `LegacySharingPanel`의 탐색된 로컬 네트워크 공유 장비 리스트에 컴퓨터·NAS·프린터(및 기타 장비 조건부 노출) 다중 선택 필터 바(`ahbishare_peer_category_filter_v2`)와 패널 간 실시간 동기화(`ahbishare:peer-filter-changed`)를 적용했습니다.
+3. **원격 공유 프린터 연결 모달 프린터 우선 필터 & 정렬 (`PrinterSharingModal.tsx`)**: `PeerDeviceFilterBar`(`idPrefix="printer"`)를 재사용해 독립 기본 필터(`pc`/`nas`/`printer`)를 적용하고, 프린터 유형 우선 정렬(`PRINTER_PEER_SORT_ORDER`)과 컬러 배지, 최대 12개 장비 노출로 개선했습니다.
+4. **CI·빌드 파이프라인 `npm run test:ui` 연동 & 29대 무결성 검증 (`Check 29`)**: GitHub Actions(`.github/workflows/release.yml`)와 `build.bat`에 `npm run test:ui`(8대 UI 워크플로우 검증)를 추가하고, 독립 검증 스위트를 **29대 무결성 검증(`Check 29`)** 으로 확장했습니다.
+
+---
+
+## 📜 누적 릴리즈 기록 (`v1.0.0` ~ `v1.5.0`)
+
 ## 📅 v1.5.0 (2026-12-19) — [MINOR] 현장 기사 워크플로우 고도화 (일괄 연결 취소·프로필 저장, Point and Print 0x0000011b 복구, 점진적 공개 UI, UI 워크플로우 회귀 테스트 추가)
 - **변경 구분**: `MINOR` (하위 호환 신규 기능 추가 (MINOR))
 - **개발자 · 저작권**: AhBiYout · (주)청운정보시스템 (cisnet.co.kr)
@@ -12,11 +27,7 @@
 ### 주요 변경 및 특이점 기록
 1. **다중 일괄 연결 실행 취소 & `.location.json` 프로필 저장 (`BatchFieldSetupModal.tsx` · `App.tsx`)**: 일괄 실행 중 현재 항목 완료 후 나머지 대기 항목을 안전 중단하고 `'cancelled'` 상태로 분리 표시하는 취소 버튼(`#btn-batch-cancel`)과 상태 필터/타임라인 구간 점프(`bg-amber-400`)를 추가했습니다. 또한 현재 공유폴더 큐를 새 `.location.json` 프로필로 즉시 저장하는 인라인 폼(`#btn-batch-save-profile` / `#batch-save-profile-panel` → `handleSaveBatchQueueToProfile`)을 연동했습니다.
 2. **Point and Print(`0x0000011b` / `0x00000709`) 원클릭 호환 패치 및 기본 보안 원복 (`fieldToolsBridge.ts` · `PrinterSharingModal.tsx` · `BatchFieldSetupModal.tsx`)**: 기존 `buildOsCompatibilityPatchScript('rpc_printer_compat' | 'rpc_printer_default')`를 재사용해 `RpcAuthnLevelPrivacyEnabled`·`RpcUseNamedPipeProtocol`·`RpcProtocols`·Point and Print 정책·방화벽·`Spooler` 재시작을 원클릭 적용/복원하며, 오류 감지(`POINT_AND_PRINT_ERROR_RE`) 시 프린터 모달 복구 패널 자동 확장·강조 및 일괄 연결 실패 프린터 행 인라인 복구 버튼(`#btn-batch-rpc-fix-*`)과 작업 중 닫기/`Escape` 잠금(`rpcFixBusy`)을 제공합니다.
-3. **점진적 공개(Collapsible) UI 정돈 및 UI 워크플로우 회귀 테스트 (`scripts/verify_ui_workflows.js` · `Check 28`)**: `PrinterSharingModal`(수동 UNC 입력·RPC 복구 패널)과 `BatchFieldSetupModal`(포트 445 사전 점검·프린터 연결 큐) 보조 섹션을 기본 접힘 토글로 정돈하고, 별도 패키지 없이 실행 가능한 `npm run test:ui`(정규식 분류 정확도·일괄 취소/프로필 저장·Point and Print 오류 매칭·`ClientPanel` 잔류 상태 초기화·`FieldTechQuickBar`·Chromium 106 CSS 안전성) 및 **28대 무결성 검증 스위트(`Check 28`)** 를 추가했습니다.
-
----
-
-## 📜 누적 릴리즈 기록 (`v1.0.0` ~ `v1.4.0`)
+3. **점진적 공개(Collapsible) UI 정돈 및 UI 워크플로우 회귀 테스트 (`scripts/verify_ui_workflows.js` · `Check 28`)**: `PrinterSharingModal`(수동 UNC 입력·RPC 복구 패널)과 `BatchFieldSetupModal`(포트 445 사전 점검·프린터 연결 큐) 보조 섹션을 기본 접힘 토글로 정돈하고, 별도 패키지 없이 실행 가능한 `npm run test:ui`(정규식 분류 정확도·일괄 취소/프로필 저장·Point and Print 오류 매칭·`ClientPanel` 잔류 상태 초기화·`FieldTechQuickBar`·Chromium 106 CSS 안전성) 및 **무결성 검증 스위트(`Check 28`)** 를 추가했습니다.
 
 ## 📅 v1.4.0 (2026-12-19) — [MINOR] 다중 일괄 연결 인터랙티브 타임라인 · 수동 IP 검증 · LAN PC 전용 필터 · 역할별 프린터/일괄 탭 격리 · CI 발행 오류 수정 및 심층 감사
 - **변경 구분**: `MINOR` (하위 호환 신규 기능 추가 (MINOR))

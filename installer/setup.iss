@@ -3,7 +3,7 @@
 
 #define AppName "AhBi_Share_OneClick"
 #ifndef AppVersion
-  #define AppVersion "1.5.0"
+  #define AppVersion "1.6.0"
 #endif
 #define AppPublisher "AhBiYout"
 #define AppCopyright "Copyright (c) 2026 AhBiYout. All rights reserved."

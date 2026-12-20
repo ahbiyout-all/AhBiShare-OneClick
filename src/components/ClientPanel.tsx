@@ -54,6 +54,7 @@ import {
   togglePeerCategorySelection,
   writePeerCategoryFilter,
 } from '@/utils/peerDeviceFilter';
+import { formatSubnetExampleIp, resolveSubnetDefaultHost } from '@/utils/networkSubnet';
 import { useI18n } from '@/i18n/I18nContext';
 
 interface ClientPanelProps {
@@ -69,6 +70,7 @@ interface ClientPanelProps {
   activeShares?: ActiveShare[];
   portableStatus?: PortableStorageStatus;
   currentHostname?: string;
+  subnetPrefix?: string;
   hostPolicySnapshots?: Record<string, HostPolicySnapshot>;
   localPolicyStatus?: OsNetworkPolicyStatus | null;
   pendingAutoFillEntry?: PortableHostShareEntry | null;
@@ -265,6 +267,7 @@ export const ClientPanel: React.FC<ClientPanelProps> = ({
   activeShares = [],
   portableStatus,
   currentHostname = '',
+  subnetPrefix = '',
   hostPolicySnapshots = {},
   localPolicyStatus = null,
   pendingAutoFillEntry = null,
@@ -379,9 +382,11 @@ export const ClientPanel: React.FC<ClientPanelProps> = ({
 
   const mountedSet = new Set(mounts.map((m) => m.driveLetter.toUpperCase()));
 
+  const exampleHostIp = formatSubnetExampleIp(subnetPrefix, 10);
+
   const [config, setConfig] = useState<ClientTargetConfig>(() =>
     initialConfig || {
-      targetHost: '192.168.0.10',
+      targetHost: resolveSubnetDefaultHost('', peers, subnetPrefix),
       shareName: 'WorkDocs',
       driveLetter: 'Z:',
       authMode: 'guest',
@@ -392,6 +397,19 @@ export const ClientPanel: React.FC<ClientPanelProps> = ({
   );
   const configRef = useRef(config);
   configRef.current = config;
+  const userEditedTargetRef = useRef(false);
+
+  useEffect(() => {
+    if (userEditedTargetRef.current) return;
+    const candidate =
+      (initialConfig?.targetHost || '').trim() ||
+      resolveSubnetDefaultHost('', peers, subnetPrefix);
+    if (!candidate) return;
+    setConfig((prev) => {
+      if (prev.targetHost.trim()) return prev;
+      return { ...prev, targetHost: candidate };
+    });
+  }, [initialConfig?.targetHost, peers, subnetPrefix]);
   const autoSwitchEnabledRef = useRef(autoSwitchEnabled);
   autoSwitchEnabledRef.current = autoSwitchEnabled;
   const rawCodeRef = useRef(rawCodeInput);
@@ -2192,6 +2210,7 @@ export const ClientPanel: React.FC<ClientPanelProps> = ({
                           shareName: uncMatch[2].trim(),
                         });
                       } else {
+                        userEditedTargetRef.current = true;
                         setConfig({ ...config, targetHost: rawVal, targetHostName: undefined });
                       }
                     }}
@@ -2201,13 +2220,17 @@ export const ClientPanel: React.FC<ClientPanelProps> = ({
                         void handleCheckManualIp();
                       }
                     }}
-                    placeholder={tx('예: 192.168.0.10 또는 MAIN-PC (Enter로 바로 확인)', 'e.g. 192.168.0.10 or MAIN-PC (Press Enter to check)')}
+                    placeholder={tx(
+                      `예: ${exampleHostIp} 또는 MAIN-PC (Enter로 바로 확인)`,
+                      `e.g. ${exampleHostIp} or MAIN-PC (Press Enter to check)`
+                    )}
                     className="w-full pl-3.5 pr-8 py-2 text-sm tabular-data bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-indigo-500"
                   />
                   {config.targetHost && (
                     <button
                       type="button"
                       onClick={() => {
+                        userEditedTargetRef.current = true;
                         setConfig({ ...config, targetHost: '', targetHostName: undefined });
                         setManualIpError(null);
                         setManualIpCheckResult(null);
@@ -2780,6 +2803,7 @@ export const ClientPanel: React.FC<ClientPanelProps> = ({
                         shareName: uncMatch[2].trim(),
                       });
                     } else {
+                      userEditedTargetRef.current = true;
                       setConfig({ ...config, targetHost: rawVal, targetHostName: undefined });
                     }
                   }}
@@ -2789,7 +2813,7 @@ export const ClientPanel: React.FC<ClientPanelProps> = ({
                       void runShareAuthProbe(config.targetHost, config.shareName);
                     }
                   }}
-                  placeholder={tx('예: 192.168.0.10 또는 MAIN-PC', 'e.g. 192.168.0.10 or MAIN-PC')}
+                  placeholder={tx(`예: ${exampleHostIp} 또는 MAIN-PC`, `e.g. ${exampleHostIp} or MAIN-PC`)}
                   className="w-full px-3.5 py-2 text-sm tabular-data bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-indigo-500"
                 />
               </div>

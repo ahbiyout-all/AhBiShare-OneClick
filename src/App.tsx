@@ -44,6 +44,7 @@ import {
 import { isElectronRuntime, shareBridge, sortPortableEntriesForClient } from '@/services/shareBridge';
 import { APP_VERSION } from '@/version';
 import { generateSecureSharePassword, isValidIpv4Address } from '@/utils/connectionCode';
+import { extractSubnetPrefix, resolveSubnetDefaultHost } from '@/utils/networkSubnet';
 import {
   evaluateRebootJudgment,
   formatEraShortLabel,
@@ -264,7 +265,7 @@ export const App: React.FC = () => {
   const [pendingHostPreset, setPendingHostPreset] = useState<{ key: string; config: Partial<HostConfig> } | null>(null);
 
   const [clientDraft, setClientDraft] = useState<ClientTargetConfig>({
-    targetHost: '192.168.0.10',
+    targetHost: '',
     shareName: 'WorkDocs',
     driveLetter: 'Z:',
     authMode: 'guest',
@@ -1012,6 +1013,14 @@ export const App: React.FC = () => {
         }
         const found = await shareBridge.scanLanPeers(info);
         setPeers(found);
+        const bootPrefix = extractSubnetPrefix(info.subnetPrefix, info.primaryIp ? [info.primaryIp] : []);
+        const resolvedBootTarget = resolveSubnetDefaultHost('', found, bootPrefix);
+        if (resolvedBootTarget) {
+          setClientDraft((prev) => {
+            if (prev.targetHost.trim()) return prev;
+            return { ...prev, targetHost: resolvedBootTarget };
+          });
+        }
         const pol = await shareBridge.inspectOsNetworkPolicy(info);
         setPolicyStatus(pol);
         if (!profilePromptEvaluatedRef.current) {
@@ -4007,7 +4016,10 @@ export const App: React.FC = () => {
         setPendingLocationTarget({ key: stamp, target: firstTarget });
       } else if (profile.savedShares.length > 0 || profile.hostPreset) {
         const sourceShare = profile.savedShares[0] || profile.hostPreset;
-        const hostIp = profile.networkHint?.primaryIp || profile.networkHint?.hostname || '192.168.0.10';
+        const hostIp =
+          profile.networkHint?.primaryIp ||
+          profile.networkHint?.hostname ||
+          resolveSubnetDefaultHost('', peers, netInfo.subnetPrefix || netInfo.primaryIp);
         const localHostLower = netInfo.hostname.trim().toLowerCase();
         const matchedPeer =
           sourceShare?.allowedPeers?.find(
@@ -5094,6 +5106,7 @@ export const App: React.FC = () => {
             activeShares={shares}
             portableStatus={portableStatus}
             currentHostname={netInfo.hostname}
+            subnetPrefix={extractSubnetPrefix(netInfo.subnetPrefix, netInfo.primaryIp ? [netInfo.primaryIp] : [])}
             hostPolicySnapshots={hostPolicySnapshots}
             localPolicyStatus={policyStatus}
             pendingAutoFillEntry={pendingAutoFillEntry}
@@ -5449,6 +5462,7 @@ export const App: React.FC = () => {
             isLoading={diagLoading}
             checks={diagChecks}
             defaultTargetHost={activeTargetHost || clientDraft.targetHost || peers[0]?.ipAddress || ''}
+            subnetPrefix={extractSubnetPrefix(netInfo.subnetPrefix, netInfo.primaryIp ? [netInfo.primaryIp] : [])}
             defaultShareName={clientDraft.shareName || 'AhBiShared'}
             activeErrorCode={diagErrorText}
             failedErrorText={diagErrorText}
@@ -5646,6 +5660,7 @@ export const App: React.FC = () => {
             isOpen={printerModalOpen}
             peers={peers}
             defaultHost={clientDraft.targetHost || peers[0]?.ipAddress || ''}
+            subnetPrefix={extractSubnetPrefix(netInfo.subnetPrefix, netInfo.primaryIp ? [netInfo.primaryIp] : [])}
             initialTab={activeSection === 'workspace' && roleMode === 'host' ? 'share' : 'connect'}
             viewMode={activeSection === 'workspace' ? (roleMode === 'host' ? 'share' : 'connect') : 'both'}
             onClose={() => setPrinterModalOpen(false)}
@@ -5671,6 +5686,7 @@ export const App: React.FC = () => {
             existingMounts={mounts}
             portableShares={portableShares}
             defaultHost={clientDraft.targetHost || peers[0]?.ipAddress || ''}
+            subnetPrefix={extractSubnetPrefix(netInfo.subnetPrefix, netInfo.primaryIp ? [netInfo.primaryIp] : [])}
             initialBatchPreset={batchPreset}
             onClose={() => {
               setBatchSetupOpen(false);

@@ -4,6 +4,7 @@ import { DiagnosticCheck, OsNetworkPolicyStatus, PingHostResult } from '@/types/
 import { validateTargetHost } from '@/utils/connectionCode';
 import { classifyFailureDiagnostics, formatEraShortLabel } from '@/services/networkEvolution';
 import { buildHostGuestUnlockBatchScript, buildHostGuestUnlockPsCommand } from '@/services/powershellEngine';
+import { formatSubnetExampleIp } from '@/utils/networkSubnet';
 import { useI18n } from '@/i18n/I18nContext';
 
 export interface SuggestedPingTarget {
@@ -16,6 +17,7 @@ interface DiagnosticsModalProps {
   isLoading: boolean;
   checks: DiagnosticCheck[];
   defaultTargetHost?: string;
+  subnetPrefix?: string;
   defaultShareName?: string;
   activeErrorCode?: string | null;
   failedErrorText?: string | null;
@@ -33,6 +35,7 @@ export const DiagnosticsModal: React.FC<DiagnosticsModalProps> = ({
   isLoading,
   checks,
   defaultTargetHost = '',
+  subnetPrefix = '',
   defaultShareName = 'AhBiShared',
   activeErrorCode = null,
   failedErrorText = null,
@@ -45,6 +48,7 @@ export const DiagnosticsModal: React.FC<DiagnosticsModalProps> = ({
   onRerun,
 }) => {
   const { tx } = useI18n();
+  const exampleTargetIp = formatSubnetExampleIp(subnetPrefix, 10);
   const [pingTarget, setPingTarget] = useState(defaultTargetHost);
   const [isPinging, setIsPinging] = useState(false);
   const [pingError, setPingError] = useState<string | null>(null);
@@ -337,7 +341,10 @@ export const DiagnosticsModal: React.FC<DiagnosticsModalProps> = ({
                   setPingError(null);
                   setPingTarget(e.target.value);
                 }}
-                placeholder={tx('메인 PC IP 또는 호스트 이름 (예: 192.168.0.10)', 'Host PC IP or hostname (e.g., 192.168.0.10)')}
+                placeholder={tx(
+                  `메인 PC IP 또는 호스트 이름 (예: ${exampleTargetIp})`,
+                  `Host PC IP or hostname (e.g., ${exampleTargetIp})`
+                )}
                 className="flex-1 min-w-0 px-3.5 py-2 text-sm tabular-data bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-indigo-500"
               />
               <button

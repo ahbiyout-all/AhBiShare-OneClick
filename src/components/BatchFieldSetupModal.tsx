@@ -32,6 +32,14 @@ import {
   registerTempCmdkeyCredential,
 } from '@/services/fieldToolsBridge';
 import { Port445ProbeBar } from '@/components/Port445ProbeBar';
+import {
+  IPV4_FULL_RE,
+  extractSubnetPrefix,
+  formatSubnetExampleIp,
+  isIncompleteIpv4Prefix,
+  isIpv4OnSubnet,
+  resolveSubnetDefaultHost,
+} from '@/utils/networkSubnet';
 import { useI18n } from '@/i18n/I18nContext';
 
 export interface BatchFieldPreset {
@@ -91,6 +99,7 @@ interface BatchFieldSetupModalProps {
   existingMounts: MountedDrive[];
   portableShares?: PortableHostShareEntry[];
   defaultHost?: string;
+  subnetPrefix?: string;
   initialBatchPreset?: BatchFieldPreset | null;
   onClose: () => void;
   onOpenDrive?: (targetPath: string) => void;
@@ -123,6 +132,7 @@ export const BatchFieldSetupModal: React.FC<BatchFieldSetupModalProps> = ({
   existingMounts,
   portableShares = [],
   defaultHost = '',
+  subnetPrefix = '',
   initialBatchPreset = null,
   onClose,
   onOpenDrive,
@@ -132,7 +142,10 @@ export const BatchFieldSetupModal: React.FC<BatchFieldSetupModalProps> = ({
   onNotify,
 }) => {
   const { tx } = useI18n();
-  const [targetHost, setTargetHost] = useState(defaultHost);
+  const resolvedSubnetPrefix = extractSubnetPrefix(subnetPrefix, peers);
+  const resolvedDefaultHost = resolveSubnetDefaultHost(defaultHost, peers, resolvedSubnetPrefix);
+  const exampleHostIp = formatSubnetExampleIp(resolvedSubnetPrefix, 10);
+  const [targetHost, setTargetHost] = useState(resolvedDefaultHost);
   const [authMode, setAuthMode] = useState<AuthMode>('account');
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
@@ -330,10 +343,16 @@ export const BatchFieldSetupModal: React.FC<BatchFieldSetupModalProps> = ({
       });
     } else if (justOpened && !initialBatchPreset) {
       setFetchMsg(null);
-      const seedHost = (defaultHost || targetHost || '').trim();
-      if (defaultHost && !targetHost) {
-        setTargetHost(defaultHost);
+      const nextDefault = resolveSubnetDefaultHost(defaultHost, peers, subnetPrefix);
+      const currentTrimmed = targetHost.trim();
+      const currentIsOtherSubnetIpv4 =
+        Boolean(resolvedSubnetPrefix) &&
+        IPV4_FULL_RE.test(currentTrimmed) &&
+        !isIpv4OnSubnet(currentTrimmed, resolvedSubnetPrefix);
+      if (nextDefault && (!currentTrimmed || currentIsOtherSubnetIpv4)) {
+        setTargetHost(nextDefault);
       }
+      const seedHost = (nextDefault || targetHost || '').trim();
       const matchedPreset = seedHost
         ? hostPresets.find((p) => p.host.toLowerCase() === seedHost.toLowerCase() && p.shares.length >= 2)
         : undefined;
@@ -418,6 +437,16 @@ export const BatchFieldSetupModal: React.FC<BatchFieldSetupModalProps> = ({
       setFetchMsg({ type: 'err', text: tx('먼저 대상 PC/NAS IP를 입력하세요.', 'Enter a target host/NAS IP first.') });
       return;
     }
+    if (isIncompleteIpv4Prefix(host)) {
+      setFetchMsg({
+        type: 'err',
+        text: tx(
+          `대상 PC IP 끝자리를 입력해 주세요 (예: ${host}10).`,
+          `Enter the last octet of the target PC IP (e.g. ${host}10).`
+        ),
+      });
+      return;
+    }
     setIsLoadingShares(true);
     setFetchMsg(null);
     try {
@@ -464,6 +493,16 @@ export const BatchFieldSetupModal: React.FC<BatchFieldSetupModalProps> = ({
     const host = targetHost.trim().replace(/^[\\/]+|[\\/]+$/g, '');
     if (!host) {
       setFetchMsg({ type: 'err', text: tx('먼저 대상 PC IP를 입력하세요.', 'Enter a target PC IP first.') });
+      return;
+    }
+    if (isIncompleteIpv4Prefix(host)) {
+      setFetchMsg({
+        type: 'err',
+        text: tx(
+          `대상 PC IP 끝자리를 입력해 주세요 (예: ${host}10).`,
+          `Enter the last octet of the target PC IP (e.g. ${host}10).`
+        ),
+      });
       return;
     }
     setIsLoadingPrinters(true);
@@ -519,6 +558,7 @@ export const BatchFieldSetupModal: React.FC<BatchFieldSetupModalProps> = ({
   const canExecute =
     !isRunning &&
     targetHost.trim().length > 0 &&
+    !isIncompleteIpv4Prefix(targetHost) &&
     (validShares.length > 0 || validPrinters.length > 0) &&
     hasRequiredAuth &&
     !hasValidDuplicateLetter;
@@ -1092,7 +1132,7 @@ export const BatchFieldSetupModal: React.FC<BatchFieldSetupModalProps> = ({
                   type="text"
                   value={targetHost}
                   onChange={(e) => setTargetHost(e.target.value)}
-                  placeholder="192.168.0.10"
+                  placeholder={exampleHostIp}
                   className="w-full px-3 py-2 text-xs tabular-data bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-indigo-500"
                 />
                 {hostPresets.length > 0 && (

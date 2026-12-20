@@ -99,6 +99,7 @@ import {
   togglePeerCategorySelection,
   writePeerCategoryFilter,
 } from '@/utils/peerDeviceFilter';
+import { extractSubnetPrefix, resolveSubnetDefaultHost } from '@/utils/networkSubnet';
 
 interface LegacySharingPanelProps {
   netInfo: LocalNetworkInfo;
@@ -412,8 +413,11 @@ export const LegacySharingPanel: React.FC<LegacySharingPanelProps> = ({
   const completedProbeRef = useRef<{ key: string; result: ShareAuthProbeResult | null } | null>(null);
   const suppressedAutoSwitchKeysRef = useRef<Set<string>>(new Set());
 
+  const activeSubnetPrefix = extractSubnetPrefix(netInfo.subnetPrefix, netInfo.primaryIp ? [netInfo.primaryIp] : []);
+  const exampleSubnetPrefix = activeSubnetPrefix || '192.168.0';
+
   const [clientConfig, setClientConfig] = useState<ClientTargetConfig>({
-    targetHost: '192.168.0.10',
+    targetHost: resolveSubnetDefaultHost('', peers, activeSubnetPrefix),
     shareName: 'WorkDocs',
     driveLetter: 'Z:',
     authMode: 'guest',
@@ -423,6 +427,17 @@ export const LegacySharingPanel: React.FC<LegacySharingPanelProps> = ({
   });
   const clientConfigRef = useRef(clientConfig);
   clientConfigRef.current = clientConfig;
+  const legacyTargetEditedRef = useRef(false);
+
+  useEffect(() => {
+    if (legacyTargetEditedRef.current) return;
+    const candidate = resolveSubnetDefaultHost('', peers, activeSubnetPrefix);
+    if (!candidate) return;
+    setClientConfig((prev) => {
+      if (prev.targetHost.trim()) return prev;
+      return { ...prev, targetHost: candidate };
+    });
+  }, [peers, activeSubnetPrefix]);
   const autoSwitchEnabledRef = useRef(autoSwitchEnabled);
   autoSwitchEnabledRef.current = autoSwitchEnabled;
   const rawCodeRef = useRef(rawCodeInput);
@@ -2646,7 +2661,10 @@ export const LegacySharingPanel: React.FC<LegacySharingPanelProps> = ({
                     type="text"
                     value={rawCodeInput}
                     onChange={(e) => handleCodeChange(e.target.value)}
-                    placeholder={tx('ABSHARE://... 또는 \\\\192.168.0.x\\공유폴더', 'ABSHARE://... or \\\\192.168.0.x\\ShareName')}
+                    placeholder={tx(
+                      `ABSHARE://... 또는 \\\\${exampleSubnetPrefix}.x\\공유폴더`,
+                      `ABSHARE://... or \\\\${exampleSubnetPrefix}.x\\ShareName`
+                    )}
                     className="w-full px-3.5 py-2.5 text-sm tabular-nums bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-indigo-500"
                   />
                   {codeParseState === 'valid' && (
@@ -2954,6 +2972,7 @@ export const LegacySharingPanel: React.FC<LegacySharingPanelProps> = ({
                             shareName: uncMatch[2].trim(),
                           });
                         } else {
+                          legacyTargetEditedRef.current = true;
                           setClientConfig({ ...clientConfig, targetHost: rawVal, targetHostName: undefined });
                         }
                       }}

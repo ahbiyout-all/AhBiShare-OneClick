@@ -9,7 +9,7 @@ for /f "usebackq delims=" %%v in (`node -p "String(require('./package.json').ver
 if not "%APP_VER%"=="" goto :ver_ready
 for /f "usebackq delims=" %%v in (`node -p "String(require('./public/config.json').version || '').replace(/^v/i,'')" 2^>nul`) do set "APP_VER=%%v"
 :ver_ready
-if "%APP_VER%"=="" set "APP_VER=1.5.0"
+if "%APP_VER%"=="" set "APP_VER=1.6.0"
 
 echo ========================================================================
 echo   AhBi_Share_OneClick v%APP_VER% - Root Build Script
@@ -28,10 +28,16 @@ if not exist "%~dp0node_modules" (
   echo [1/5] Dependencies detected ^(node_modules^). Checking sync...
 )
 
-echo [2/5] Running TypeScript check and release verification...
+echo [2/5] Running TypeScript check, UI tests, and release verification...
 call npm run lint
 if errorlevel 1 (
   echo [ERROR] TypeScript lint check failed.
+  pause
+  exit /b 1
+)
+call npm run test:ui
+if errorlevel 1 (
+  echo [ERROR] UI workflow test suite failed.
   pause
   exit /b 1
 )

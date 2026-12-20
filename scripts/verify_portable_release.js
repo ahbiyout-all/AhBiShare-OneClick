@@ -3678,21 +3678,22 @@ try {
   ];
   for (const relDoc of docSyncTargets) {
     const body = fs.readFileSync(path.join(rootDir, relDoc), 'utf8');
-    assert(body.includes('28'), `${relDoc} must mention 28 verification checks`);
+    assert(body.includes('29'), `${relDoc} must mention 29 verification checks`);
     assert(
-      !/(?:25개|25대|26개|26대|26-suite|27개|27대|27-suite)/.test(body),
-      `${relDoc} must not contain stale 25/26/27 verification counts`
+      !/(?:25개|25대|26개|26대|26-suite|27개|27대|27-suite|28개|28대|28-suite)/.test(body),
+      `${relDoc} must not contain stale 25/26/27/28 verification counts`
     );
   }
   const latestPatchBody = fs.readFileSync(path.join(rootDir, 'docs', 'PATCH_NOTES.md'), 'utf8');
   assert(
     latestPatchBody.includes('Check 27') &&
       latestPatchBody.includes('Check 28') &&
-      latestPatchBody.includes('28대 무결성'),
-    'docs/PATCH_NOTES.md must document Check 27 Deep Audit fixes, Check 28 v1.5.0 workflows, and 28 verification checks'
+      latestPatchBody.includes('Check 29') &&
+      latestPatchBody.includes('29대 무결성'),
+    'docs/PATCH_NOTES.md must document Check 27 Deep Audit fixes, Check 28 v1.5.0 workflows, Check 29 v1.6.0 subnet/printer UX, and 29 verification checks'
   );
 
-  pass('Self-Reflection Deep Audit (strictSingleUser parity, preferredUsername isolation, ACL cleanup, UI & 28-suite docs sync) verified');
+  pass('Self-Reflection Deep Audit (strictSingleUser parity, preferredUsername isolation, ACL cleanup, UI & 29-suite docs sync) verified');
 }
 
 // =========================================================================
@@ -3750,6 +3751,58 @@ try {
   );
 
   pass('Field-tech workflows (batch cancel, save-to-profile, Point & Print 0x0000011b fix/restore, progressive disclosure & UI test suite) verified');
+}
+
+// =========================================================================
+// 29. Unified Active-Subnet Auto-Fill, Printer Filter/Priority & CI test:ui (v1.6.0)
+// =========================================================================
+{
+  const subnetSrc = fs.readFileSync(path.join(rootDir, 'src', 'utils', 'networkSubnet.ts'), 'utf8');
+  const printerSrc = fs.readFileSync(path.join(rootDir, 'src', 'components', 'PrinterSharingModal.tsx'), 'utf8');
+  const batchSrc = fs.readFileSync(path.join(rootDir, 'src', 'components', 'BatchFieldSetupModal.tsx'), 'utf8');
+  const clientSrc = fs.readFileSync(path.join(rootDir, 'src', 'components', 'ClientPanel.tsx'), 'utf8');
+  const legacySrc = fs.readFileSync(path.join(rootDir, 'src', 'components', 'LegacySharingPanel.tsx'), 'utf8');
+  const diagSrc = fs.readFileSync(path.join(rootDir, 'src', 'components', 'DiagnosticsModal.tsx'), 'utf8');
+  const matrixSrc = fs.readFileSync(path.join(rootDir, 'src', 'components', 'NetworkMatrixPanel.tsx'), 'utf8');
+  const locEditSrc = fs.readFileSync(path.join(rootDir, 'src', 'components', 'LocationProfileEditView.tsx'), 'utf8');
+  const appSrc = fs.readFileSync(path.join(rootDir, 'src', 'App.tsx'), 'utf8');
+  const ciSrc = fs.readFileSync(path.join(rootDir, '.github', 'workflows', 'release.yml'), 'utf8');
+  const buildBatSrc = fs.readFileSync(path.join(rootDir, 'build.bat'), 'utf8');
+
+  assert(
+    subnetSrc.includes('export function extractSubnetPrefix(') &&
+      subnetSrc.includes('export function resolveSubnetDefaultHost(') &&
+      subnetSrc.includes('export function formatSubnetExampleIp('),
+    'src/utils/networkSubnet.ts must export shared subnet utilities'
+  );
+
+  assert(
+    printerSrc.includes('<PeerDeviceFilterBar') &&
+      printerSrc.includes('idPrefix="printer"') &&
+      printerSrc.includes('PRINTER_PEER_SORT_ORDER') &&
+      printerSrc.includes('id="printer-peer-list"'),
+    'PrinterSharingModal.tsx must reuse PeerDeviceFilterBar with printer-first ordering'
+  );
+
+  const staleIpRe = /(?<!\d)192\.168\.0\.10(?!\d)/;
+  for (const [label, src] of [
+    ['ClientPanel.tsx', clientSrc],
+    ['LegacySharingPanel.tsx', legacySrc],
+    ['BatchFieldSetupModal.tsx', batchSrc],
+    ['DiagnosticsModal.tsx', diagSrc],
+    ['NetworkMatrixPanel.tsx', matrixSrc],
+    ['LocationProfileEditView.tsx', locEditSrc],
+    ['App.tsx', appSrc],
+  ]) {
+    assert(!staleIpRe.test(src), `${label} must not retain hardcoded 192.168.0.10 defaults or placeholders`);
+  }
+
+  assert(
+    ciSrc.includes('npm run test:ui') && buildBatSrc.includes('call npm run test:ui'),
+    'CI workflow and build.bat must execute npm run test:ui'
+  );
+
+  pass('Unified active-subnet auto-fill, printer-first filter bar & CI test:ui integration verified');
 }
 
 console.log('=======================================================');

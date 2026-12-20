@@ -129,8 +129,8 @@ runCheck('BatchFieldSetupModal exposes cancel, save-to-profile, progressive disc
   );
 });
 
-// 3. PrinterSharingModal Point and Print 0x0000011b fix/restore, busy lock, auto-expand & progressive disclosure
-runCheck('PrinterSharingModal supports Point and Print fix/restore, auto-expand, busy lock, and progressive disclosure', () => {
+// 3. PrinterSharingModal Point and Print 0x0000011b fix/restore, busy lock, auto-expand, subnet auto-fill & progressive disclosure
+runCheck('PrinterSharingModal supports Point and Print fix/restore, subnet auto-fill, busy lock, and progressive disclosure', () => {
   assert(
     printerSrc.includes('id="btn-toggle-printer-manual-unc"') &&
       printerSrc.includes('id="printer-manual-unc-panel"'),
@@ -151,6 +151,17 @@ runCheck('PrinterSharingModal supports Point and Print fix/restore, auto-expand,
   assert(
     printerSrc.includes('rpcFixBusy') && printerSrc.includes('isModalBusy'),
     'PrinterSharingModal must lock modal close/Escape while applying or restoring RPC policy'
+  );
+  assert(
+    printerSrc.includes('subnetPrefix?: string;') &&
+      printerSrc.includes('export { extractSubnetPrefix, isIpv4OnSubnet };') &&
+      printerSrc.includes('export function resolvePrinterDefaultHost(') &&
+      printerSrc.includes('<PeerDeviceFilterBar') &&
+      printerSrc.includes('idPrefix="printer"') &&
+      printerSrc.includes('PRINTER_PEER_SORT_ORDER') &&
+      printerSrc.includes('id="printer-peer-list"') &&
+      appSrc.includes('subnetPrefix={'),
+    'PrinterSharingModal must resolve remote host defaults to the active PC subnet and mount PeerDeviceFilterBar with printer-first sorting'
   );
 });
 
@@ -267,6 +278,69 @@ runCheck('Source files stay free of Chromium 106+ incompatible CSS syntax', () =
       `Forbidden Chromium 106-incompatible CSS syntax found in ${rel}`
     );
   }
+});
+
+// 8. Unified active-subnet auto-fill across panels/modals + CI & build.bat test:ui wiring
+runCheck('Unified active-subnet auto-fill helpers, zero stale 192.168.0.10 UI defaults, and CI test:ui wiring', () => {
+  const subnetSrc = readRel('src/utils/networkSubnet.ts');
+  const batchSrcFull = readRel('src/components/BatchFieldSetupModal.tsx');
+  const diagSrc = readRel('src/components/DiagnosticsModal.tsx');
+  const matrixSrc = readRel('src/components/NetworkMatrixPanel.tsx');
+  const locEditSrc = readRel('src/components/LocationProfileEditView.tsx');
+  const legacySrcFull = readRel('src/components/LegacySharingPanel.tsx');
+  const ciSrc = readRel('.github/workflows/release.yml');
+  const buildBatSrc = readRel('build.bat');
+
+  const fullRe = extractRegexLiteral(subnetSrc, 'IPV4_FULL_RE');
+  const prefixRe = extractRegexLiteral(subnetSrc, 'IPV4_PREFIX_RE');
+  const trailingDotRe = extractRegexLiteral(subnetSrc, 'IPV4_TRAILING_DOT_RE');
+
+  assert.strictEqual(fullRe.test('192.168.219.100'), true);
+  assert.strictEqual(fullRe.test('192.168.219.'), false);
+  assert.strictEqual(prefixRe.exec('10.20.30.45')[1], '10.20.30');
+  assert.strictEqual(prefixRe.exec('192.168.219')[1], '192.168.219');
+  assert.strictEqual(trailingDotRe.test('192.168.219.'), true);
+  assert.strictEqual(trailingDotRe.test('192.168.219.10'), false);
+
+  assert(
+    subnetSrc.includes('export function extractSubnetPrefix(') &&
+      subnetSrc.includes('export function isIpv4OnSubnet(') &&
+      subnetSrc.includes('export function isIncompleteIpv4Prefix(') &&
+      subnetSrc.includes('export function formatSubnetExampleIp(') &&
+      subnetSrc.includes('export function resolveSubnetDefaultHost('),
+    'src/utils/networkSubnet.ts must export all shared subnet helpers'
+  );
+
+  const staleIpRe = /(?<!\d)192\.168\.0\.10(?!\d)/;
+  for (const [label, src] of [
+    ['ClientPanel.tsx', clientSrc],
+    ['LegacySharingPanel.tsx', legacySrcFull],
+    ['BatchFieldSetupModal.tsx', batchSrcFull],
+    ['DiagnosticsModal.tsx', diagSrc],
+    ['NetworkMatrixPanel.tsx', matrixSrc],
+    ['LocationProfileEditView.tsx', locEditSrc],
+    ['App.tsx', appSrc],
+  ]) {
+    assert(
+      !staleIpRe.test(src),
+      `${label} must not retain hardcoded 192.168.0.10 defaults or placeholders`
+    );
+  }
+
+  assert(
+    batchSrcFull.includes('subnetPrefix?: string;') &&
+      batchSrcFull.includes('isIncompleteIpv4Prefix(') &&
+      diagSrc.includes('subnetPrefix?: string;') &&
+      clientSrc.includes('subnetPrefix?: string;') &&
+      clientSrc.includes('userEditedTargetRef') &&
+      legacySrcFull.includes('legacyTargetEditedRef'),
+    'Panels and modals must accept subnetPrefix and guard trailing-dot prefixes and manual edits'
+  );
+
+  assert(
+    ciSrc.includes('npm run test:ui') && buildBatSrc.includes('call npm run test:ui'),
+    'Both .github/workflows/release.yml and build.bat must execute npm run test:ui'
+  );
 });
 
 console.log('=======================================================');

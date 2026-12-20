@@ -53,6 +53,7 @@ jobs:
       - name: Verify TypeScript & Release Guardrails
         run: |
           npm run lint
+          npm run test:ui
           npm run verify
 
       - name: Extract App Version
