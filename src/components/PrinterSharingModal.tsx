@@ -27,6 +27,10 @@ import {
   isIpv4OnSubnet,
   resolveSubnetDefaultHost,
 } from '@/utils/networkSubnet';
+import {
+  type PrinterPortClassification,
+  classifyPrinterPort,
+} from '@/utils/printerPortClassifier';
 import { useI18n } from '@/i18n/I18nContext';
 
 export { extractSubnetPrefix, isIpv4OnSubnet };
@@ -104,6 +108,10 @@ export const PrinterSharingModal: React.FC<PrinterSharingModalProps> = ({
   const [peerCategoryFilter, setPeerCategoryFilter] = useState<PeerCategorySelection>(() => ({
     ...PRINTER_MODAL_DEFAULT_FILTER,
   }));
+  const [networkPrintersOpen, setNetworkPrintersOpen] = useState(false);
+  const [virtualPrintersOpen, setVirtualPrintersOpen] = useState(false);
+  const [unlockedNetworkPrinters, setUnlockedNetworkPrinters] = useState<Record<string, boolean>>({});
+  const autoExpandedNetworkRef = useRef(false);
 
   const classifiedPeers = useMemo(() => {
     const classified = classifyPeerDevices(peers, new Set(), tx);
@@ -132,6 +140,47 @@ export const PrinterSharingModal: React.FC<PrinterSharingModalProps> = ({
   }, []);
 
   const exampleHostIp = formatSubnetExampleIp(resolvedSubnetPrefix, 10);
+
+  const classifiedLocalPrinters = useMemo(() => {
+    const items = localPrinters.map((printer) => ({
+      printer,
+      info: classifyPrinterPort(printer, tx),
+    }));
+    items.sort((a, b) => {
+      if (a.info.sortOrder !== b.info.sortOrder) return a.info.sortOrder - b.info.sortOrder;
+      return a.printer.name.localeCompare(b.printer.name);
+    });
+    return items;
+  }, [localPrinters, tx]);
+
+  const sharePrimaryPrinters = useMemo(
+    () => classifiedLocalPrinters.filter((x) => !x.info.isDirectNetwork && !x.info.isVirtual && !x.info.isConnection),
+    [classifiedLocalPrinters]
+  );
+
+  const shareDirectNetworkPrinters = useMemo(
+    () => classifiedLocalPrinters.filter((x) => x.info.isDirectNetwork),
+    [classifiedLocalPrinters]
+  );
+
+  const shareSecondaryPrinters = useMemo(
+    () => classifiedLocalPrinters.filter((x) => x.info.isVirtual || x.info.isConnection),
+    [classifiedLocalPrinters]
+  );
+
+  useEffect(() => {
+    if (!isOpen) {
+      autoExpandedNetworkRef.current = false;
+      return;
+    }
+    if (!loadingLocal && !autoExpandedNetworkRef.current && localPrinters.length > 0) {
+      autoExpandedNetworkRef.current = true;
+      const hasSharedDirectNet = shareDirectNetworkPrinters.some((x) => x.printer.isShared);
+      if (shareDirectNetworkPrinters.length > 0 && (sharePrimaryPrinters.length === 0 || hasSharedDirectNet)) {
+        setNetworkPrintersOpen(true);
+      }
+    }
+  }, [isOpen, loadingLocal, localPrinters.length, shareDirectNetworkPrinters, sharePrimaryPrinters.length]);
 
   const refreshLocal = useCallback(async () => {
     setLoadingLocal(true);
@@ -170,6 +219,10 @@ export const PrinterSharingModal: React.FC<PrinterSharingModalProps> = ({
       setTab(viewMode === 'both' ? initialTab : viewMode);
       setStatusMsg(null);
       setRpcFixHighlighted(false);
+      setUnlockedNetworkPrinters({});
+      setNetworkPrintersOpen(false);
+      setVirtualPrintersOpen(false);
+      autoExpandedNetworkRef.current = false;
       const nextDefault = resolvePrinterDefaultHost(defaultHost, peers, subnetPrefix);
       const currentTrimmed = targetHost.trim();
       const currentIsOtherSubnetIpv4 =
@@ -625,86 +678,235 @@ export const PrinterSharingModal: React.FC<PrinterSharingModalProps> = ({
               </div>
             </div>
           ) : (
-            <div className="space-y-2.5">
+            <div className="space-y-3">
               {localPrinters.length === 0 ? (
                 <div className="py-10 text-center text-xs text-slate-500 dark:text-slate-400">
                   {tx('이 PC에 설치된 프린터가 감지되지 않았습니다.', 'No installed printers detected on this PC.')}
                 </div>
               ) : (
-                localPrinters.map((p) => {
-                  const busy = busyPrinter === p.name;
+                (() => {
+                  const renderPrinterRow = (
+                    p: SharedPrinterInfo,
+                    info: PrinterPortClassification,
+                    opts?: { protectedNetwork?: boolean; unlockIdx?: number }
+                  ) => {
+                    const busy = busyPrinter === p.name;
+                    const isUnlocked = Boolean(unlockedNetworkPrinters[p.name]);
+                    const canShowControls =
+                      !info.isVirtual &&
+                      !info.isConnection &&
+                      (!opts?.protectedNetwork || p.isShared || isUnlocked);
+
+                    return (
+                      <div
+                        key={p.name}
+                        data-printer-port-category={info.category}
+                        className="p-3.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/30 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                      >
+                        <div className="min-w-0 space-y-1">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="text-xs font-bold text-slate-900 dark:text-white break-all">{p.name}</span>
+                            <span
+                              className={`inline-flex items-center px-1.5 py-0.5 rounded border text-[10px] font-semibold ${info.badgeClass}`}
+                            >
+                              {info.label}
+                            </span>
+                            {p.isDefault && (
+                              <span className="text-[11px] font-semibold text-indigo-600 dark:text-indigo-400">
+                                [{tx('기본', 'Default')}]
+                              </span>
+                            )}
+                            {p.isShared && (
+                              <span className="text-[11px] font-semibold text-emerald-600 dark:text-emerald-400">
+                                [{tx('공유중', 'Shared')}]
+                              </span>
+                            )}
+                          </div>
+                          <div className="text-[11px] text-slate-500 dark:text-slate-400 break-all">
+                            {p.driverName || '-'} · {p.portName || '-'}
+                          </div>
+                          {opts?.protectedNetwork && (
+                            <div className="text-[11px] text-amber-700 dark:text-amber-300/90 leading-snug">
+                              {info.guidance}
+                            </div>
+                          )}
+                        </div>
+
+                        {canShowControls ? (
+                          <div className="flex flex-wrap items-center gap-2 shrink-0">
+                            <input
+                              type="text"
+                              aria-label={tx('프린터 공유 이름', 'Printer share name')}
+                              value={shareNameDrafts[p.name] || ''}
+                              onChange={(e) =>
+                                setShareNameDrafts((prev) => ({ ...prev, [p.name]: e.target.value }))
+                              }
+                              placeholder={tx('공유 이름', 'Share name')}
+                              className="w-36 px-2.5 py-1.5 text-xs rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-white font-mono"
+                            />
+                            <button
+                              type="button"
+                              disabled={busy}
+                              aria-busy={busy}
+                              onClick={() => void handleToggleShare(p)}
+                              className={`${
+                                p.isShared
+                                  ? 'ahbi-btn-secondary text-amber-700 dark:text-amber-300 border border-amber-500/40 bg-amber-500/10 hover:bg-amber-500/20'
+                                  : 'ahbi-btn-primary text-white bg-indigo-600 hover:bg-indigo-500'
+                              } px-3 py-1.5 text-xs font-semibold rounded-lg inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50 ${
+                                busy ? 'ahbi-btn-busy ahbi-btn-busy-wave' : ''
+                              }`}
+                            >
+                              {busy && (
+                                <span
+                                  className={
+                                    p.isShared
+                                      ? 'ahbi-btn-spinner ahbi-btn-spinner-sm ahbi-btn-spinner-dark'
+                                      : 'ahbi-btn-spinner ahbi-btn-spinner-sm'
+                                  }
+                                  aria-hidden="true"
+                                />
+                              )}
+                              <span>
+                                {busy
+                                  ? tx('적용 중...', 'Applying...')
+                                  : p.isShared
+                                    ? tx('공유 해제', 'Unshare')
+                                    : tx('공유 개방', 'Share')}
+                              </span>
+                            </button>
+                          </div>
+                        ) : (
+                          opts?.protectedNetwork && (
+                            <div className="shrink-0">
+                              <button
+                                id={`btn-unlock-network-printer-${opts.unlockIdx ?? 0}`}
+                                type="button"
+                                onClick={() =>
+                                  setUnlockedNetworkPrinters((prev) => ({ ...prev, [p.name]: true }))
+                                }
+                                className="px-2.5 py-1.5 text-[11px] font-semibold rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                              >
+                                {tx('예외 공유', 'Manual Share')}
+                              </button>
+                            </div>
+                          )
+                        )}
+                      </div>
+                    );
+                  };
+
                   return (
-                    <div
-                      key={p.name}
-                      className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/30 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
-                    >
-                      <div className="min-w-0 space-y-1">
-                        <div className="flex flex-wrap items-center gap-2">
-                          <span className="text-xs font-bold text-slate-900 dark:text-white break-all">{p.name}</span>
-                          {p.isDefault && (
-                            <span className="text-[11px] font-semibold text-indigo-600 dark:text-indigo-400">
-                              [{tx('기본', 'Default')}]
-                            </span>
-                          )}
-                          {p.isShared && (
-                            <span className="text-[11px] font-semibold text-emerald-600 dark:text-emerald-400">
-                              [{tx('공유중', 'Shared')}]
-                            </span>
-                          )}
+                    <>
+                      {/* Primary section: Local USB/LPT & unknown ports */}
+                      <div id="share-local-printers-section" className="space-y-2">
+                        <div className="flex items-center justify-between px-0.5">
+                          <h3 className="text-xs font-bold text-slate-900 dark:text-white">
+                            {tx(
+                              `로컬 프린터 · 공유 권장 (${sharePrimaryPrinters.length}대)`,
+                              `Local Printers · Recommended (${sharePrimaryPrinters.length})`
+                            )}
+                          </h3>
                         </div>
-                        <div className="text-[11px] text-slate-500 dark:text-slate-400">
-                          {p.driverName || '-'} · {p.portName || '-'}
-                        </div>
+                        {sharePrimaryPrinters.length === 0 ? (
+                          <div className="px-3.5 py-3 rounded-xl border border-dashed border-slate-300 dark:border-slate-700 text-xs text-slate-500 dark:text-slate-400">
+                            {tx(
+                              'USB·LPT로 직접 연결된 로컬 프린터가 없습니다. 아래 WSD·IP 프린터는 별도 공유 없이 각 PC에서 직접 IP로 추가해 사용하세요.',
+                              'No USB/LPT local printers detected. Add WSD/IP printers below directly by IP on each PC without sharing.'
+                            )}
+                          </div>
+                        ) : (
+                          <div className="space-y-2">
+                            {sharePrimaryPrinters.map(({ printer, info }) => renderPrinterRow(printer, info))}
+                          </div>
+                        )}
                       </div>
 
-                      {!p.isNetworkConnection && (
-                        <div className="flex flex-wrap items-center gap-2 shrink-0">
-                          <input
-                            type="text"
-                            aria-label={tx('프린터 공유 이름', 'Printer share name')}
-                            value={shareNameDrafts[p.name] || ''}
-                            onChange={(e) =>
-                              setShareNameDrafts((prev) => ({ ...prev, [p.name]: e.target.value }))
-                            }
-                            placeholder={tx('공유 이름', 'Share name')}
-                            className="w-36 px-2.5 py-1.5 text-xs rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-white font-mono"
-                          />
+                      {/* Collapsible subsection: Direct network WSD / IP printers (sharing not recommended) */}
+                      {shareDirectNetworkPrinters.length > 0 && (
+                        <div className="rounded-xl border border-amber-500/35 bg-amber-500/5 dark:bg-amber-500/10 overflow-hidden">
                           <button
+                            id="btn-toggle-share-network-printers"
                             type="button"
-                            disabled={busy}
-                            aria-busy={busy}
-                            onClick={() => void handleToggleShare(p)}
-                            className={`${
-                              p.isShared
-                                ? 'ahbi-btn-secondary text-amber-700 dark:text-amber-300 border border-amber-500/40 bg-amber-500/10 hover:bg-amber-500/20'
-                                : 'ahbi-btn-primary text-white bg-indigo-600 hover:bg-indigo-500'
-                            } px-3 py-1.5 text-xs font-semibold rounded-lg inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50 ${
-                              busy ? 'ahbi-btn-busy ahbi-btn-busy-wave' : ''
-                            }`}
+                            aria-expanded={networkPrintersOpen}
+                            onClick={() => setNetworkPrintersOpen((v) => !v)}
+                            className="w-full px-4 py-3 flex items-center justify-between gap-2 text-left text-xs font-bold text-slate-900 dark:text-white hover:bg-amber-500/10 cursor-pointer"
                           >
-                            {busy && (
-                              <span
-                                className={
-                                  p.isShared
-                                    ? 'ahbi-btn-spinner ahbi-btn-spinner-sm ahbi-btn-spinner-dark'
-                                    : 'ahbi-btn-spinner ahbi-btn-spinner-sm'
-                                }
-                                aria-hidden="true"
-                              />
-                            )}
-                            <span>
-                              {busy
-                                ? tx('적용 중...', 'Applying...')
-                                : p.isShared
-                                  ? tx('공유 해제', 'Unshare')
-                                  : tx('공유 개방', 'Share')}
+                            <span className="inline-flex flex-wrap items-center gap-2">
+                              <span>
+                                {tx(
+                                  `네트워크 직접 연결 프린터 · WSD/IP (${shareDirectNetworkPrinters.length}대)`,
+                                  `Direct Network Printers · WSD/IP (${shareDirectNetworkPrinters.length})`
+                                )}
+                              </span>
+                              <span className="text-[11px] font-semibold text-amber-700 dark:text-amber-300">
+                                {tx('공유 불필요', 'No share needed')}
+                              </span>
                             </span>
+                            <ChevronDown
+                              className={`w-4 h-4 text-slate-400 shrink-0 ahbi-timeline-chevron ${
+                                networkPrintersOpen ? 'ahbi-timeline-chevron-open' : ''
+                              }`}
+                            />
                           </button>
+                          {networkPrintersOpen && (
+                            <div
+                              id="share-network-printers-panel"
+                              className="px-3.5 pb-3.5 pt-2 border-t border-amber-500/25 space-y-2.5 ahbi-collapse-enter"
+                            >
+                              <p className="text-[11px] leading-relaxed text-amber-800 dark:text-amber-200/90">
+                                {tx(
+                                  'WSD·IP(Standard TCP/IP) 포트로 설치된 프린터는 이미 네트워크에 직접 연결된 독립 장치이므로 공유 적용이 필요 없습니다. 다른 PC에서도 해당 프린터 IP로 직접 추가하는 것이 가장 안정적이며, 다른 서브넷/VLAN이나 중앙 관리가 필요한 경우에만 "예외 공유"를 사용하세요.',
+                                  'Printers installed via WSD or Standard TCP/IP are already independent network devices and do not need sharing. Adding them directly by IP on each PC is most reliable. Use "Manual Share" only for cross-VLAN/subnet or central print management.'
+                                )}
+                              </p>
+                              <div className="space-y-2">
+                                {shareDirectNetworkPrinters.map(({ printer, info }, idx) =>
+                                  renderPrinterRow(printer, info, { protectedNetwork: true, unlockIdx: idx })
+                                )}
+                              </div>
+                            </div>
+                          )}
                         </div>
                       )}
-                    </div>
+
+                      {/* Collapsible subsection: Virtual & already-remote printers */}
+                      {shareSecondaryPrinters.length > 0 && (
+                        <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/40 dark:bg-slate-950/20 overflow-hidden">
+                          <button
+                            id="btn-toggle-share-virtual-printers"
+                            type="button"
+                            aria-expanded={virtualPrintersOpen}
+                            onClick={() => setVirtualPrintersOpen((v) => !v)}
+                            className="w-full px-4 py-3 flex items-center justify-between gap-2 text-left text-xs font-bold text-slate-700 dark:text-slate-300 hover:bg-slate-100/70 dark:hover:bg-slate-800/40 cursor-pointer"
+                          >
+                            <span>
+                              {tx(
+                                `가상 프린터 · 원격 연결 (${shareSecondaryPrinters.length}대)`,
+                                `Virtual & Remote Connections (${shareSecondaryPrinters.length})`
+                              )}
+                            </span>
+                            <ChevronDown
+                              className={`w-4 h-4 text-slate-400 shrink-0 ahbi-timeline-chevron ${
+                                virtualPrintersOpen ? 'ahbi-timeline-chevron-open' : ''
+                              }`}
+                            />
+                          </button>
+                          {virtualPrintersOpen && (
+                            <div
+                              id="share-virtual-printers-panel"
+                              className="px-3.5 pb-3.5 pt-2 border-t border-slate-200 dark:border-slate-800 space-y-2 ahbi-collapse-enter"
+                            >
+                              {shareSecondaryPrinters.map(({ printer, info }) =>
+                                renderPrinterRow(printer, info)
+                              )}
+                            </div>
+                          )}
+                        </div>
+                      )}
+                    </>
                   );
-                })
+                })()
               )}
             </div>
           )}

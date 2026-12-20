@@ -40,7 +40,7 @@ function hasNativeRunner(): boolean {
   return typeof window !== 'undefined' && typeof window.ahbiShareElectron?.runPowerShell === 'function';
 }
 
-const SIM_LOCAL_PRINTERS_KEY = 'ahbishare_sim_local_printers_v1';
+const SIM_LOCAL_PRINTERS_KEY = 'ahbishare_sim_local_printers_v2';
 
 const DEFAULT_SIM_PRINTERS: SharedPrinterInfo[] = [
   {
@@ -60,6 +60,36 @@ const DEFAULT_SIM_PRINTERS: SharedPrinterInfo[] = [
     isDefault: false,
     portName: 'USB002',
     driverName: 'Samsung Universal Print Driver 3',
+    status: 'Normal',
+    isNetworkConnection: false,
+  },
+  {
+    name: 'Canon MF654Cdw (WSD)',
+    shareName: '',
+    isShared: false,
+    isDefault: false,
+    portName: 'WSD-a4f19c20-8e3b-4c11-9d2a-112233445566',
+    driverName: 'Microsoft IPP Class Driver',
+    status: 'Normal',
+    isNetworkConnection: false,
+  },
+  {
+    name: 'Brother HL-L2375DW (IP)',
+    shareName: '',
+    isShared: false,
+    isDefault: false,
+    portName: 'IP_192.168.0.170',
+    driverName: 'Brother Laser Type1 Class Driver',
+    status: 'Normal',
+    isNetworkConnection: false,
+  },
+  {
+    name: 'Microsoft Print to PDF',
+    shareName: '',
+    isShared: false,
+    isDefault: false,
+    portName: 'PORTPROMPT:',
+    driverName: 'Microsoft Print To PDF',
     status: 'Normal',
     isNetworkConnection: false,
   },

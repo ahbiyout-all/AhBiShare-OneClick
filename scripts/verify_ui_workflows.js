@@ -343,6 +343,51 @@ runCheck('Unified active-subnet auto-fill helpers, zero stale 192.168.0.10 UI de
   );
 });
 
+// 9. Printer port classification (USB/LPT vs WSD vs TCP/IP vs Virtual/Remote) & protected manual share override
+runCheck('PrinterSharingModal classifies USB/LPT, WSD, TCP/IP, and virtual ports with protected manual share', () => {
+  const portSrc = readRel('src/utils/printerPortClassifier.ts');
+
+  const localRe = extractRegexLiteral(portSrc, 'PRINTER_PORT_LOCAL_RE');
+  const wsdRe = extractRegexLiteral(portSrc, 'PRINTER_PORT_WSD_RE');
+  const tcpipRe = extractRegexLiteral(portSrc, 'PRINTER_PORT_TCPIP_RE');
+  const virtualPortRe = extractRegexLiteral(portSrc, 'PRINTER_PORT_VIRTUAL_RE');
+  const virtualNameRe = extractRegexLiteral(portSrc, 'PRINTER_VIRTUAL_NAME_RE');
+
+  const classify = (name, port, driver = '', isNet = false) => {
+    if (isNet || name.startsWith('\\\\') || port.startsWith('\\\\')) return 'connection';
+    if (port && localRe.test(port)) return 'local';
+    if ((port && virtualPortRe.test(port)) || virtualNameRe.test(name) || virtualNameRe.test(driver)) return 'virtual';
+    if (port && wsdRe.test(port)) return 'wsd';
+    if (port && tcpipRe.test(port)) return 'tcpip';
+    return 'other';
+  };
+
+  assert.strictEqual(classify('HP LaserJet', 'USB001'), 'local');
+  assert.strictEqual(classify('Old DotMatrix', 'LPT1:'), 'local');
+  assert.strictEqual(classify('Canon DOT4', 'DOT4_001'), 'local');
+  assert.strictEqual(classify('Canon MF654', 'WSD-a4f19c20-8e3b-4c11-9d2a-112233445566'), 'wsd');
+  assert.strictEqual(classify('Brother HL', 'IP_192.168.219.170'), 'tcpip');
+  assert.strictEqual(classify('HP OfficeJet', '192.168.0.50_1'), 'tcpip');
+  assert.strictEqual(classify('Epson L3250', 'TCPIP_10.0.0.20'), 'tcpip');
+  assert.strictEqual(classify('IPP Printer', 'ipp://192.168.0.80/ipp/print'), 'tcpip');
+  assert.strictEqual(classify('Microsoft Print to PDF', 'PORTPROMPT:'), 'virtual');
+  assert.strictEqual(classify('Fax', 'SHRFAX:'), 'virtual');
+  assert.strictEqual(classify('Microsoft XPS Document Writer', 'XPSPort:'), 'virtual');
+  assert.strictEqual(classify('\\\\OFFICE-PC\\HP_M404', 'USB001', '', true), 'connection');
+
+  assert(
+    printerSrc.includes('classifyPrinterPort(') &&
+      printerSrc.includes('id="share-local-printers-section"') &&
+      printerSrc.includes('id="btn-toggle-share-network-printers"') &&
+      printerSrc.includes('id="share-network-printers-panel"') &&
+      printerSrc.includes('id="btn-toggle-share-virtual-printers"') &&
+      printerSrc.includes('id="share-virtual-printers-panel"') &&
+      printerSrc.includes('btn-unlock-network-printer-') &&
+      printerSrc.includes('data-printer-port-category={info.category}'),
+    'PrinterSharingModal must group local, WSD/IP direct network, and virtual/remote printers with protected manual share unlock'
+  );
+});
+
 console.log('=======================================================');
 console.log(`[SUCCESS] All ${passed} UI workflow checks passed!`);
 console.log('=======================================================');
